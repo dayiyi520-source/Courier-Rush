@@ -36,6 +36,8 @@ export class PlatformAdapter {
   public readonly logicalWidth = 375;
   public readonly logicalHeight = 667;
   private dpr: number = 1;
+  /** Displayed CSS width / 375, then multiplied by DPR: keeps the canvas pixel-perfect. */
+  private renderScale: number = 1;
 
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
@@ -61,13 +63,14 @@ export class PlatformAdapter {
     this.cleanup();
     this.canvas = canvas;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    this.renderScale = this.computeRenderScale();
 
-    canvas.width = Math.round(this.logicalWidth * this.dpr);
-    canvas.height = Math.round(this.logicalHeight * this.dpr);
+    canvas.width = Math.round(this.logicalWidth * this.renderScale);
+    canvas.height = Math.round(this.logicalHeight * this.renderScale);
 
     this.ctx = canvas.getContext('2d', { alpha: false });
     if (this.ctx) {
-      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
       this.ctx.imageSmoothingEnabled = true;
     }
 
@@ -86,19 +89,33 @@ export class PlatformAdapter {
     };
   }
 
+  private computeRenderScale(): number {
+    const cssW = this.canvas?.clientWidth || this.logicalWidth;
+    const displayScale = cssW > 0 ? cssW / this.logicalWidth : 1;
+    return Math.max(1, Math.min(3.0, displayScale * this.dpr));
+  }
+
   public beginFrame(): CanvasRenderingContext2D | null {
-    if (!this.ctx) return null;
-    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (!this.ctx || !this.canvas) return null;
+    // Keep the backing store matched to the CSS size (the game container can scale up on desktop).
+    const scale = this.computeRenderScale();
+    if (Math.abs(scale - this.renderScale) > 0.02) {
+      this.renderScale = scale;
+      this.canvas.width = Math.round(this.logicalWidth * scale);
+      this.canvas.height = Math.round(this.logicalHeight * scale);
+    }
+    this.ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
+    this.ctx.imageSmoothingEnabled = true;
     return this.ctx;
   }
 
   public createOffscreenCanvas(width: number, height: number): OffscreenCanvasSurface | null {
     const offscreen = document.createElement('canvas');
-    offscreen.width = Math.round(width * this.dpr);
-    offscreen.height = Math.round(height * this.dpr);
+    offscreen.width = Math.round(width * this.renderScale);
+    offscreen.height = Math.round(height * this.renderScale);
     const ctx = offscreen.getContext('2d');
     if (!ctx) return null;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
     return { canvas: offscreen, ctx, width, height };
   }
 

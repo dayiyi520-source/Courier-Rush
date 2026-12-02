@@ -33,9 +33,47 @@ export interface RoadEntity {
   targetParcelName?: string;
   targetParcelType?: ParcelType;
   targetRouteColor?: RouteColor;
+  /** Delivery gate data: explicit destination + reward shown on the sign. */
+  gate?: boolean;
+  destLabel?: string;
+  door?: string;
+  reward?: number;
+  /** Live seconds of customer patience (updated by GameCore). */
+  patienceSec?: number;
   cleared: boolean;
   grazed: boolean;
   scaredOffset: number; // for pedestrians scattered by horn
+}
+
+/** One undelivered order offered at a gate. */
+export interface GateOrderInfo {
+  orderId: string;
+  parcelName: string;
+  parcelType: ParcelType;
+  routeColor: RouteColor;
+  customerId: NeighborProfile['id'];
+  customerName: string;
+  destLabel: string;
+  door: string;
+  reward: number;
+  patience: number;
+}
+
+/** Screen-space route-choice banner content (left / right gate). */
+export interface GateBannerSide {
+  lane: number;
+  orderId: string;
+  label: string;
+  customerName: string;
+  door: string;
+  parcelName: string;
+  reward: number;
+}
+
+export interface GateBanner {
+  left: GateBannerSide | null;
+  right: GateBannerSide | null;
+  timer: number;
 }
 
 export interface PooledParticle {
@@ -123,6 +161,10 @@ const PLAYER_Y = 482;
 export class DrivingSystem {
   public targetLane: number = 1;
   public renderLaneX: number = 187.5;
+  /** Route-choice banner data, rendered by GameCore while a gate pair approaches. */
+  public gateBanner: GateBanner | null = null;
+  /** GameCore supplies the next undelivered orders (0..2) for the gate pair. */
+  public getGateOrders: (() => GateOrderInfo[]) | null = null;
   public leanAngle: number = 0;
   public swayOffset: number = 0;
   private swayVel: number = 0;
@@ -219,16 +261,14 @@ export class DrivingSystem {
     this.shakeMag = 0;
     this.hitstopTimer = 0;
     this.hitFlashTimer = 0;
-    this.spawnTimer = 0.25;
+    this.spawnTimer = 0.9;
     this.zoneCounter = 0;
     this.elapsedTime = 0;
+    this.gateBanner = null;
 
     this.entityPool.resetAll();
     this.particlePool.resetAll();
     this.textPool.resetAll();
-
-    // Seed initial delivery zone ahead so player immediately sees street goal
-    this.spawnRoadEntity(245, 'zone', 'delivery_zone', 2);
   }
 
   private getLaneCenterX(lane: number, y: number): number {
@@ -254,6 +294,10 @@ export class DrivingSystem {
     entity.targetParcelName = undefined;
     entity.targetParcelType = undefined;
     entity.targetRouteColor = undefined;
+    entity.gate = false;
+    entity.destLabel = undefined;
+    entity.door = undefined;
+    entity.reward = undefined;
 
     this.zoneCounter++;
     const isZone = forceKind !== undefined ? forceKind === 'zone' : Math.random() < 0.42;
@@ -304,6 +348,115 @@ export class DrivingSystem {
         forceType && forceType !== 'delivery_zone' && forceType !== 'pickup_point'
           ? forceType
           : hazards[Math.floor(Math.random() * hazards.length)];
+    }
+  }
+
+  /** Spawns one delivery gate (a shop doorway) in a side lane. */
+  private spawnGate(lane: number, order: GateOrderInfo): void {
+    const entity = this.entityPool.acquire();
+    entity.lane = lane;
+    entity.y = HORIZON_Y + 8;
+    entity.cleared = false;
+    entity.grazed = false;
+    entity.scaredOffset = 0;
+    entity.kind = 'zone';
+    entity.zoneType = 'delivery_zone';
+    entity.gate = true;
+    entity.targetOrderId = order.orderId;
+    entity.targetParcelName = order.parcelName;
+    entity.targetParcelType = order.parcelType;
+    entity.targetRouteColor = order.routeColor;
+    entity.customerId = order.customerId;
+    entity.customerName = order.customerName;
+    entity.destLabel = order.destLabel;
+    entity.door = order.door;
+    entity.reward = order.reward;
+    entity.patienceSec = order.patience;
+  }
+
+  /**
+   * Route choice: two doors appear side by side (left / right lane).
+   * Driving through one delivers that customer; the middle lane skips both.
+   */
+  private spawnGatePair(): void {
+    if (!this.getGateOrders) {
+      this.spawnRoadEntity(HORIZON_Y + 8, 'zone');
+      return;
+    }
+    // One route choice at a time: never let a second pair spawn behind the first,
+    // otherwise the banner would describe doors that are off-screen while older doors pass by.
+    let hasActiveGate = false;
+    this.entityPool.forEachActive((ent) => {
+      if (ent.gate && !ent.cleared) hasActiveGate = true;
+    });
+    if (hasActiveGate) {
+      this.spawnTimer = 0.6;
+      return;
+    }
+
+    const orders = this.getGateOrders();
+    if (orders.length === 0) {
+      this.gateBanner = null;
+      return;
+    }
+
+    if (orders.length >= 2) {
+      const [a, b] = Math.random() < 0.5 ? [orders[0], orders[1]] : [orders[1], orders[0]];
+      this.spawnGate(0, a);
+      this.spawnGate(2, b);
+      this.gateBanner = {
+        left: {
+          lane: 0,
+          orderId: a.orderId,
+          label: a.destLabel,
+          customerName: a.customerName,
+          door: a.door,
+          parcelName: a.parcelName,
+          reward: a.reward,
+        },
+        right: {
+          lane: 2,
+          orderId: b.orderId,
+          label: b.destLabel,
+          customerName: b.customerName,
+          door: b.door,
+          parcelName: b.parcelName,
+          reward: b.reward,
+        },
+        timer: 6.0,
+      };
+    } else {
+      const order = orders[0];
+      const lane = Math.random() < 0.5 ? 0 : 2;
+      this.spawnGate(lane, order);
+      const side = {
+        lane,
+        orderId: order.orderId,
+        label: order.destLabel,
+        customerName: order.customerName,
+        door: order.door,
+        parcelName: order.parcelName,
+        reward: order.reward,
+      };
+      this.gateBanner = { left: lane === 0 ? side : null, right: lane === 2 ? side : null, timer: 6.0 };
+    }
+  }
+
+  /** Called by GameCore after a delivery: clears the choice banner and gives the doorstep beat air. */
+  public notifyDelivered(): void {
+    this.gateBanner = null;
+    this.spawnTimer = Math.max(this.spawnTimer, 3.2);
+  }
+
+  /** Customer gave up: remove that door (and its banner side) from the street. */
+  public expireOrder(orderId: string): void {
+    this.entityPool.forEachActive((ent) => {
+      if (ent.gate && ent.targetOrderId === orderId) ent.cleared = true;
+    });
+    if (this.gateBanner) {
+      if (this.gateBanner.left?.orderId === orderId) this.gateBanner.left = null;
+      if (this.gateBanner.right?.orderId === orderId) this.gateBanner.right = null;
+      if (!this.gateBanner.left && !this.gateBanner.right) this.gateBanner = null;
     }
   }
 
@@ -524,11 +677,20 @@ export class DrivingSystem {
     this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 8 * gripFactor);
     this.trackScrollY += this.speed * dt * 1.45;
 
-    // Spawn delivery / pickup zones from horizon (obstacles are managed by ObstacleManager in GameCore.ts)
+    // Spawn a route-choice gate pair (two doors, or one when only one order is left).
     this.spawnTimer -= dt * (this.speed / cfg.cruiseSpeed);
     if (this.spawnTimer <= 0) {
       this.spawnTimer = cfg.spawnInterval * (2.1 + Math.random() * 0.75);
-      this.spawnRoadEntity(HORIZON_Y + 8, 'zone');
+      this.spawnGatePair();
+    }
+
+    if (this.gateBanner) {
+      this.gateBanner.timer -= dt;
+      let anyGateLeft = false;
+      this.entityPool.forEachActive((ent) => {
+        if (ent.gate && !ent.cleared) anyGateLeft = true;
+      });
+      if (this.gateBanner.timer <= 0 || !anyGateLeft) this.gateBanner = null;
     }
 
     // Move spawned entities in perspective (collision checks run in GameCore.ts)
@@ -835,7 +997,15 @@ export class DrivingSystem {
       ctx.fillStyle = '#FFFFFF';
       ctx.font = 'bold 11px sans-serif';
       ctx.textAlign = 'center';
-      if (isDelivery) {
+      if (isDelivery && ent.gate) {
+        // Gate sign: destination + door number (who & where), readable as you approach.
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(`→ ${ent.destLabel || ent.customerName || '终点'}`, 0, -4);
+        ctx.fillStyle = '#FEF08A';
+        ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(ent.door || '收件地址', 0, 13);
+      } else if (isDelivery) {
         const pName = ent.targetParcelName || '加急包裹';
         ctx.fillText(`${routeBadge} ${pName}`, 0, -4);
         ctx.fillStyle = '#FEF08A';
@@ -856,7 +1026,7 @@ export class DrivingSystem {
 
       ctx.save();
       ctx.translate(0, iconY);
-      if (pType === 'cake' || pName.includes('蛋糕')) {
+      if (pType === 'fragile' || pName.includes('蛋糕')) {
         // Pink strawberry cake box with cream
         ctx.fillStyle = '#F472B6';
         ctx.strokeStyle = '#3A2111';
@@ -872,7 +1042,7 @@ export class DrivingSystem {
         ctx.beginPath();
         ctx.arc(0, -9, 3, 0, Math.PI * 2);
         ctx.fill();
-      } else if (pType === 'tea' || pName.includes('奶茶')) {
+      } else if (pName.includes('奶茶')) {
         // Boba cup
         ctx.fillStyle = '#FDE68A';
         ctx.strokeStyle = '#3A2111';
@@ -902,7 +1072,7 @@ export class DrivingSystem {
         ctx.fillStyle = '#E0F2FE';
         ctx.font = 'bold 9px sans-serif';
         ctx.fillText('❄', 0, 4);
-      } else if (pType === 'guitar' || pName.includes('吉他')) {
+      } else if (pType === 'long' || pName.includes('吉他')) {
         // Guitar case
         ctx.fillStyle = '#854D0E';
         ctx.strokeStyle = '#3A2111';
@@ -954,7 +1124,9 @@ export class DrivingSystem {
       if (!ent.cleared) {
         // Customized character dialogue bubble
         let callout = '这儿这儿!';
-        if (isDelivery) {
+        if (isDelivery && ent.gate) {
+          callout = `${ent.targetParcelName || '件'} · 还有${ent.patienceSec ?? 0}s`;
+        } else if (isDelivery) {
           switch (ent.customerId) {
             case 'mask_girl':
               callout = '我的蛋糕!';
@@ -985,9 +1157,11 @@ export class DrivingSystem {
           callout = '顺路寄件!';
         }
 
+        const lowPatience =
+          isDelivery && ent.gate && (ent.patienceSec ?? 99) <= 6;
         const bubbleW = Math.max(48, callout.length * 12 + 14);
         spriteManager.drawCelPanel(ctx, sideX - bubbleW / 2, -68, bubbleW, 18, 8, '#FFFDF5', '#F3E8D6', 1.8);
-        ctx.fillStyle = routeTitleColor;
+        ctx.fillStyle = lowPatience ? '#DC2626' : routeTitleColor;
         ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(callout, sideX, -56);

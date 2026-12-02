@@ -11,13 +11,17 @@ import { spriteManager } from './SpriteManager';
 
 const INK = '#4A2C18';
 
+export type ParcelFaceMood = 'happy' | 'worried' | 'scared' | 'dizzy';
+
 export class ResourceManager {
   private static bgCache: Partial<Record<DistrictPhase, OffscreenCanvasSurface>> = {};
+  private static lobbyCache: Partial<Record<DistrictPhase, OffscreenCanvasSurface>> = {};
   private static initialized: boolean = false;
 
   public static preloadAssets(): void {
     if (this.initialized) return;
     this.initialized = true;
+
 
     const p1 = platform.createOffscreenCanvas(375, 667);
     if (p1) {
@@ -30,11 +34,25 @@ export class ResourceManager {
       this.paintStreetBackdrop(p2.ctx, 375, 667, 'phase2');
       this.bgCache.phase2 = p2;
     }
+
+    // The lobby is always the night-market colour grade (approved direction).
+    const lobby = platform.createOffscreenCanvas(375, 667);
+    if (lobby) {
+      this.paintLobbyBase(lobby.ctx, 375, 667, true);
+      this.paintLobbyLighting(lobby.ctx, 375, 667, true);
+      this.lobbyCache.phase2 = lobby;
+    }
   }
 
   public static getStreetBackdrop(phase: DistrictPhase): HTMLCanvasElement | null {
     if (!this.initialized) this.preloadAssets();
     return this.bgCache[phase]?.canvas || null;
+  }
+
+  /** Fully layered lobby scene, always baked in the night-market grade. */
+  public static getLobbyBackdrop(): HTMLCanvasElement | null {
+    if (!this.initialized) this.preloadAssets();
+    return this.lobbyCache.phase2?.canvas || null;
   }
 
   /**
@@ -245,6 +263,1611 @@ export class ResourceManager {
     ctx.restore();
 
     ctx.restore();
+  }
+
+  /**
+   * New lobby base: the courier stands in an open old-street crossroads.
+   * Buildings sit back on the far corners, leaving the left/right of the hero as open road,
+   * so the buttons and the hero stay readable instead of fighting shopfront clutter.
+   */
+  private static paintLobbyBase(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    isNight: boolean
+  ): void {
+    const OUT = '#3A2111';
+    const VX = 187.5;
+    const HZ = 235;
+    const CROSS_TOP = 400;
+    const CROSS_BOT = 510;
+    const roadHalf = (y: number) => 30 + Math.max(0, y - HZ) * 0.28;
+    const walkW = (y: number) => 10 + Math.max(0, y - HZ) * 0.035;
+    const wallL = (y: number) => VX - roadHalf(y) - walkW(y);
+    const wallR = (y: number) => VX + roadHalf(y) + walkW(y);
+    const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
+    const poly = (
+      pts: [number, number][],
+      fill: string | CanvasGradient,
+      stroke: string = OUT,
+      lw = 2.2
+    ) => {
+      ctx.beginPath();
+      pts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      if (stroke) {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = lw;
+        ctx.stroke();
+      }
+    };
+
+    const tileBand = (
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      thick: number,
+      body: string,
+      tile: string
+    ) => {
+      poly(
+        [
+          [x1, y1],
+          [x2, y2],
+          [x2, y2 + thick],
+          [x1, y1 + thick],
+        ],
+        body,
+        OUT,
+        2.2
+      );
+      poly(
+        [
+          [x1, y1 + 2],
+          [x2, y2 + 2],
+          [x2, y2 + thick - 3],
+          [x1, y1 + thick - 3],
+        ],
+        tile,
+        'rgba(0,0,0,0)',
+        0
+      );
+      ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+      ctx.lineWidth = 1.1;
+      for (let i = 0; i <= 16; i++) {
+        const t = i / 16;
+        const bx = lerp(x1, x2, t);
+        const by = lerp(y1, y2, t);
+        ctx.beginPath();
+        ctx.moveTo(bx, by + 3);
+        ctx.lineTo(bx - 5, by + thick - 2);
+        ctx.stroke();
+      }
+    };
+
+
+    const roofPlane = (
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      dOuter: number,
+      dInner: number
+    ) => {
+      const depth = (t: number) => dOuter + (dInner - dOuter) * t;
+      const ex1 = x1;
+      const ey1 = y1 + dOuter;
+      const ex2 = x2;
+      const ey2 = y2 + dInner;
+      // Sloped tile slab
+      poly([[x1, y1], [x2, y2], [ex2, ey2], [ex1, ey1]], isNight ? '#262233' : '#3E3A44', OUT, 2.2);
+      // Tile rows
+      for (let r = 1; r <= 3; r++) {
+        const t = r / 4;
+        ctx.strokeStyle = isNight ? 'rgba(180,170,200,0.18)' : 'rgba(255,255,255,0.16)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1 + dOuter * t);
+        ctx.lineTo(x2, y2 + dInner * t);
+        ctx.stroke();
+      }
+      // Tile columns
+      for (let i = 0; i <= 14; i++) {
+        const t = i / 14;
+        const bx = lerp(x1, x2, t);
+        const by = lerp(y1, y2, t);
+        const d = depth(t);
+        ctx.strokeStyle = isNight ? 'rgba(15,12,24,0.45)' : 'rgba(40,30,22,0.35)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx - (i % 2 ? 1.5 : -1.5), by + d);
+        ctx.stroke();
+      }
+      // Tile eave highlights
+      ctx.strokeStyle = isNight ? 'rgba(220,210,240,0.15)' : 'rgba(255,250,235,0.22)';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 14; i++) {
+        const t = (i + 0.5) / 14;
+        const bx = lerp(x1, x2, t);
+        const by = lerp(y1, y2, t) + depth(t) - 3;
+        ctx.beginPath();
+        ctx.arc(bx, by, 2.4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Cream eave fascia
+      poly([[ex1, ey1], [ex2, ey2], [ex2, ey2 + 5], [ex1, ey1 + 5]], isNight ? '#B99A78' : '#F6E6C8', OUT, 1.2);
+      // Ridge cap
+      ctx.strokeStyle = isNight ? '#8A83A0' : '#8C878F';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1 - 1);
+      ctx.lineTo(x2, y2 - 1);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1 + 2);
+      ctx.lineTo(x2, y2 + 2);
+      ctx.stroke();
+      // Upturned tip
+      poly(
+        [[x1, y1], [x1 - 10, y1 - 8], [x1 - 20, y1 - 4], [x1, ey1]],
+        isNight ? '#2F2B3C' : '#4A4652',
+        OUT,
+        1.4
+      );
+    };
+
+    const leftQuad = (xi: number, yi: number, depth: number, hh: number): [number, number][] => {
+      const x2 = xi - depth;
+      const y2 = yi - depth * 0.42;
+      return [
+        [xi, yi],
+        [x2, y2],
+        [x2, y2 + hh],
+        [xi, yi + hh],
+      ];
+    };
+    const rightQuad = (xi: number, yi: number, depth: number, hh: number): [number, number][] => {
+      const x2 = xi + depth;
+      const y2 = yi - depth * 0.42;
+      return [
+        [xi, yi],
+        [x2, y2],
+        [x2, y2 + hh],
+        [xi, yi + hh],
+      ];
+    };
+    const grid = (q: [number, number][], cols: number, rows: number, color: string, lw = 1) => {
+      const [a, b, c, d] = q;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lw;
+      for (let i = 1; i < cols; i++) {
+        const t = i / cols;
+        ctx.beginPath();
+        ctx.moveTo(lerp(a[0], b[0], t), lerp(a[1], b[1], t));
+        ctx.lineTo(lerp(d[0], c[0], t), lerp(d[1], c[1], t));
+        ctx.stroke();
+      }
+      for (let j = 1; j < rows; j++) {
+        const t = j / rows;
+        ctx.beginPath();
+        ctx.moveTo(lerp(a[0], d[0], t), lerp(a[1], d[1], t));
+        ctx.lineTo(lerp(b[0], c[0], t), lerp(b[1], c[1], t));
+        ctx.stroke();
+      }
+    };
+
+    const latticeWindow = (
+      xi: number,
+      yi: number,
+      depth: number,
+      hh: number,
+      leftSide: boolean
+    ) => {
+      const q = leftSide ? leftQuad(xi, yi, depth, hh) : rightQuad(xi, yi, depth, hh);
+      poly(q, isNight ? '#3A2C3F' : '#7A4B2A', OUT, 1.8);
+      const inner = leftSide
+        ? leftQuad(xi - 3, yi + 3, depth - 6, hh - 6)
+        : rightQuad(xi + 3, yi + 3, depth - 6, hh - 6);
+      poly(inner, isNight ? '#F8C877' : '#BFDDE8', 'rgba(90,60,35,0.6)', 1.2);
+      grid(inner, 2, 2, isNight ? 'rgba(120,70,30,0.55)' : 'rgba(70,90,100,0.45)', 1);
+    };
+
+    const awningCorner = (
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      drop: number,
+      colA: string,
+      colB: string
+    ) => {
+      poly(
+        [
+          [x1, y1],
+          [x2, y2],
+          [x2, y2 + drop],
+          [x1, y1 + drop],
+        ],
+        colA,
+        OUT,
+        2
+      );
+      for (let i = 0; i < 5; i++) {
+        const t0 = (i + 0.1) / 5;
+        const t1 = (i + 0.4) / 5;
+        poly(
+          [
+            [lerp(x1, x2, t0), lerp(y1, y2, t0)],
+            [lerp(x1, x2, t1), lerp(y1, y2, t1)],
+            [lerp(x1, x2, t1), lerp(y1, y2, t1) + drop],
+            [lerp(x1, x2, t0), lerp(y1, y2, t0) + drop],
+          ],
+          colB,
+          'rgba(0,0,0,0)',
+          0
+        );
+      }
+      ctx.fillStyle = colB;
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 1.2;
+      for (let i = 0; i < 6; i++) {
+        const t = (i + 0.5) / 6;
+        ctx.beginPath();
+        ctx.arc(lerp(x1, x2, t), lerp(y1, y2, t) + drop, 4.5, 0, Math.PI);
+        ctx.fill();
+        ctx.stroke();
+      }
+    };
+
+    const shopSign = (
+      x: number,
+      y: number,
+      width: number,
+      height: number,
+      text: string,
+      bg: string,
+      fg: string
+    ) => {
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(x, y, width, height, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = fg;
+      ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x + width / 2, y + height / 2 + 0.5, width - 6);
+    };
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // ---------- SKY & DISTANT HAZE ----------
+    const sky = ctx.createLinearGradient(0, 0, 0, HZ + 120);
+    sky.addColorStop(0, isNight ? '#141936' : '#F5C68C');
+    sky.addColorStop(0.55, isNight ? '#3A2A58' : '#FFE6B4');
+    sky.addColorStop(1, isNight ? '#8E5168' : '#FFF8E8');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, HZ + 130);
+
+    const sun = ctx.createRadialGradient(208, 96, 5, 208, 96, 160);
+    sun.addColorStop(0, isNight ? 'rgba(255, 228, 165, 0.9)' : 'rgba(255, 253, 238, 1)');
+    sun.addColorStop(0.45, isNight ? 'rgba(251, 170, 100, 0.4)' : 'rgba(255, 238, 180, 0.6)');
+    sun.addColorStop(1, 'rgba(255, 230, 170, 0)');
+    ctx.fillStyle = sun;
+    ctx.fillRect(0, 0, w, HZ + 130);
+
+    // ---------- DISTANT SKYLINE: PAGODAS, TOWER & ROOF RIDGES ----------
+    ctx.save();
+    const hazeFar = isNight ? 'rgba(92,72,122,0.45)' : 'rgba(242,212,172,0.55)';
+    const hazeNear = isNight ? 'rgba(72,56,102,0.55)' : 'rgba(232,196,150,0.6)';
+    const ridgeCol = isNight ? 'rgba(180,160,210,0.22)' : 'rgba(170,130,90,0.25)';
+
+    // Farthest roof layer
+    poly(
+      [[40, 202], [86, 182], [128, 196], [162, 178], [204, 194], [244, 176], [286, 192], [332, 180], [332, 214], [40, 214]],
+      hazeFar,
+      'rgba(0,0,0,0)',
+      0
+    );
+    // Middle roof layer
+    poly(
+      [[62, 210], [104, 192], [140, 204], [176, 188], [218, 204], [254, 190], [292, 206], [320, 196], [320, 224], [62, 224]],
+      hazeNear,
+      'rgba(0,0,0,0)',
+      0
+    );
+    ctx.strokeStyle = ridgeCol;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(62, 210);
+    ctx.lineTo(104, 192);
+    ctx.lineTo(140, 204);
+    ctx.lineTo(176, 188);
+    ctx.lineTo(218, 204);
+    ctx.lineTo(254, 190);
+    ctx.lineTo(292, 206);
+    ctx.lineTo(320, 196);
+    ctx.stroke();
+
+    // Pagoda silhouette
+    const pagoda = (cx: number, baseY: number, sc: number) => {
+      ctx.fillStyle = isNight ? 'rgba(64,50,92,0.6)' : 'rgba(206,170,130,0.55)';
+      for (let tier = 0; tier < 3; tier++) {
+        const ty = baseY - tier * 15 * sc;
+        const ww = (42 - tier * 10) * sc;
+        ctx.beginPath();
+        ctx.moveTo(cx - ww / 2 - 7 * sc, ty);
+        ctx.quadraticCurveTo(cx - ww / 2, ty + 4 * sc, cx - ww / 2 + 5 * sc, ty + 4 * sc);
+        ctx.lineTo(cx + ww / 2 - 5 * sc, ty + 4 * sc);
+        ctx.quadraticCurveTo(cx + ww / 2, ty + 4 * sc, cx + ww / 2 + 7 * sc, ty);
+        ctx.quadraticCurveTo(cx, ty - 7 * sc, cx - ww / 2 - 7 * sc, ty);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(cx - ww / 2 + 7 * sc, ty + 4 * sc, ww - 14 * sc, 13 * sc);
+      }
+    };
+    pagoda(158, 208, 1);
+    pagoda(214, 202, 0.72);
+
+    // Watchtower outline
+    ctx.fillStyle = isNight ? 'rgba(64,50,92,0.55)' : 'rgba(206,170,130,0.5)';
+    ctx.fillRect(258, 186, 16, 34);
+    ctx.beginPath();
+    ctx.moveTo(252, 186);
+    ctx.lineTo(266, 174);
+    ctx.lineTo(280, 186);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(262, 168, 8, 8);
+
+    // Birds
+    ctx.strokeStyle = isNight ? 'rgba(30,24,46,0.7)' : 'rgba(70,50,32,0.55)';
+    ctx.lineWidth = 1.2;
+    [[142, 162], [156, 154], [170, 164]].forEach(([bx, by]) => {
+      ctx.beginPath();
+      ctx.moveTo(bx - 4, by);
+      ctx.quadraticCurveTo(bx - 2, by - 3, bx, by);
+      ctx.moveTo(bx, by);
+      ctx.quadraticCurveTo(bx + 2, by - 3, bx + 4, by);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    // Soft cloud bands
+    ctx.fillStyle = isNight ? 'rgba(120,90,150,0.12)' : 'rgba(255,240,210,0.35)';
+    [[70, 62, 90, 12], [250, 48, 80, 10], [160, 82, 110, 14]].forEach(([cx, cy, rx, ry]) => {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // Far rooftop silhouettes
+    const farA = isNight ? '#4A3A64' : '#E9C99F';
+    const farB = isNight ? '#3F3158' : '#DFBB90';
+    poly([[0, 218], [58, 194], [112, 210], [158, 192], [158, 240], [0, 240]], farA, 'rgba(0,0,0,0)', 0);
+    poly([[w, 222], [w - 60, 196], [w - 112, 212], [w - 158, 194], [w - 158, 240], [w, 240]], farB, 'rgba(0,0,0,0)', 0);
+    poly([[120, 214], [156, 194], [190, 208], [226, 190], [260, 214], [260, 240], [120, 240]], isNight ? '#4E3D68' : '#E3C199', 'rgba(0,0,0,0)', 0);
+
+    // Distant archway
+    ctx.fillStyle = isNight ? '#5A4470' : '#CDA57E';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(176, 196);
+    ctx.lineTo(200, 196);
+    ctx.lineTo(202, HZ);
+    ctx.lineTo(174, HZ);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = isNight ? '#3B2C56' : '#A97E5A';
+    ctx.beginPath();
+    ctx.moveTo(168, 196);
+    ctx.lineTo(208, 196);
+    ctx.lineTo(198, 180);
+    ctx.lineTo(178, 180);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // ---------- FAR STREET & BUILDINGS ----------
+    const roadTopL = VX - roadHalf(HZ);
+    const roadTopR = VX + roadHalf(HZ);
+    const roadCrossL = VX - roadHalf(CROSS_TOP);
+    const roadCrossR = VX + roadHalf(CROSS_TOP);
+
+    // Sidewalks of the far street
+    poly(
+      [
+        [wallL(HZ), HZ],
+        [roadTopL, HZ],
+        [roadCrossL, CROSS_TOP],
+        [wallL(CROSS_TOP), CROSS_TOP],
+      ],
+      isNight ? '#4C4560' : '#E6D4BD',
+      OUT,
+      2.2
+    );
+    poly(
+      [
+        [roadTopR, HZ],
+        [wallR(HZ), HZ],
+        [wallR(CROSS_TOP), CROSS_TOP],
+        [roadCrossR, CROSS_TOP],
+      ],
+      isNight ? '#4A435D' : '#E2CFB6',
+      OUT,
+      2.2
+    );
+
+    // Far road surface
+    poly(
+      [
+        [roadTopL, HZ],
+        [roadTopR, HZ],
+        [roadCrossR, CROSS_TOP],
+        [roadCrossL, CROSS_TOP],
+      ],
+      isNight ? '#5C536C' : '#D3C2AC',
+      'rgba(0,0,0,0)',
+      0
+    );
+    for (let row = 0; row < 12; row++) {
+      const t = row / 12;
+      const y = HZ + t * t * (CROSS_TOP - HZ);
+      ctx.strokeStyle = isNight ? 'rgba(20,16,30,0.3)' : 'rgba(88,62,40,0.16)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(VX - roadHalf(y), y);
+      ctx.lineTo(VX + roadHalf(y), y);
+      ctx.stroke();
+    }
+
+    // Left building block
+    const leftWall = ctx.createLinearGradient(0, 110, 150, 400);
+    leftWall.addColorStop(0, isNight ? '#5E4B6A' : '#F8E8CE');
+    leftWall.addColorStop(0.55, isNight ? '#4C3B59' : '#ECD7B9');
+    leftWall.addColorStop(1, isNight ? '#3D304A' : '#D8B892');
+    poly(
+      [
+        [0, 108],
+        [wallL(HZ), HZ],
+        [wallL(CROSS_TOP), CROSS_TOP],
+        [0, CROSS_TOP],
+      ],
+      leftWall,
+      OUT,
+      2.6
+    );
+    roofPlane(0, 104, wallL(HZ), HZ, 26, 10);
+
+    // Upper wooden balcony facing the camera
+    ctx.fillStyle = isNight ? '#4A3346' : '#8B5A33';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(6, 224);
+    ctx.lineTo(64, 234);
+    ctx.lineTo(64, 246);
+    ctx.lineTo(6, 236);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Lattice door behind the balcony
+    ctx.fillStyle = isNight ? '#F6C97A' : '#BFDDE8';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(12, 188);
+    ctx.lineTo(56, 196);
+    ctx.lineTo(56, 224);
+    ctx.lineTo(12, 216);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = isNight ? 'rgba(120,70,30,0.6)' : 'rgba(70,90,100,0.5)';
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(12 + i * 11, 188 + i * 2);
+      ctx.lineTo(12 + i * 11, 216 + i * 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(12, 188);
+    ctx.lineTo(56, 196);
+    ctx.stroke();
+    // Railing
+    ctx.strokeStyle = isNight ? '#6B4A5C' : '#B97E49';
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      ctx.beginPath();
+      ctx.moveTo(lerp(6, 64, t), lerp(224, 234, t) - 18);
+      ctx.lineTo(lerp(6, 64, t), lerp(224, 234, t));
+      ctx.stroke();
+    }
+    this.drawPottedPlant(ctx, 60, 222, 0.55);
+    this.drawLantern(ctx, 68, 200, 8, isNight);
+
+    // 2F windows / balcony on the inner face
+    latticeWindow(wallL(262), 262, 36, 34, true);
+    latticeWindow(wallL(298), 298, 38, 36, true);
+    const balcL = leftQuad(wallL(336), 336, 40, 30);
+    poly(balcL, isNight ? '#4A3040' : '#8B5A33', OUT, 1.6);
+    ctx.strokeStyle = isNight ? '#6B4A5C' : '#B97E49';
+    ctx.lineWidth = 1.8;
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      ctx.beginPath();
+      ctx.moveTo(lerp(balcL[0][0], balcL[1][0], t), lerp(balcL[0][1], balcL[1][1], t));
+      ctx.lineTo(lerp(balcL[3][0], balcL[2][0], t), lerp(balcL[3][1], balcL[2][1], t));
+      ctx.stroke();
+    }
+    this.drawPottedPlant(ctx, wallL(340) - 8, 342, 0.6);
+    // Lanterns on the inner face
+    this.drawLantern(ctx, wallL(276) - 5, 278, 9.5, isNight);
+    this.drawLantern(ctx, wallL(330) - 8, 330, 9, isNight);
+
+    // Awning above the 2F window
+    awningCorner(
+      wallL(282),
+      282,
+      wallL(282) - 38,
+      266,
+      8,
+      isNight ? '#7A2A2A' : '#C2432F',
+      isNight ? 'rgba(240,220,190,0.7)' : '#FFF1D4'
+    );
+    // Flower box under the 2F window
+    const boxL = leftQuad(wallL(296), 296, 36, 8);
+    poly(boxL, isNight ? '#4A3550' : '#8B5A33', OUT, 1.2);
+    for (let i = 0; i < 6; i++) {
+      const t = (i + 0.5) / 6;
+      const fx = lerp(boxL[3][0], boxL[2][0], t);
+      const fy = lerp(boxL[3][1], boxL[2][1], t) - 2;
+      ctx.fillStyle = ['#E2573F', '#F3C14B', '#E86A9A'][i % 3];
+      ctx.beginPath();
+      ctx.arc(fx, fy, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Plaster lines + brick base on the left facade
+    ctx.strokeStyle = isNight ? 'rgba(210,190,160,0.05)' : 'rgba(110,80,50,0.09)';
+    ctx.lineWidth = 1;
+    for (let ly = 120; ly < 396; ly += 12) {
+      ctx.beginPath();
+      ctx.moveTo(0, ly);
+      ctx.lineTo(wallL(ly), ly - 4);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = isNight ? 'rgba(220,200,170,0.06)' : 'rgba(100,70,45,0.12)';
+    for (let ly = 370; ly < 398; ly += 6) {
+      ctx.beginPath();
+      ctx.moveTo(0, ly);
+      ctx.lineTo(wallL(ly), ly - 2);
+      ctx.stroke();
+    }
+
+    // Laundry under the roof
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(10, 196);
+    ctx.lineTo(wallL(214) - 8, 214);
+    ctx.stroke();
+    ['#F4A261', '#8ECAE6', '#E9C46A'].forEach((color, i) => {
+      const t = (i + 0.6) / 4;
+      const lx = lerp(10, wallL(214) - 8, t);
+      const ly = lerp(196, 214, t);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(lx - 4, ly, 8, 14, 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // AC unit + pipe
+    ctx.fillStyle = isNight ? '#3A3348' : '#C9C2B4';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(wallL(240) - 28, 240, 16, 12, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = isNight ? '#5E536E' : '#9A8B78';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(wallL(240) - 20, 252);
+    ctx.lineTo(wallL(240) - 20, 286);
+    ctx.stroke();
+
+    // Timber frame posts
+    ctx.fillStyle = isNight ? '#3B2B3B' : '#7A4B2A';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.2;
+    [2, 42, 84].forEach((px) => {
+      ctx.fillRect(px, 240, 4, 160);
+      ctx.strokeRect(px, 240, 4, 160);
+    });
+    ctx.fillRect(0, 238, 96, 8);
+    ctx.strokeRect(0, 238, 96, 8);
+    ctx.fillRect(0, 394, 96, 8);
+    ctx.strokeRect(0, 394, 96, 8);
+
+    // Camera-facing wall window + poster
+    ctx.fillStyle = isNight ? '#3A2C3F' : '#7A4B2A';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(6, 246, 34, 44, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = isNight ? '#F6C97A' : '#BFDDE8';
+    ctx.beginPath();
+    ctx.roundRect(9, 249, 28, 38, 2);
+    ctx.fill();
+    ctx.strokeStyle = isNight ? 'rgba(120,70,30,0.6)' : 'rgba(70,90,100,0.5)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(23, 249);
+    ctx.lineTo(23, 287);
+    ctx.moveTo(9, 268);
+    ctx.lineTo(37, 268);
+    ctx.stroke();
+    // Flower box
+    ctx.fillStyle = isNight ? '#4A3550' : '#8B5A33';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(4, 290, 38, 8);
+    ctx.strokeRect(4, 290, 38, 8);
+    ctx.fillStyle = '#5FA743';
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      ctx.arc(9 + i * 7, 287, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Poster
+    ctx.fillStyle = isNight ? '#3B2E48' : '#FFF6E2';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(48, 250, 26, 36);
+    ctx.strokeRect(48, 250, 26, 36);
+    ctx.fillStyle = isNight ? '#E8C98A' : '#C25A3A';
+    ctx.fillRect(51, 255, 20, 4);
+    ctx.fillRect(51, 263, 20, 2.5);
+    ctx.fillRect(51, 269, 14, 2.5);
+
+    // Cat on the balcony rail
+    ctx.fillStyle = isNight ? '#1F1A2C' : '#3A2A22';
+    ctx.beginPath();
+    ctx.ellipse(52, 212, 4.4, 5.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(54, 205, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(51.5, 202);
+    ctx.lineTo(51, 198);
+    ctx.lineTo(54, 201);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(55, 202);
+    ctx.lineTo(57, 198);
+    ctx.lineTo(57.5, 202);
+    ctx.closePath();
+    ctx.fill();
+
+    // Leaning ladder
+    ctx.strokeStyle = isNight ? '#3B2B3B' : '#7A4B2A';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(8, 396);
+    ctx.lineTo(24, 248);
+    ctx.moveTo(16, 396);
+    ctx.lineTo(32, 248);
+    ctx.stroke();
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 6; i++) {
+      const t = i / 6;
+      ctx.beginPath();
+      ctx.moveTo(lerp(8, 24, t), lerp(396, 248, t));
+      ctx.lineTo(lerp(16, 32, t), lerp(396, 248, t));
+      ctx.stroke();
+    }
+
+    // Notice board with posters
+    ctx.fillStyle = isNight ? '#3B2B3B' : '#8B5A33';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(18, 292, 38, 48);
+    ctx.strokeRect(18, 292, 38, 48);
+    const papers = ['#FFF3D4', '#F4C6A0', '#D9E8EF'];
+    papers.forEach((color, i) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(22 + i * 11, 298 + (i % 2) * 4, 9, 13);
+      ctx.strokeStyle = 'rgba(90,60,35,0.4)';
+      ctx.strokeRect(22 + i * 11, 298 + (i % 2) * 4, 9, 13);
+    });
+
+    // Hanging chili string
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(72, 236);
+    ctx.lineTo(72, 266);
+    ctx.stroke();
+    ctx.fillStyle = '#DC2626';
+    for (let i = 0; i < 5; i++) {
+      ctx.beginPath();
+      ctx.ellipse(72 + (i % 2) * 3 - 1, 242 + i * 5, 2.2, 4, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Bench / crates at the corner
+    ctx.fillStyle = isNight ? '#3A2E44' : '#C98A52';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(24, 382, 30, 12);
+    ctx.strokeRect(24, 382, 30, 12);
+    ctx.fillRect(28, 394, 22, 6);
+    ctx.strokeRect(28, 394, 22, 6);
+
+    // Vertical shop sign on the far corner
+    ctx.save();
+    ctx.translate(wallL(352) - 4, 322);
+    ctx.rotate(-0.08);
+    ctx.fillStyle = isNight ? '#F3D9A4' : '#FFF3D4';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(-10, 0, 20, 58, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#8A3B22';
+    ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('国', 0, 14);
+    ctx.fillText('吃', 0, 30);
+    ctx.fillText('街', 0, 46);
+    ctx.restore();
+
+    // Corner shopfront facing the intersection (left)
+    awningCorner(
+      0,
+      352,
+      96,
+      360,
+      14,
+      isNight ? '#7A2A2A' : '#C2432F',
+      isNight ? 'rgba(240,220,190,0.7)' : '#FFF1D4'
+    );
+    ctx.fillStyle = isNight ? '#F8C877' : '#FFE7B0';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(8, 374, 34, 26, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(50, 374, 34, 26, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(90,60,35,0.55)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(25, 374);
+    ctx.lineTo(25, 400);
+    ctx.moveTo(67, 374);
+    ctx.lineTo(67, 400);
+    ctx.stroke();
+    shopSign(6, 328, 62, 18, '老街茶馆', isNight ? '#7A2626' : '#B83B2A', '#FFE9A8');
+    this.drawPottedPlant(ctx, 86, 392, 0.55);
+    // Steam from the corner shop
+    ctx.fillStyle = isNight ? 'rgba(255,240,215,0.12)' : 'rgba(255,250,240,0.22)';
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.ellipse(18 + i * 7, 344 - i * 9, 6 - i, 4 - i * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Corner post + door
+    ctx.fillStyle = isNight ? '#3B2B3B' : '#7A4B2A';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(0, 344, 5, 56);
+    ctx.strokeRect(0, 344, 5, 56);
+    ctx.fillRect(90, 344, 5, 56);
+    ctx.strokeRect(90, 344, 5, 56);
+    ctx.fillStyle = isNight ? '#F8C877' : '#FFE9B8';
+    ctx.fillRect(86, 376, 8, 22);
+    ctx.strokeRect(86, 376, 8, 22);
+
+    // Right building block
+    const rightWall = ctx.createLinearGradient(w, 104, w - 150, 400);
+    rightWall.addColorStop(0, isNight ? '#594768' : '#F6E4C8');
+    rightWall.addColorStop(0.55, isNight ? '#473855' : '#E9D3B3');
+    rightWall.addColorStop(1, isNight ? '#3A2E48' : '#D4B28C');
+    poly(
+      [
+        [w, 100],
+        [wallR(HZ), HZ],
+        [wallR(CROSS_TOP), CROSS_TOP],
+        [w, CROSS_TOP],
+      ],
+      rightWall,
+      OUT,
+      2.6
+    );
+    roofPlane(w, 98, wallR(HZ), HZ, 26, 10);
+
+    // Upper wooden balcony with laundry
+    ctx.fillStyle = isNight ? '#4A3346' : '#8B5A33';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(w - 6, 222);
+    ctx.lineTo(w - 64, 232);
+    ctx.lineTo(w - 64, 244);
+    ctx.lineTo(w - 6, 234);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = isNight ? '#F6C97A' : '#C4DEE6';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(w - 12, 186);
+    ctx.lineTo(w - 56, 194);
+    ctx.lineTo(w - 56, 222);
+    ctx.lineTo(w - 12, 214);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = isNight ? '#6B4A5C' : '#B97E49';
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      ctx.beginPath();
+      ctx.moveTo(lerp(w - 6, w - 64, t), lerp(222, 232, t) - 18);
+      ctx.lineTo(lerp(w - 6, w - 64, t), lerp(222, 232, t));
+      ctx.stroke();
+    }
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(w - 58, 206);
+    ctx.lineTo(w - 10, 214);
+    ctx.stroke();
+    ['#F4A261', '#8ECAE6', '#E9C46A'].forEach((color, i) => {
+      const t = (i + 0.6) / 4;
+      const lx = lerp(w - 58, w - 10, t);
+      const ly = lerp(206, 214, t) + 2;
+      ctx.fillStyle = color;
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(lx - 4, ly, 8, 14, 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+    this.drawPottedPlant(ctx, w - 60, 220, 0.55);
+    this.drawLantern(ctx, w - 68, 198, 8, isNight);
+
+    latticeWindow(wallR(258), 258, 36, 34, false);
+    latticeWindow(wallR(296), 296, 38, 36, false);
+    const balcR = rightQuad(wallR(334), 334, 40, 30);
+    poly(balcR, isNight ? '#4A3040' : '#8B5A33', OUT, 1.6);
+    ctx.strokeStyle = isNight ? '#6B4A5C' : '#B97E49';
+    ctx.lineWidth = 1.8;
+    for (let i = 0; i <= 6; i++) {
+      const t = i / 6;
+      ctx.beginPath();
+      ctx.moveTo(lerp(balcR[0][0], balcR[1][0], t), lerp(balcR[0][1], balcR[1][1], t));
+      ctx.lineTo(lerp(balcR[3][0], balcR[2][0], t), lerp(balcR[3][1], balcR[2][1], t));
+      ctx.stroke();
+    }
+    this.drawPottedPlant(ctx, wallR(340) + 8, 342, 0.6);
+    this.drawLantern(ctx, wallR(274) + 5, 276, 9.5, isNight);
+    this.drawLantern(ctx, wallR(332) + 8, 328, 9, isNight);
+
+    // Awning above the 2F window
+    awningCorner(
+      wallR(280),
+      280,
+      wallR(280) + 38,
+      264,
+      8,
+      isNight ? '#7A2A3A' : '#D9534F',
+      isNight ? 'rgba(240,220,190,0.7)' : '#FFF1D4'
+    );
+    const boxR = rightQuad(wallR(294), 294, 36, 8);
+    poly(boxR, isNight ? '#4A3550' : '#8B5A33', OUT, 1.2);
+    for (let i = 0; i < 6; i++) {
+      const t = (i + 0.5) / 6;
+      const fx = lerp(boxR[3][0], boxR[2][0], t);
+      const fy = lerp(boxR[3][1], boxR[2][1], t) - 2;
+      ctx.fillStyle = ['#E2573F', '#F3C14B', '#E86A9A'][i % 3];
+      ctx.beginPath();
+      ctx.arc(fx, fy, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Plaster lines + brick base on the right facade
+    ctx.strokeStyle = isNight ? 'rgba(210,190,160,0.05)' : 'rgba(110,80,50,0.09)';
+    ctx.lineWidth = 1;
+    for (let ly = 120; ly < 396; ly += 12) {
+      ctx.beginPath();
+      ctx.moveTo(w, ly);
+      ctx.lineTo(wallR(ly), ly - 4);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = isNight ? 'rgba(220,200,170,0.06)' : 'rgba(100,70,45,0.12)';
+    for (let ly = 330; ly < 356; ly += 6) {
+      ctx.beginPath();
+      ctx.moveTo(w, ly);
+      ctx.lineTo(wallR(ly), ly - 2);
+      ctx.stroke();
+    }
+
+    // Laundry under the roof
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(w - 10, 192);
+    ctx.lineTo(wallR(212) + 8, 212);
+    ctx.stroke();
+    ['#F4A261', '#8ECAE6', '#E9C46A'].forEach((color, i) => {
+      const t = (i + 0.6) / 4;
+      const lx = lerp(w - 10, wallR(212) + 8, t);
+      const ly = lerp(192, 212, t);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(lx - 4, ly, 8, 14, 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    // AC unit + pipe
+    ctx.fillStyle = isNight ? '#3A3348' : '#C9C2B4';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(wallR(240) + 12, 240, 16, 12, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = isNight ? '#5E536E' : '#9A8B78';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(wallR(240) + 20, 252);
+    ctx.lineTo(wallR(240) + 20, 286);
+    ctx.stroke();
+
+    // Timber frame posts
+    ctx.fillStyle = isNight ? '#3B2B3B' : '#7A4B2A';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.2;
+    [2, 42, 84].forEach((px) => {
+      ctx.fillRect(px, 240, 4, 160);
+      ctx.strokeRect(px, 240, 4, 160);
+    });
+    ctx.fillRect(0, 238, 96, 8);
+    ctx.strokeRect(0, 238, 96, 8);
+    ctx.fillRect(0, 394, 96, 8);
+    ctx.strokeRect(0, 394, 96, 8);
+
+    // Timber frame posts
+    ctx.fillStyle = isNight ? '#3B2B3B' : '#7A4B2A';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.2;
+    [w - 2, w - 42, w - 84].forEach((px) => {
+      ctx.fillRect(px, 240, 4, 160);
+      ctx.strokeRect(px, 240, 4, 160);
+    });
+    ctx.fillRect(w - 96, 238, 96, 8);
+    ctx.strokeRect(w - 96, 238, 96, 8);
+    ctx.fillRect(w - 96, 394, 96, 8);
+    ctx.strokeRect(w - 96, 394, 96, 8);
+
+    // Camera-facing wall window + poster
+    ctx.fillStyle = isNight ? '#3A2C3F' : '#7A4B2A';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(w - 40, 246, 34, 44, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = isNight ? '#F6C97A' : '#C4DEE6';
+    ctx.beginPath();
+    ctx.roundRect(w - 37, 249, 28, 38, 2);
+    ctx.fill();
+    ctx.strokeStyle = isNight ? 'rgba(120,70,30,0.6)' : 'rgba(70,90,100,0.5)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(w - 23, 249);
+    ctx.lineTo(w - 23, 287);
+    ctx.moveTo(w - 37, 268);
+    ctx.lineTo(w - 9, 268);
+    ctx.stroke();
+    ctx.fillStyle = isNight ? '#4A3550' : '#8B5A33';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(w - 42, 290, 38, 8);
+    ctx.strokeRect(w - 42, 290, 38, 8);
+
+    // Parcel stack at the right corner
+    ctx.fillStyle = isNight ? '#3A2E44' : '#C98A52';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(w - 34, 366, 24, 16);
+    ctx.strokeRect(w - 34, 366, 24, 16);
+    ctx.fillRect(w - 30, 352, 18, 14);
+    ctx.strokeRect(w - 30, 352, 18, 14);
+    ctx.fillStyle = '#F29F4B';
+    ctx.fillRect(w - 26, 380, 14, 10);
+    ctx.strokeRect(w - 26, 380, 14, 10);
+
+    // Poster
+    ctx.fillStyle = isNight ? '#3B2E48' : '#FFF6E2';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(w - 62, 300, 26, 38);
+    ctx.strokeRect(w - 62, 300, 26, 38);
+    ctx.fillStyle = isNight ? '#E8C98A' : '#C25A3A';
+    ctx.fillRect(w - 59, 305, 20, 4);
+    ctx.fillRect(w - 59, 313, 20, 2.5);
+    ctx.fillRect(w - 59, 319, 14, 2.5);
+
+    // Right corner shopfront facing the intersection
+    awningCorner(
+      w,
+      344,
+      w - 96,
+      354,
+      14,
+      isNight ? '#7A2A3A' : '#D9534F',
+      isNight ? 'rgba(240,220,190,0.7)' : '#FFF1D4'
+    );
+    ctx.fillStyle = isNight ? '#F8C877' : '#FFE7B0';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(w - 42, 370, 34, 28, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(w - 84, 370, 34, 28, 3);
+    ctx.fill();
+    ctx.stroke();
+    shopSign(w - 68, 322, 62, 18, '快递驿站', isNight ? '#22564A' : '#2F7A5A', '#FFF6D8');
+    this.drawPottedPlant(ctx, w - 86, 392, 0.55);
+    ctx.fillStyle = isNight ? '#3B2B3B' : '#7A4B2A';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(w - 5, 340, 5, 60);
+    ctx.strokeRect(w - 5, 340, 5, 60);
+    ctx.fillRect(w - 95, 340, 5, 60);
+    ctx.strokeRect(w - 95, 340, 5, 60);
+
+    // Small far shops framing the archway (distant, hazy)
+    const farShop = (sx: number, flip: boolean) => {
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      const ww = 34;
+      ctx.fillStyle = isNight ? '#5A4868' : '#EAD2B2';
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.rect(sx, 204, ww, 32);
+      ctx.fill();
+      ctx.stroke();
+      // roof
+      ctx.fillStyle = isNight ? '#3B3050' : '#4E4C52';
+      ctx.beginPath();
+      ctx.moveTo(sx - 5, 204);
+      ctx.lineTo(sx + ww / 2, 194);
+      ctx.lineTo(sx + ww + 5, 204);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // window
+      ctx.fillStyle = isNight ? '#F6C97A' : '#BFDDE8';
+      ctx.fillRect(sx + 7, 212, 9, 10);
+      ctx.strokeRect(sx + 7, 212, 9, 10);
+      ctx.fillRect(sx + 20, 212, 7, 10);
+      ctx.strokeRect(sx + 20, 212, 7, 10);
+      // sign
+      ctx.fillStyle = isNight ? '#7A2626' : '#B83B2A';
+      ctx.fillRect(sx + 5, 228, 24, 6);
+      ctx.strokeRect(sx + 5, 228, 24, 6);
+      ctx.restore();
+      if (flip) {
+        // nothing extra; kept symmetric
+      }
+    };
+    farShop(104, false);
+    farShop(230, true);
+
+    // ---------- CROSS STREET ----------
+    const crossGrad = ctx.createLinearGradient(0, CROSS_TOP, 0, CROSS_BOT);
+    crossGrad.addColorStop(0, isNight ? '#5F556D' : '#D6C4AD');
+    crossGrad.addColorStop(1, isNight ? '#4A4258' : '#C0AB93');
+    poly(
+      [
+        [0, CROSS_TOP],
+        [w, CROSS_TOP],
+        [w, CROSS_BOT],
+        [0, CROSS_BOT],
+      ],
+      crossGrad,
+      'rgba(0,0,0,0)',
+      0
+    );
+    // Curbs
+    ctx.strokeStyle = isNight ? '#8D84A0' : '#F4E8D6';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(0, CROSS_TOP);
+    ctx.lineTo(w, CROSS_TOP);
+    ctx.moveTo(0, CROSS_BOT);
+    ctx.lineTo(w, CROSS_BOT);
+    ctx.stroke();
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, CROSS_TOP);
+    ctx.lineTo(w, CROSS_TOP);
+    ctx.moveTo(0, CROSS_BOT);
+    ctx.lineTo(w, CROSS_BOT);
+    ctx.stroke();
+
+    // Bold zebra crossing on the main street
+    for (let i = 0; i < 6; i++) {
+      const zx = roadCrossL + 12 + i * ((roadCrossR - roadCrossL - 24) / 6);
+      ctx.fillStyle = isNight ? 'rgba(235, 230, 215, 0.4)' : 'rgba(255, 253, 244, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(zx, CROSS_TOP + 14);
+      ctx.lineTo(zx + 12, CROSS_TOP + 14);
+      ctx.lineTo(zx + 16, CROSS_BOT - 12);
+      ctx.lineTo(zx + 4, CROSS_BOT - 12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = isNight ? 'rgba(40,34,50,0.3)' : 'rgba(120,90,60,0.25)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+    // Stone seams across the intersection
+    ctx.strokeStyle = isNight ? 'rgba(20,16,30,0.2)' : 'rgba(88,62,40,0.12)';
+    ctx.lineWidth = 1;
+    for (let sy = CROSS_TOP + 18; sy < CROSS_BOT; sy += 18) {
+      ctx.beginPath();
+      ctx.moveTo(0, sy);
+      ctx.lineTo(w, sy + 3);
+      ctx.stroke();
+    }
+    for (let sx = 20; sx < w; sx += 56) {
+      ctx.beginPath();
+      ctx.moveTo(sx, CROSS_TOP);
+      ctx.lineTo(sx - 16, CROSS_BOT);
+      ctx.stroke();
+    }
+    // Manholes & drain
+    ctx.fillStyle = isNight ? 'rgba(30,26,44,0.7)' : 'rgba(120,100,82,0.5)';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(244, 468, 14, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(132, 486, 11, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cast shadows from the far corners across the intersection
+    ctx.fillStyle = isNight ? 'rgba(12,10,24,0.28)' : 'rgba(92,62,40,0.16)';
+    ctx.beginPath();
+    ctx.moveTo(0, CROSS_TOP);
+    ctx.lineTo(150, CROSS_TOP);
+    ctx.lineTo(84, CROSS_BOT);
+    ctx.lineTo(0, CROSS_BOT);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(w, CROSS_TOP);
+    ctx.lineTo(w - 150, CROSS_TOP);
+    ctx.lineTo(w - 84, CROSS_BOT);
+    ctx.lineTo(w, CROSS_BOT);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sunlit band on the cross street
+    const sunBand = ctx.createLinearGradient(80, 0, 300, 0);
+    sunBand.addColorStop(0, 'rgba(255, 235, 190, 0)');
+    sunBand.addColorStop(0.5, isNight ? 'rgba(255, 190, 130, 0.14)' : 'rgba(255, 242, 205, 0.3)');
+    sunBand.addColorStop(1, 'rgba(255, 235, 190, 0)');
+    ctx.fillStyle = sunBand;
+    ctx.fillRect(0, CROSS_TOP, w, CROSS_BOT - CROSS_TOP);
+
+    // ---------- NEAR STREET / SIDEWALK ----------
+    const nearTopL = VX - roadHalf(CROSS_BOT);
+    const nearTopR = VX + roadHalf(CROSS_BOT);
+    const nearBotL = VX - roadHalf(h);
+    const nearBotR = VX + roadHalf(h);
+
+    const nearGrad = ctx.createLinearGradient(0, CROSS_BOT, 0, h);
+    nearGrad.addColorStop(0, isNight ? '#51495F' : '#C7B39C');
+    nearGrad.addColorStop(1, isNight ? '#3B3447' : '#A98F76');
+    poly(
+      [
+        [nearTopL, CROSS_BOT],
+        [nearTopR, CROSS_BOT],
+        [nearBotR, h],
+        [nearBotL, h],
+      ],
+      nearGrad,
+      'rgba(0,0,0,0)',
+      0
+    );
+    // Near sidewalks
+    poly(
+      [
+        [0, CROSS_BOT],
+        [nearTopL, CROSS_BOT],
+        [nearBotL, h],
+        [0, h],
+      ],
+      isNight ? '#4C4560' : '#E4D1BA',
+      OUT,
+      2.2
+    );
+    poly(
+      [
+        [nearTopR, CROSS_BOT],
+        [w, CROSS_BOT],
+        [w, h],
+        [nearBotR, h],
+      ],
+      isNight ? '#4A435D' : '#DFCBB2',
+      OUT,
+      2.2
+    );
+    // Bottom sidewalk band
+    poly(
+      [
+        [0, 612],
+        [w, 612],
+        [w, h],
+        [0, h],
+      ],
+      isNight ? '#4A4458' : '#E7D5BE',
+      OUT,
+      2.2
+    );
+    ctx.strokeStyle = isNight ? 'rgba(210,190,160,0.12)' : 'rgba(90,60,40,0.16)';
+    ctx.lineWidth = 1;
+    for (let x = 20; x < w; x += 34) {
+      ctx.beginPath();
+      ctx.moveTo(x, 614);
+      ctx.lineTo(x - 14, h);
+      ctx.stroke();
+    }
+
+    // Near corner planters & props
+    ctx.fillStyle = isNight ? '#4A3550' : '#8B5A33';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(8, 636, 34, 20, 3);
+    ctx.fill();
+    ctx.stroke();
+    this.drawPottedPlant(ctx, 24, 634, 1.1);
+    this.drawPottedPlant(ctx, w - 24, 634, 1.1);
+    ctx.beginPath();
+    ctx.roundRect(w - 42, 636, 34, 20, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Street lamp on the left far corner
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(82, 396);
+    ctx.lineTo(82, 320);
+    ctx.quadraticCurveTo(82, 306, 94, 306);
+    ctx.stroke();
+    ctx.fillStyle = isNight ? '#FDE68A' : '#FFF7E0';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(90, 300, 12, 10, 3);
+    ctx.fill();
+    ctx.stroke();
+    if (isNight) {
+      const glow = ctx.createRadialGradient(96, 305, 2, 96, 305, 34);
+      glow.addColorStop(0, 'rgba(255, 210, 130, 0.4)');
+      glow.addColorStop(1, 'rgba(255, 210, 130, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(96, 305, 34, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Postbox on the right corner
+    ctx.fillStyle = isNight ? '#7A2A2A' : '#C2432F';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(w - 96, 360, 16, 26, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFF3D4';
+    ctx.fillRect(w - 94, 366, 12, 3);
+    ctx.fillRect(w - 94, 372, 8, 2);
+
+    // Bicycle parked by the crossing
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(318, 500, 11, 0, Math.PI * 2);
+    ctx.arc(286, 500, 11, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(318, 500);
+    ctx.lineTo(302, 484);
+    ctx.lineTo(286, 500);
+    ctx.moveTo(302, 484);
+    ctx.lineTo(306, 472);
+    ctx.stroke();
+
+    // Distant pedestrians on the far street
+    this.drawNeighborCharacter(ctx, 158, 292, 'programmer', 0.26, false, 0);
+    this.drawNeighborCharacter(ctx, 214, 300, 'auntie_lin', 0.24, false, 0);
+
+    // ---------- BUNTING / WIRES ----------
+    const bunting = (y1: number, y2: number, sag: number, phase: number) => {
+      const cxp = w * 0.5;
+      const cyp = (y1 + y2) / 2 + sag;
+      ctx.strokeStyle = isNight ? 'rgba(30,24,44,0.9)' : 'rgba(80,52,32,0.55)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(0, y1);
+      ctx.quadraticCurveTo(cxp, cyp, w, y2);
+      ctx.stroke();
+      const colors = isNight
+        ? ['#C24343', '#D9A441', '#3E7F8C', '#6E9A58']
+        : ['#E2573F', '#F3C14B', '#4FA3B8', '#7DBA6A'];
+      for (let i = 0; i < 15; i++) {
+        const t = (i + 0.5) / 15;
+        const mt = 1 - t;
+        const bx = mt * mt * 0 + 2 * mt * t * cxp + t * t * w;
+        const by = mt * mt * y1 + 2 * mt * t * cyp + t * t * y2;
+        ctx.beginPath();
+        ctx.moveTo(bx - 6, by);
+        ctx.lineTo(bx + 6, by);
+        ctx.lineTo(bx, by + 13);
+        ctx.closePath();
+        ctx.fillStyle = colors[(i + phase) % colors.length];
+        ctx.fill();
+        ctx.strokeStyle = OUT;
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+      }
+    };
+    bunting(168, 184, 20, 0);
+    bunting(204, 218, 16, 2);
+
+    // Wires & birds
+    ctx.strokeStyle = isNight ? 'rgba(28,22,44,0.7)' : 'rgba(58,38,24,0.5)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(0, 128);
+    ctx.quadraticCurveTo(96, 150, 188, 134);
+    ctx.quadraticCurveTo(280, 118, w, 132);
+    ctx.stroke();
+    ctx.fillStyle = isNight ? 'rgba(20,16,34,0.9)' : 'rgba(58,38,24,0.8)';
+    [0.32, 0.56].forEach((t) => {
+      const bx = w * t;
+      const by = 134 + Math.sin(t * Math.PI) * 8;
+      ctx.beginPath();
+      ctx.arc(bx, by - 4, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = isNight ? 'rgba(20,16,34,0.9)' : 'rgba(58,38,24,0.8)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(bx - 5, by - 7);
+      ctx.quadraticCurveTo(bx - 2, by - 10, bx, by - 7);
+      ctx.moveTo(bx, by - 7);
+      ctx.quadraticCurveTo(bx + 2, by - 10, bx + 5, by - 7);
+      ctx.stroke();
+    });
+
+    ctx.restore();
+  }
+
+  /**
+   * Lighting pass: sun shafts, warm/cool grade, contact shadows, grain and vignette.
+   * Static, baked into the lobby cache.
+   */
+  private static paintLobbyLighting(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    isNight: boolean
+  ): void {
+    ctx.save();
+    // Sun shafts
+    const sunX = 206;
+    for (let i = 0; i < 4; i++) {
+      const spread = 12 + i * 22;
+      ctx.beginPath();
+      ctx.moveTo(sunX - spread * 0.3, 100);
+      ctx.lineTo(sunX + spread * 0.3, 100);
+      ctx.lineTo(sunX + 130 + i * 46, h);
+      ctx.lineTo(sunX - 70 - i * 26, h);
+      ctx.closePath();
+      ctx.fillStyle = isNight
+        ? 'rgba(255, 170, 110, 0.035)'
+        : `rgba(255, 250, 220, ${0.05 - i * 0.008})`;
+      ctx.fill();
+    }
+
+    // Warm top / cool bottom grade
+    const warm = ctx.createLinearGradient(0, 0, 0, h * 0.55);
+    warm.addColorStop(0, isNight ? 'rgba(255, 160, 100, 0.07)' : 'rgba(255, 214, 150, 0.09)');
+    warm.addColorStop(1, 'rgba(255, 214, 150, 0)');
+    ctx.fillStyle = warm;
+    ctx.fillRect(0, 0, w, h * 0.55);
+
+    const cool = ctx.createLinearGradient(0, h * 0.45, 0, h);
+    cool.addColorStop(0, 'rgba(30, 50, 80, 0)');
+    cool.addColorStop(1, isNight ? 'rgba(20, 25, 60, 0.16)' : 'rgba(30, 50, 80, 0.08)');
+    ctx.fillStyle = cool;
+    ctx.fillRect(0, h * 0.45, w, h * 0.55);
+
+    // Hero / tower cast shadow (sun from upper right -> shadow falls lower-left)
+    ctx.fillStyle = isNight ? 'rgba(8, 6, 16, 0.32)' : 'rgba(60, 36, 20, 0.2)';
+    ctx.beginPath();
+    ctx.moveTo(168, 438);
+    ctx.lineTo(232, 438);
+    ctx.lineTo(196, 520);
+    ctx.lineTo(64, 522);
+    ctx.closePath();
+    ctx.fill();
+
+    // Warm rim behind the hero
+    const rim = ctx.createRadialGradient(238, 356, 20, 238, 356, 180);
+    rim.addColorStop(0, isNight ? 'rgba(255, 180, 110, 0.12)' : 'rgba(255, 240, 190, 0.16)');
+    rim.addColorStop(1, 'rgba(255, 240, 190, 0)');
+    ctx.fillStyle = rim;
+    ctx.fillRect(0, 0, w, h);
+
+    // Paper grain (deterministic)
+    ctx.fillStyle = isNight ? 'rgba(255, 240, 210, 0.025)' : 'rgba(90, 60, 40, 0.025)';
+    for (let i = 0; i < 240; i++) {
+      const gx = (i * 53 + 11) % w;
+      const gy = (i * 97 + 31) % h;
+      ctx.fillRect(gx, gy, 1, 1);
+    }
+
+    // Vignette
+    const vig = ctx.createRadialGradient(w * 0.5, 330, 170, w * 0.5, 330, 400);
+    vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    vig.addColorStop(1, isNight ? 'rgba(8, 6, 18, 0.42)' : 'rgba(52, 30, 16, 0.22)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.restore();
+  }
+
+  /**
+   * Animated cloth banners hanging at the edges of the hero stage. Drawn per-frame so
+   * the fabric sways and the tassels swing without re-baking the whole scene.
+   */
+  public static drawLobbyBanners(
+    ctx: CanvasRenderingContext2D,
+    time: number,
+    isNight: boolean
+  ): void {
+    const banners = [
+      { x: 62, y: 252, w: 20, h: 56, text: '老街', color: isNight ? '#8C2B2B' : '#C2432F', phase: 0 },
+      { x: 313, y: 258, w: 20, h: 56, text: '快递', color: isNight ? '#22564A' : '#2F7A5A', phase: 1.4 },
+    ];
+    const OUT = '#3A2111';
+    for (const b of banners) {
+      const sway = Math.sin(time * 1.35 + b.phase) * 0.065;
+      const bottomWave = Math.sin(time * 1.8 + b.phase + 0.8) * 2.6;
+      ctx.save();
+      ctx.translate(b.x, b.y);
+      ctx.rotate(sway);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+
+      // Wooden rod
+      ctx.fillStyle = '#6B4226';
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.roundRect(-b.w / 2 - 4, -5, b.w + 8, 4, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cloth body with a gently waving hem
+      ctx.beginPath();
+      ctx.moveTo(-b.w / 2, 0);
+      ctx.lineTo(b.w / 2, 0);
+      ctx.lineTo(b.w / 2, b.h);
+      ctx.quadraticCurveTo(0, b.h + 6 + bottomWave, -b.w / 2, b.h);
+      ctx.closePath();
+      ctx.fillStyle = b.color;
+      ctx.fill();
+      ctx.strokeStyle = OUT;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Fabric highlight + fold
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255, 240, 210, 0.18)';
+      ctx.beginPath();
+      ctx.moveTo(-b.w / 2 + 3, 0);
+      ctx.lineTo(-b.w / 2 + 7, 0);
+      ctx.lineTo(-b.w / 2 + 7, b.h);
+      ctx.lineTo(-b.w / 2 + 3, b.h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.12)';
+      ctx.beginPath();
+      ctx.moveTo(b.w / 2 - 5, 0);
+      ctx.lineTo(b.w / 2, 0);
+      ctx.lineTo(b.w / 2, b.h);
+      ctx.lineTo(b.w / 2 - 5, b.h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Vertical cloth text
+      ctx.fillStyle = isNight ? '#FFE9B8' : '#FFF3D4';
+      ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const step = (b.h - 18) / Math.max(1, b.text.length - 1);
+      for (let i = 0; i < b.text.length; i++) {
+        ctx.fillText(b.text[i], 0, 12 + i * step);
+      }
+
+      // Tassel
+      ctx.strokeStyle = '#DC2626';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, b.h);
+      ctx.lineTo(0, b.h + 8);
+      ctx.stroke();
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(0, b.h + 9, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   private static paintSideBuildings(ctx: CanvasRenderingContext2D, w: number, h: number, isNight: boolean): void {
@@ -1391,7 +3014,8 @@ export class ResourceManager {
     h: number,
     parcel: ParcelInstance,
     isSelected: boolean,
-    showRemoveBtn: boolean
+    showRemoveBtn: boolean,
+    moodBadge?: ParcelFaceMood
   ): void {
     const colorSpec = ROUTE_COLOR_NAMES[parcel.colorCategory];
     ctx.save();
@@ -1548,6 +3172,59 @@ export class ResourceManager {
       ctx.fill();
       ctx.stroke();
       ctx.restore();
+    } else if (parcel.type === 'fan') {
+      // Oversized Standing Floor Fan: the run's "装不下" boss parcel
+      const s = Math.min(1.15, minDim / 62);
+      ctx.save();
+      ctx.translate(cx, cy + 4);
+      ctx.scale(s, s);
+
+      // Tripod base
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.4;
+      ctx.fillStyle = '#94A3B8';
+      ctx.beginPath();
+      ctx.moveTo(-13, 20);
+      ctx.lineTo(0, 8);
+      ctx.lineTo(13, 20);
+      ctx.stroke();
+      ctx.fillStyle = '#64748B';
+      ctx.beginPath();
+      ctx.roundRect(-4, -12, 8, 22, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Fan head guard
+      ctx.fillStyle = '#E2E8F0';
+      ctx.beginPath();
+      ctx.arc(0, -14, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Blades
+      ctx.fillStyle = '#7DD3FC';
+      for (let i = 0; i < 3; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI * 2) / 3 + 0.4);
+        ctx.beginPath();
+        ctx.ellipse(0, -6.5, 4.4, 7.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.arc(0, -14, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Safety grill
+      ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
+      ctx.lineWidth = 1.1;
+      for (let r = 5; r <= 13; r += 4) {
+        ctx.beginPath();
+        ctx.arc(0, -14, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
     } else {
       // Normal Courier Box with shipping barcode label & tape
       ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
@@ -1590,6 +3267,111 @@ export class ResourceManager {
       ctx.fillText('×', w - 8, 8.5);
     }
 
+    // "Live parcel" mood sticker: tells the player what this parcel needs without a tutorial
+    if (moodBadge) {
+      this.drawParcelMoodBadge(ctx, w - 15, h - 15, 9.5, moodBadge);
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Draws a small cel-shaded face directly on a parcel (used by the cargo tower, where
+   * parcels are alive characters: they worry when the tower leans, cry when dropped...).
+   */
+  public static drawParcelFace(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    size: number,
+    mood: ParcelFaceMood,
+    ink: string = INK
+  ): void {
+    const eyeR = Math.max(1.1, size * 0.12);
+    const eyeDx = size * 0.22;
+    const eyeY = cy - size * 0.08;
+
+    ctx.save();
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = ink;
+    ctx.lineWidth = Math.max(1, size * 0.1);
+    ctx.lineCap = 'round';
+
+    if (mood === 'dizzy') {
+      // × × eyes
+      for (const sx of [-1, 1]) {
+        const ex = cx + sx * eyeDx;
+        ctx.beginPath();
+        ctx.moveTo(ex - eyeR, eyeY - eyeR);
+        ctx.lineTo(ex + eyeR, eyeY + eyeR);
+        ctx.moveTo(ex + eyeR, eyeY - eyeR);
+        ctx.lineTo(ex - eyeR, eyeY + eyeR);
+        ctx.stroke();
+      }
+    } else {
+      // Round eyes with a tiny highlight
+      for (const sx of [-1, 1]) {
+        const ex = cx + sx * eyeDx;
+        ctx.beginPath();
+        ctx.arc(ex, eyeY, eyeR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(ex - eyeR * 0.3, eyeY - eyeR * 0.35, eyeR * 0.32, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = ink;
+      }
+    }
+
+    const mouthY = cy + size * 0.22;
+    if (mood === 'happy') {
+      ctx.beginPath();
+      ctx.arc(cx, mouthY - size * 0.06, size * 0.16, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+    } else if (mood === 'worried') {
+      ctx.beginPath();
+      ctx.moveTo(cx - size * 0.16, mouthY);
+      ctx.lineTo(cx + size * 0.16, mouthY);
+      ctx.stroke();
+      // Slanted brows
+      ctx.beginPath();
+      ctx.moveTo(cx - eyeDx - eyeR, eyeY - eyeR * 2.4);
+      ctx.lineTo(cx - eyeDx + eyeR, eyeY - eyeR * 1.6);
+      ctx.moveTo(cx + eyeDx + eyeR, eyeY - eyeR * 2.4);
+      ctx.lineTo(cx + eyeDx - eyeR, eyeY - eyeR * 1.6);
+      ctx.stroke();
+    } else {
+      // Scared: open "o" mouth + raised brows
+      ctx.beginPath();
+      ctx.arc(cx, mouthY, size * 0.13, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - eyeDx - eyeR, eyeY - eyeR * 2.6);
+      ctx.lineTo(cx - eyeDx + eyeR, eyeY - eyeR * 2.1);
+      ctx.moveTo(cx + eyeDx + eyeR, eyeY - eyeR * 2.6);
+      ctx.lineTo(cx + eyeDx - eyeR, eyeY - eyeR * 2.1);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** Circular cream sticker with a tiny parcel face (pickup cards, tray items). */
+  public static drawParcelMoodBadge(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    r: number,
+    mood: ParcelFaceMood
+  ): void {
+    ctx.save();
+    ctx.fillStyle = '#FFFDF5';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    this.drawParcelFace(ctx, x, y - r * 0.05, r * 1.35, mood, INK);
     ctx.restore();
   }
 

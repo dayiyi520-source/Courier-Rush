@@ -4,7 +4,7 @@
  * 100% full-load detection, and smart auto-packing.
  */
 
-import { PARCEL_TEMPLATES, ParcelType, RouteColor } from './GameConfig';
+import { NeighborId, PARCEL_TEMPLATES, ParcelType, RouteColor } from './GameConfig';
 
 export interface ParcelInstance {
   id: string;
@@ -20,6 +20,10 @@ export interface ParcelInstance {
   durability?: number;
   maxDurability?: number;
   widthPenalty?: number;
+  /** Relative heft used by the cargo-tower physics. */
+  weight?: number;
+  /** Chosen drop-off neighbour (assigned on the pickup shelf). */
+  destId?: NeighborId;
   rotated: boolean;
 }
 
@@ -93,6 +97,7 @@ export class PackingSystem {
         durability: fragMax,
         maxDurability: fragMax,
         widthPenalty: tpl.widthPenalty,
+        weight: tpl.weight ?? 1,
         rotated: false,
       });
     });
@@ -101,6 +106,20 @@ export class PackingSystem {
     if (this.tray.length > 0) {
       this.selectedTrayIndex = 0;
     }
+  }
+
+  /**
+   * Loads an explicit list of parcels (chosen on the pickup shelf) into the tray.
+   * Unlike init(), it never generates extra parcels: the player owns this decision.
+   */
+  public loadParcels(parcels: ParcelInstance[], cols: number, rows: number): void {
+    this.cols = cols;
+    this.rows = rows;
+    this.placed = [];
+    this.tray = parcels.map((p) => ({ ...p }));
+    this.selectedTrayIndex = this.tray.length > 0 ? 0 : null;
+    this.selectedPlacedIndex = null;
+    this.lastSynergyFlash = 0;
   }
 
   public getOccupiedGrid(ignorePlacedIndex: number = -1): (number | null)[][] {

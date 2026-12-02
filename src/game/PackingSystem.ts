@@ -1,0 +1,352 @@
+/**
+ * Pure grid packing logic & solver for Courier Rush.
+ * Handles placement validation, 90-degree rotation, same-color adjacency synergy,
+ * 100% full-load detection, and smart auto-packing.
+ */
+
+import { PARCEL_TEMPLATES, ParcelType, RouteColor } from './GameConfig';
+
+export interface ParcelInstance {
+  id: string;
+  type: ParcelType;
+  name: string;
+  colorCategory: RouteColor;
+  w: number;
+  h: number;
+  baseFee: number;
+  tip: number;
+  freshTimer?: number;
+  maxFreshTimer?: number;
+  durability?: number;
+  maxDurability?: number;
+  widthPenalty?: number;
+  rotated: boolean;
+}
+
+export interface PlacedParcel {
+  parcel: ParcelInstance;
+  gx: number;
+  gy: number;
+}
+
+export interface PackingStats {
+  usedCells: number;
+  totalCells: number;
+  fillRatio: number;
+  isFull: boolean;
+  synergyPairs: number;
+  baseFreight: number;
+  baseTip: number;
+  synergyBonus: number;
+  fullLoadBonus: number;
+  totalEstimate: number;
+  hasLongParcel: boolean;
+}
+
+export class PackingSystem {
+  public cols: number = 2;
+  public rows: number = 3;
+  public tray: ParcelInstance[] = [];
+  public placed: PlacedParcel[] = [];
+  public selectedTrayIndex: number | null = null;
+  public selectedPlacedIndex: number | null = null;
+  public lastSynergyFlash: number = 0;
+
+  public init(cols: number, rows: number, freshBonusSec: number, fragileExtraDurability: number): void {
+    this.cols = cols;
+    this.rows = rows;
+    this.placed = [];
+    this.tray = [];
+    this.selectedTrayIndex = null;
+    this.selectedPlacedIndex = null;
+    this.lastSynergyFlash = 0;
+
+    const colors: RouteColor[] = ['red', 'blue', 'yellow'];
+    const totalCells = cols * rows;
+
+    // Build an engaging, solvable mix of orders that creates real spatial trade-offs
+    const poolTypes: ParcelType[] = [];
+    if (totalCells >= 6) {
+      poolTypes.push('fresh', 'fragile', 'long', 'normal', 'fresh', 'normal');
+      if (totalCells >= 8) poolTypes.push('normal', 'fresh');
+      if (totalCells >= 12) poolTypes.push('fragile', 'normal', 'long');
+    }
+
+    // Shuffle colors slightly while guaranteeing synergy opportunities
+    const pickColor = (i: number): RouteColor => colors[(i + Math.floor(Math.random() * 2)) % colors.length];
+
+    poolTypes.forEach((type, idx) => {
+      const tpl = PARCEL_TEMPLATES[type];
+      const freshMax = tpl.freshTimer ? tpl.freshTimer + freshBonusSec : undefined;
+      const fragMax = tpl.durability ? tpl.durability + fragileExtraDurability : undefined;
+      this.tray.push({
+        id: `p_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        type,
+        name: tpl.name,
+        colorCategory: pickColor(idx),
+        w: tpl.w,
+        h: tpl.h,
+        baseFee: tpl.baseFee,
+        tip: tpl.tip,
+        freshTimer: freshMax,
+        maxFreshTimer: freshMax,
+        durability: fragMax,
+        maxDurability: fragMax,
+        widthPenalty: tpl.widthPenalty,
+        rotated: false,
+      });
+    });
+
+    // Pre-place 1 small parcel or leave ready so player sees an inviting box immediately
+    if (this.tray.length > 0) {
+      this.selectedTrayIndex = 0;
+    }
+  }
+
+  public getOccupiedGrid(ignorePlacedIndex: number = -1): (number | null)[][] {
+    const grid: (number | null)[][] = Array.from({ length: this.rows }, () =>
+      Array.from({ length: this.cols }, () => null)
+    );
+    this.placed.forEach((item, idx) => {
+      if (idx === ignorePlacedIndex) return;
+      for (let dy = 0; dy < item.parcel.h; dy++) {
+        for (let dx = 0; dx < item.parcel.w; dx++) {
+          const x = item.gx + dx;
+          const y = item.gy + dy;
+          if (x >= 0 && x < this.cols && y >= 0 && y < this.rows) {
+            grid[y][x] = idx;
+          }
+        }
+      }
+    });
+    return grid;
+  }
+
+  public canPlace(w: number, h: number, gx: number, gy: number, ignorePlacedIndex: number = -1): boolean {
+    if (gx < 0 || gy < 0 || gx + w > this.cols || gy + h > this.rows) {
+      return false;
+    }
+    const grid = this.getOccupiedGrid(ignorePlacedIndex);
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        if (grid[gy + dy][gx + dx] !== null) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  public placeFromTray(trayIdx: number, gx: number, gy: number): boolean {
+    const parcel = this.tray[trayIdx];
+    if (!parcel) return false;
+    if (!this.canPlace(parcel.w, parcel.h, gx, gy)) {
+      return false;
+    }
+    this.placed.push({ parcel, gx, gy });
+    this.tray.splice(trayIdx, 1);
+    this.selectedPlacedIndex = this.placed.length - 1;
+    this.selectedTrayIndex = this.tray.length > 0 ? Math.min(trayIdx, this.tray.length - 1) : null;
+    return true;
+  }
+
+  public movePlaced(placedIdx: number, gx: number, gy: number): boolean {
+    const item = this.placed[placedIdx];
+    if (!item) return false;
+    if (!this.canPlace(item.parcel.w, item.parcel.h, gx, gy, placedIdx)) {
+      return false;
+    }
+    item.gx = gx;
+    item.gy = gy;
+    this.selectedPlacedIndex = placedIdx;
+    return true;
+  }
+
+  public rotateSelected(): boolean {
+    if (this.selectedPlacedIndex !== null) {
+      const idx = this.selectedPlacedIndex;
+      const item = this.placed[idx];
+      if (!item) return false;
+      const nw = item.parcel.h;
+      const nh = item.parcel.w;
+      if (nw === nh) {
+        item.parcel.rotated = !item.parcel.rotated;
+        return true;
+      }
+      // Try current position, or shift slightly to fit inside bounds
+      for (let ox = 0; ox >= -(nw - 1); ox--) {
+        for (let oy = 0; oy >= -(nh - 1); oy--) {
+          if (this.canPlace(nw, nh, item.gx + ox, item.gy + oy, idx)) {
+            item.parcel.w = nw;
+            item.parcel.h = nh;
+            item.parcel.rotated = !item.parcel.rotated;
+            item.gx += ox;
+            item.gy += oy;
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    if (this.selectedTrayIndex !== null) {
+      const p = this.tray[this.selectedTrayIndex];
+      if (!p) return false;
+      const tmp = p.w;
+      p.w = p.h;
+      p.h = tmp;
+      p.rotated = !p.rotated;
+      return true;
+    }
+
+    return false;
+  }
+
+  public removePlaced(placedIdx: number): boolean {
+    const item = this.placed[placedIdx];
+    if (!item) return false;
+    this.placed.splice(placedIdx, 1);
+    // Restore default orientation for neat tray display if desired, keep rotated flag clean
+    this.tray.push(item.parcel);
+    this.selectedPlacedIndex = null;
+    this.selectedTrayIndex = this.tray.length - 1;
+    return true;
+  }
+
+  public findPlacedAtCell(gx: number, gy: number): number {
+    for (let i = 0; i < this.placed.length; i++) {
+      const item = this.placed[i];
+      if (gx >= item.gx && gx < item.gx + item.parcel.w && gy >= item.gy && gy < item.gy + item.parcel.h) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * Smart auto-packer: collects all placed + tray items, tries to pack as many cells & synergy as possible.
+   */
+  public autoPack(): number {
+    const allItems: ParcelInstance[] = [
+      ...this.placed.map((p) => p.parcel),
+      ...this.tray,
+    ];
+
+    // Sort by value density and size (larger items first, grouped by color)
+    allItems.sort((a, b) => {
+      const areaA = a.w * a.h;
+      const areaB = b.w * b.h;
+      if (areaB !== areaA) return areaB - areaA;
+      if (a.colorCategory !== b.colorCategory) return a.colorCategory.localeCompare(b.colorCategory);
+      return b.baseFee + b.tip - (a.baseFee + a.tip);
+    });
+
+    this.placed = [];
+    const remaining: ParcelInstance[] = [];
+
+    for (const p of allItems) {
+      let didPlace = false;
+      const orientations: [number, number][] = p.w === p.h ? [[p.w, p.h]] : [[p.w, p.h], [p.h, p.w]];
+      outer: for (const [ow, oh] of orientations) {
+        for (let y = 0; y < this.rows; y++) {
+          for (let x = 0; x < this.cols; x++) {
+            if (this.canPlace(ow, oh, x, y)) {
+              p.w = ow;
+              p.h = oh;
+              this.placed.push({ parcel: p, gx: x, gy: y });
+              didPlace = true;
+              break outer;
+            }
+          }
+        }
+      }
+      if (!didPlace) {
+        remaining.push(p);
+      }
+    }
+
+    this.tray = remaining;
+    this.selectedPlacedIndex = null;
+    this.selectedTrayIndex = this.tray.length > 0 ? 0 : null;
+    return this.placed.length;
+  }
+
+  public getSynergyConnections(): { aIdx: number; bIdx: number; x1: number; y1: number; x2: number; y2: number; color: RouteColor }[] {
+    const grid = this.getOccupiedGrid();
+    const pairSet = new Set<string>();
+    const connections: { aIdx: number; bIdx: number; x1: number; y1: number; x2: number; y2: number; color: RouteColor }[] = [];
+
+    for (let y = 0; y < this.rows; y++) {
+      for (let x = 0; x < this.cols; x++) {
+        const idxA = grid[y][x];
+        if (idxA === null) continue;
+        const neighbors = [
+          [x + 1, y],
+          [x, y + 1],
+        ];
+        for (const [nx, ny] of neighbors) {
+          if (nx < this.cols && ny < this.rows) {
+            const idxB = grid[ny][nx];
+            if (idxB !== null && idxB !== idxA) {
+              const pA = this.placed[idxA];
+              const pB = this.placed[idxB];
+              if (pA.parcel.colorCategory === pB.parcel.colorCategory) {
+                const minI = Math.min(idxA, idxB);
+                const maxI = Math.max(idxA, idxB);
+                const key = `${minI}_${maxI}`;
+                if (!pairSet.has(key)) {
+                  pairSet.add(key);
+                  connections.push({
+                    aIdx: minI,
+                    bIdx: maxI,
+                    x1: pA.gx + pA.parcel.w / 2,
+                    y1: pA.gy + pA.parcel.h / 2,
+                    x2: pB.gx + pB.parcel.w / 2,
+                    y2: pB.gy + pB.parcel.h / 2,
+                    color: pA.parcel.colorCategory,
+                  });
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    return connections;
+  }
+
+  public computeStats(colorBonusRate: number, fullLoadMoneyBonus: number): PackingStats {
+    const totalCells = this.cols * this.rows;
+    let usedCells = 0;
+    let baseFreight = 0;
+    let baseTip = 0;
+    let hasLongParcel = false;
+
+    for (const item of this.placed) {
+      usedCells += item.parcel.w * item.parcel.h;
+      baseFreight += item.parcel.baseFee;
+      baseTip += item.parcel.tip;
+      if (item.parcel.type === 'long') hasLongParcel = true;
+    }
+
+    const connections = this.getSynergyConnections();
+    const synergyPairs = connections.length;
+    const isFull = usedCells >= totalCells && totalCells > 0;
+    const synergyBonus = Math.round((baseFreight + baseTip) * synergyPairs * colorBonusRate);
+    const fullLoadBonus = isFull ? Math.round((baseFreight + baseTip) * fullLoadMoneyBonus) : 0;
+
+    return {
+      usedCells,
+      totalCells,
+      fillRatio: totalCells > 0 ? usedCells / totalCells : 0,
+      isFull,
+      synergyPairs,
+      baseFreight,
+      baseTip,
+      synergyBonus,
+      fullLoadBonus,
+      totalEstimate: baseFreight + baseTip + synergyBonus + fullLoadBonus,
+      hasLongParcel,
+    };
+  }
+}

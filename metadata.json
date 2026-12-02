@@ -1,0 +1,6 @@
+{
+  "name": "这单真装不下了 - Courier Rush",
+  "description": "微信小游戏风格的快递收纳与三车道跑酷派送街机游戏",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

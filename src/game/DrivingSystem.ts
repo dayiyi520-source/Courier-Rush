@@ -173,8 +173,10 @@ export class DrivingSystem {
   public renderLaneX: number = 187.5;
   /** Route-choice banner data, rendered by GameCore while a gate pair approaches. */
   public gateBanner: GateBanner | null = null;
-  /** GameCore supplies the next undelivered orders (0..2) for the gate pair. */
-  public getGateOrders: (() => GateOrderInfo[]) | null = null;
+  /** GameCore supplies the next undelivered orders (0..limit) for the gate pair. */
+  public getGateOrders: ((limit?: number) => GateOrderInfo[]) | null = null;
+  /** L1 centre gate -> L2 one side gate -> L3+ left/right choice. */
+  public gateMode: 'center' | 'single' | 'pair' = 'pair';
   public leanAngle: number = 0;
   public swayOffset: number = 0;
   private swayVel: number = 0;
@@ -424,9 +426,35 @@ export class DrivingSystem {
       return;
     }
 
-    const orders = this.getGateOrders();
+    const orderLimit = this.gateMode === 'pair' ? 2 : 1;
+    const orders = this.getGateOrders(orderLimit);
     if (orders.length === 0) {
       this.gateBanner = null;
+      return;
+    }
+
+    if (this.gateMode === 'center') {
+      this.spawnGate(1, orders[0]);
+      this.gateBanner = null;
+      return;
+    }
+
+    if (this.gateMode === 'single') {
+      const order = orders[0];
+      const lane = order.plannedLane !== undefined ? order.plannedLane : Math.random() < 0.5 ? 0 : 2;
+      this.spawnGate(lane, order);
+      const side: GateBannerSide = {
+        lane,
+        orderId: order.orderId,
+        label: order.destLabel,
+        customerName: order.customerName,
+        door: order.door,
+        parcelName: order.parcelName,
+        reward: order.reward,
+        urgency: order.urgency,
+        timeoutPenalty: order.timeoutPenalty,
+      };
+      this.gateBanner = { left: lane === 0 ? side : null, right: lane === 2 ? side : null, timer: 6.0 };
       return;
     }
 

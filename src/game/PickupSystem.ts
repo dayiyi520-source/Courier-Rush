@@ -38,12 +38,16 @@ export class PickupSystem {
     freshBonusSec: number,
     fragileExtraDurability: number,
     rank: RiderRankTier = RIDER_TITLES[0],
-    levelCfg?: LevelConfig
+    levelCfg?: LevelConfig,
+    allowUrgency: boolean = true
   ): void {
-    this.maxSelect = levelCfg?.level === 1 ? Math.min(rank.maxSelect, 4) : rank.maxSelect;
-    const targetShelfCount = levelCfg?.shelfMix
-      ? Math.max(levelCfg.shelfMix.length, Math.min(12, rank.shelfCount))
-      : Math.max(6, Math.min(12, rank.shelfCount));
+    this.maxSelect = levelCfg?.level === 1 ? Math.min(rank.maxSelect, 3) : rank.maxSelect;
+    const targetShelfCount =
+      levelCfg?.level === 1
+        ? levelCfg.shelfMix?.length ?? 3
+        : levelCfg?.shelfMix
+          ? Math.max(levelCfg.shelfMix.length, Math.min(12, rank.shelfCount))
+          : Math.max(6, Math.min(12, rank.shelfCount));
 
     const awkwardPool: ParcelType[] = ['fragile', 'fresh', 'long', 'fragile', 'fresh', 'fan'];
     const calmPool: ParcelType[] = ['normal', 'fresh', 'fragile', 'normal', 'long', 'fresh'];
@@ -86,6 +90,7 @@ export class PickupSystem {
     const lvPriority = levelCfg?.forcedUrgencyOdds?.priority;
     const lvExpress = levelCfg?.forcedUrgencyOdds?.express;
     const urgencies: ParcelUrgency[] = types.map((type) => {
+      if (!allowUrgency) return 'normal';
       const baseExpr = lvExpress !== undefined ? (lvExpress === 0 ? 0 : Math.max(rank.expressChance, lvExpress)) : rank.expressChance;
       const basePrio = lvPriority !== undefined ? (lvPriority === 0 ? 0 : Math.max(rank.priorityChance, lvPriority)) : rank.priorityChance;
       const expressOdds = type === 'fan' ? baseExpr * 0.35 : baseExpr;
@@ -97,7 +102,7 @@ export class PickupSystem {
     });
 
     // Guarantee at least one urgent decision parcel on Level 2+ shelves (keep Level 1 pure normal!)
-    const allowForcedUrgent = !levelCfg || levelCfg.level >= 2;
+    const allowForcedUrgent = allowUrgency && (!levelCfg || levelCfg.level >= 2);
     if (allowForcedUrgent && !urgencies.some((u) => u !== 'normal') && types.length > 0) {
       const candidateIdx = types.findIndex((t) => t !== 'fan');
       const idx = candidateIdx >= 0 ? candidateIdx : 0;

@@ -86,15 +86,19 @@ export interface BoxUpgrade {
   name: string;
   cols: number;
   rows: number;
+  /** Side-view tower platform width in units (1 unit ≈ one parcel width). */
+  towerWidth: number;
+  /** Maximum tower height in units (sum of placed parcel heights). */
+  towerHeight: number;
   price: number;
   desc: string;
 }
 
 export const BOX_UPGRADES: BoxUpgrade[] = [
-  { id: 'b0', name: '标准纸箱 (2×3)', cols: 2, rows: 3, price: 0, desc: '初始 6 格货箱，刚好塞下大件或拼小件。' },
-  { id: 'b1', name: '加高货箱 (2×4)', cols: 2, rows: 4, price: 200, desc: '纵向扩容至 8 格，轻松携带长吉他与奶茶。' },
-  { id: 'b2', name: '方正大仓 (3×3)', cols: 3, rows: 3, price: 550, desc: '9 格方正大仓，易碎蛋糕与顺路小件随意搭。' },
-  { id: 'b3', name: '单王巨无霸 (3×4)', cols: 3, rows: 4, price: 1300, desc: '12 格旗舰容积，满载同色加成爆赚全场！' },
+  { id: 'b0', name: '标准货架 (2宽×5高)', cols: 2, rows: 5, towerWidth: 2, towerHeight: 5, price: 0, desc: '两格宽、五格高的基础货架，先学会把重的放低。' },
+  { id: 'b1', name: '加高货架 (2宽×6高)', cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 200, desc: '高度 +1，能多叠一件长件或两件小件。' },
+  { id: 'b2', name: '宽体货架 (3宽×6高)', cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 550, desc: '宽度 +1，左右偏移空间更大，但重心也更难控。' },
+  { id: 'b3', name: '单王巨无霸 (3宽×7高)', cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1300, desc: '三宽七高旗舰货架，装得最多，也最容易倒。' },
 ];
 
 export interface VehicleUpgrade {
@@ -740,6 +744,25 @@ export interface LevelTrafficProfile {
   guaranteeFirstPickupSec: number;
 }
 
+export interface LevelMechanics {
+  /** Allow the tower to wobble, slip and drop parcels. */
+  towerPhysics: boolean;
+  /** Show / allow the bungee strap. */
+  strap: boolean;
+  /** Roll priority/express urgency on the shelf. */
+  urgency: boolean;
+  /** Cycle weather during driving. */
+  weather: boolean;
+  /** Enable sudden events (dropped box / pet / traffic control). */
+  suddenEvent: boolean;
+  /** Show the brake + accelerate pedals. */
+  pedals: boolean;
+  /** Show the horn button. */
+  horn: boolean;
+  /** L1 centre gate -> L2 one side gate -> L3+ left/right choice. */
+  gateMode: 'center' | 'single' | 'pair';
+}
+
 export interface LevelConfig {
   level: number;
   name: string;
@@ -755,6 +778,7 @@ export interface LevelConfig {
   forcedUrgencyOdds?: { priority: number; express: number };
   traffic: LevelTrafficProfile;
   suddenEvent: SuddenEventProfile;
+  mechanics: LevelMechanics;
   tutorialSteps?: {
     pickup: string;
     packing: string;
@@ -769,11 +793,21 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
     subtitle: '挑货装箱 · 拿第一桶金',
     isTutorial: true,
     district: 'starter_zone',
-    goalDeliveries: 2,
+    goalDeliveries: 1,
     blockedCellCount: 0,
-    shelfMix: ['normal', 'normal', 'fresh', 'normal', 'fragile', 'normal'],
+    shelfMix: ['normal', 'normal', 'fresh'],
     awkwardParcelRate: 0,
     forcedUrgencyOdds: { priority: 0, express: 0 },
+    mechanics: {
+      towerPhysics: false,
+      strap: false,
+      urgency: false,
+      weather: false,
+      suddenEvent: false,
+      pedals: false,
+      horn: false,
+      gateMode: 'center',
+    },
     traffic: {
       spacingMult: 1.55,
       compositeChance: 0,
@@ -789,7 +823,7 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       guaranteeFirstPickupSec: 0,
     },
     suddenEvent: {
-      enabled: true,
+      enabled: false,
       firstDelaySec: 8.5,
       intervalSec: 17.5,
       warningSec: 1.35,
@@ -797,9 +831,9 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       allowedKinds: ['dropped_box', 'darting_pet'],
     },
     tutorialSteps: {
-      pickup: '新手第1关：点选 2~3 件小包裹拿第一桶金 → 点「扫码装车」',
-      packing: '新手第1关：点选或拖拽包裹放进货箱，尽量装满 → 出发派送',
-      driving: '第1关教学：左右划切换车道，驶入绿色门面送达 2 单即通关！',
+      pickup: '第1关：点选 1 件包裹 → 点「扫码装车」',
+      packing: '第1关：点包裹，再点货架位置叠上去 → 出发派送',
+      driving: '第1关：左右滑动切一次道，驶入中间绿色门面送达',
     },
   },
   2: {
@@ -808,11 +842,21 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
     subtitle: '特性取舍 · 双门面规划',
     isTutorial: true,
     district: 'starter_zone',
-    goalDeliveries: 3,
+    goalDeliveries: 2,
     blockedCellCount: 0,
-    shelfMix: ['fragile', 'fresh', 'long', 'normal', 'normal', 'fresh', 'fragile'],
-    awkwardParcelRate: 0.25,
-    forcedUrgencyOdds: { priority: 0.36, express: 0 },
+    shelfMix: ['normal', 'fresh', 'fragile', 'long'],
+    awkwardParcelRate: 0.15,
+    forcedUrgencyOdds: { priority: 0, express: 0 },
+    mechanics: {
+      towerPhysics: true,
+      strap: true,
+      urgency: false,
+      weather: false,
+      suddenEvent: false,
+      pedals: false,
+      horn: false,
+      gateMode: 'single',
+    },
     traffic: {
       spacingMult: 1.3,
       compositeChance: 0.1,
@@ -828,7 +872,7 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       guaranteeFirstPickupSec: 0,
     },
     suddenEvent: {
-      enabled: true,
+      enabled: false,
       firstDelaySec: 7.5,
       intervalSec: 14.0,
       warningSec: 1.2,
@@ -836,9 +880,9 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       allowedKinds: ['dropped_box', 'darting_pet', 'temp_control'],
     },
     tutorialSteps: {
-      pickup: '新手第2关：★优先件小费高但限时长，挑顺路件搭配收益更高！',
-      packing: '新手第2关：同色包裹相邻触发「顺路加成」，长件记得旋转摆放',
-      driving: '第2关教学：留意顶部双门面提示，先切道送★优先件拿高额小费！',
+      pickup: '第2关：这次货塔会晃！先挑 2 件，装车时把重的放低',
+      packing: '第2关：点右上「绑带」稳住货塔，再叠一件 → 出发',
+      driving: '第2关：货塔会晃，转弯慢一点，送达 2 单通关',
     },
   },
   3: {
@@ -847,12 +891,22 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
     subtitle: '异形大件 · 路上随手揽收',
     isTutorial: true,
     district: 'old_street',
-    goalDeliveries: 3,
-    requireRoadPickup: true,
+    goalDeliveries: 2,
+    requireRoadPickup: false,
     blockedCellCount: 0,
-    shelfMix: ['normal', 'fresh', 'fragile', 'long', 'fan', 'normal', 'fresh'],
-    awkwardParcelRate: 0.4,
-    forcedUrgencyOdds: { priority: 0.3, express: 0.14 },
+    shelfMix: ['normal', 'fresh', 'fragile', 'normal'],
+    awkwardParcelRate: 0.2,
+    forcedUrgencyOdds: { priority: 0, express: 0 },
+    mechanics: {
+      towerPhysics: true,
+      strap: true,
+      urgency: false,
+      weather: false,
+      suddenEvent: false,
+      pedals: false,
+      horn: false,
+      gateMode: 'pair',
+    },
     traffic: {
       spacingMult: 1.2,
       compositeChance: 0.18,
@@ -868,7 +922,7 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       guaranteeFirstPickupSec: 3.4,
     },
     suddenEvent: {
-      enabled: true,
+      enabled: false,
       firstDelaySec: 6.8,
       intervalSec: 12.2,
       warningSec: 1.12,
@@ -876,9 +930,9 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       allowedKinds: ['dropped_box', 'darting_pet', 'temp_control'],
     },
     tutorialSteps: {
-      pickup: '新手第3关：奇葩大件超占地！合理留空准备迎接路上临时单',
-      packing: '新手第3关：异形件注意占位，若货塔高可用右上角「绑带」稳货',
-      driving: '第3关教学：压过路边黄色【顺路揽件】接下新单并顺路送达！',
+      pickup: '第3关：挑 2 件，目的地不同，路上要选门',
+      packing: '第3关：两件都叠稳，注意重心别偏 → 出发',
+      driving: '第3关：左右两扇门选一扇，先送更急的那单',
     },
   },
 };
@@ -940,12 +994,22 @@ export function getLevelConfig(level: number): LevelConfig {
       guaranteeFirstPickupSec: 4.5,
     },
     suddenEvent: {
-      enabled: true,
+      enabled: lv >= 5,
       firstDelaySec: Math.max(4.0, 6.5 - tier * 0.3),
       intervalSec: Math.max(6.5, 11.0 - tier * 0.5),
       warningSec: Math.max(0.8, 1.1 - tier * 0.03),
       baseReward: 40 + lv * 5,
       allowedKinds: ['dropped_box', 'darting_pet', 'temp_control'],
+    },
+    mechanics: {
+      towerPhysics: true,
+      strap: true,
+      urgency: lv >= 4,
+      weather: lv >= 5,
+      suddenEvent: lv >= 5,
+      pedals: lv >= 5,
+      horn: lv >= 5,
+      gateMode: 'pair',
     },
   };
 }

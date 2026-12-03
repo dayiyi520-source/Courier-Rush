@@ -30,13 +30,26 @@ export interface ParcelInstance {
   timeoutPenalty?: number;
   /** Override patience seconds computed for priority/express parcels. */
   customPatience?: number;
+  /** Horizontal offset on the side-view tower (in units, 0 = centred). */
+  towerX?: number;
   rotated: boolean;
 }
 
 export interface PlacedParcel {
   parcel: ParcelInstance;
+  /** Legacy grid coordinates (kept for the old grid helpers; unused in tower mode). */
   gx: number;
   gy: number;
+  /** Side-view tower: horizontal offset from centre, in units. */
+  x?: number;
+  /** Side-view tower: bottom height in units (0 = platform). */
+  y?: number;
+}
+
+export interface TowerPlaceResult {
+  fits: boolean;
+  reason?: 'OUT_OF_BOUNDS' | 'INVALID_DIMENSIONS';
+  occupiedCells?: { gx: number; gy: number }[];
 }
 
 export interface PackingStats {
@@ -62,6 +75,10 @@ export class PackingSystem {
   public selectedTrayIndex: number | null = null;
   public selectedPlacedIndex: number | null = null;
   public lastSynergyFlash: number = 0;
+
+  /** Side-view tower capacity (Option A packing). */
+  public towerWidth: number = 2;
+  public towerHeightLimit: number = 5;
 
   public init(cols: number, rows: number, freshBonusSec: number, fragileExtraDurability: number): void {
     this.cols = cols;
@@ -366,6 +383,150 @@ export class PackingSystem {
       }
     }
     return connections;
+  }
+
+  /** Loads picked parcels into the side-view tower mode. */
+  public loadTower(parcels: ParcelInstance[], width: number, height: number): void {
+    this.towerWidth = Math.max(1, width);
+    this.towerHeightLimit = Math.max(1, height);
+    this.placed = [];
+    this.tray = parcels.map((p) => ({ ...p, towerX: 0 }));
+    this.selectedTrayIndex = this.tray.length > 0 ? 0 : null;
+    this.selectedPlacedIndex = null;
+    this.lastSynergyFlash = 0;
+  }
+
+  public getTowerHeight(): number {
+    return this.placed.reduce((sum, item) => sum + item.parcel.h, 0);
+  }
+
+  public getTowerOrder(): ParcelInstance[] {
+    return this.placed.map((item) => item.parcel);
+  }
+
+  /** Maximum |x| for a parcel so it stays on the platform. */
+  public getMaxTowerOffset(parcel: ParcelInstance): number {
+    if (parcel.w > this.towerWidth) return -1;
+    return Math.max(0, Math.floor(((this.towerWidth - parcel.w) / 2) * 2) / 2);
+  }
+
+  /** Weighted average x of the stack; used by the driving sway. */
+  public getCenterOfMass(): number {
+    let weightSum = 0;
+    let moment = 0;
+    for (const item of this.placed) {
+      const weight = Math.max(0.1, item.parcel.weight ?? 1);
+      weightSum += weight;
+      moment += (item.x ?? 0) * weight;
+    }
+    return weightSum > 0 ? moment / weightSum : 0;
+  }
+
+  public canPlaceTower(parcel: ParcelInstance, x: number): boolean {
+    if (this.getTowerHeight() + parcel.h > this.towerHeightLimit + 0.001) return false;
+    const max = this.getMaxTowerOffset(parcel);
+    return Math.abs(x) <= max + 0.001;
+  }
+
+  /** Snaps an arbitrary x to the half-unit tower grid and clamps it to the platform. */
+  public snapTowerX(parcel: ParcelInstance, x: number): number {
+    const max = this.getMaxTowerOffset(parcel);
+    const snapped = Math.round(x * 2) / 2;
+    return Math.max(-max, Math.min(max, snapped));
+  }
+
+  public placeTower(trayIdx: number, x: number): TowerPlaceResult {
+    const parcel = this.tray[trayIdx];
+    if (!parcel) return { fits: false, reason: 'INVALID_DIMENSIONS', occupiedCells: [] };
+    const max = this.getMaxTowerOffset(parcel);
+    const snapped = Math.max(-max, Math.min(max, Math.round(x * 2) / 2));
+    if (!this.canPlaceTower(parcel, snapped)) {
+      return { fits: false, reason: 'OUT_OF_BOUNDS', occupiedCells: [] };
+    }
+    const y = this.getTowerHeight();
+    this.placed.push({ parcel, gx: 0, gy: 0, x: snapped, y });
+    parcel.towerX = snapped;
+    this.tray.splice(trayIdx, 1);
+    this.selectedTrayIndex = this.tray.length > 0 ? Math.min(trayIdx, this.tray.length - 1) : null;
+    this.selectedPlacedIndex = this.placed.length - 1;
+    // Recompute cumulative bottom heights.
+    let cursor = 0;
+    for (const item of this.placed) {
+      item.y = cursor;
+      cursor += item.parcel.h;
+    }
+    return { fits: true, occupiedCells: [] };
+  }
+
+  public removeTower(placedIdx: number): boolean {
+    const item = this.placed[placedIdx];
+    if (!item) return false;
+    this.placed.splice(placedIdx, 1);
+    item.parcel.towerX = 0;
+    this.tray.push(item.parcel);
+    this.selectedPlacedIndex = null;
+    this.selectedTrayIndex = this.tray.length - 1;
+    let cursor = 0;
+    for (const placed of this.placed) {
+      placed.y = cursor;
+      cursor += placed.parcel.h;
+    }
+    return true;
+  }
+
+  public rotateTowerSelection(): boolean {
+    if (this.selectedTrayIndex === null) return false;
+    const parcel = this.tray[this.selectedTrayIndex];
+    if (!parcel) return false;
+    const prevW = parcel.w;
+    const prevH = parcel.h;
+    parcel.w = prevH;
+    parcel.h = prevW;
+    if (
+      this.getTowerHeight() + parcel.h > this.towerHeightLimit + 0.001 ||
+      this.getMaxTowerOffset(parcel) < 0
+    ) {
+      parcel.w = prevW;
+      parcel.h = prevH;
+      return false;
+    }
+    parcel.rotated = !parcel.rotated;
+    return true;
+  }
+
+  public computeTowerStats(colorBonusRate: number, fullLoadMoneyBonus: number): PackingStats {
+    const totalCells = Math.max(1, this.towerHeightLimit);
+    const usedCells = this.getTowerHeight();
+    let baseFreight = 0;
+    let baseTip = 0;
+    let hasLongParcel = false;
+    for (const item of this.placed) {
+      baseFreight += item.parcel.baseFee;
+      baseTip += item.parcel.tip;
+      if (item.parcel.type === 'long') hasLongParcel = true;
+    }
+    let synergyPairs = 0;
+    for (let i = 0; i < this.placed.length - 1; i++) {
+      if (this.placed[i].parcel.colorCategory === this.placed[i + 1].parcel.colorCategory) {
+        synergyPairs++;
+      }
+    }
+    const isFull = usedCells >= totalCells - 0.001;
+    const synergyBonus = Math.round((baseFreight + baseTip) * synergyPairs * colorBonusRate);
+    const fullLoadBonus = isFull ? Math.round((baseFreight + baseTip) * fullLoadMoneyBonus) : 0;
+    return {
+      usedCells,
+      totalCells,
+      fillRatio: totalCells > 0 ? Math.min(1, usedCells / totalCells) : 0,
+      isFull,
+      synergyPairs,
+      baseFreight,
+      baseTip,
+      synergyBonus,
+      fullLoadBonus,
+      totalEstimate: baseFreight + baseTip + synergyBonus + fullLoadBonus,
+      hasLongParcel,
+    };
   }
 
   public computeStats(colorBonusRate: number, fullLoadMoneyBonus: number): PackingStats {

@@ -1716,6 +1716,46 @@ function getCharacterPalette(id: NeighborId): {
         foreArm: '#0F172A',
         cuff: '#FACC15',
       };
+    case 'fishmonger':
+      return {
+        skin: '#E8B48C',
+        pants: '#0F766E',
+        shoe: '#1E3A8A',
+        shoeStyle: 'sneaker',
+        upperArm: '#99F6E4',
+        foreArm: '#E8B48C',
+        cuff: '#0F766E',
+      };
+    case 'dockworker':
+      return {
+        skin: '#E8B48C',
+        pants: '#1E3A5F',
+        shoe: '#F59E0B',
+        shoeStyle: 'sneaker',
+        upperArm: '#FDE68A',
+        foreArm: '#FDE68A',
+        cuff: '#1E3A5F',
+      };
+    case 'station_attendant':
+      return {
+        skin: '#FAD1B2',
+        pants: '#1E293B',
+        shoe: '#0F172A',
+        shoeStyle: 'sneaker',
+        upperArm: '#1D4ED8',
+        foreArm: '#1D4ED8',
+        cuff: '#FACC15',
+      };
+    case 'porter':
+      return {
+        skin: '#E8B48C',
+        pants: '#78350F',
+        shoe: '#1E293B',
+        shoeStyle: 'sneaker',
+        upperArm: '#F97316',
+        foreArm: '#F97316',
+        cuff: '#FDE68A',
+      };
   }
 }
 

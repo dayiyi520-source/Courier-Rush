@@ -399,7 +399,11 @@ export type NeighborId =
   | 'auntie_lin'
   | 'cat_cafe'
   | 'skater_boy'
-  | 'office_lady';
+  | 'office_lady'
+  | 'fishmonger'
+  | 'dockworker'
+  | 'station_attendant'
+  | 'porter';
 
 export interface NeighborStoryChapter {
   minDeliveries: number;
@@ -570,6 +574,78 @@ export const INITIAL_NEIGHBORS: NeighborProfile[] = [
       { minDeliveries: 2, title: '第2幕·跨部门拼单', line: '全层都跟你拼单，五星好评先按为敬！', unboxLine: '整箱丝滑签收，同事们瞬间满血复活！', unboxOutcome: 'delight' },
       { minDeliveries: 5, title: '第3幕·季度大项目', line: '签完千万大单全靠你这杯加急续命茶！', unboxLine: 'Vivi 豪气打赏了双倍下午茶小费！', unboxOutcome: 'delight' },
       { minDeliveries: 10, title: '第4幕·CBD 指定骑士', line: '全楼物业给你开绿灯，直达专属停靠区！', unboxLine: '白领们把你评为双子塔年度 MVP 骑手！', unboxOutcome: 'delight' },
+    ],
+  },
+  {
+    id: 'fishmonger',
+    name: '鱼市陈叔',
+    dest: '鱼市',
+    title: '码头鲜味担当',
+    tag: '江边码头 7 号摊',
+    bio: '凌晨三点开摊的鱼贩，嗓门比汽笛还大，最怕冰鲜在太阳底下化水。',
+    favParcel: '生鲜冷链',
+    deliveries: 0,
+    preferredSide: 0,
+    landmarkLabel: '7号摊·蓝白鱼箱',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·抢鲜', line: '赶在开市前到！这条鱼还要跳呢！', unboxLine: '掀开冰袋：鱼眼清亮，陈叔竖起大拇指！', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·江风考验', line: '江风大，货塔绑好没？别让鱼飞了！', unboxLine: '鱼箱稳稳落地，陈叔塞给你一袋虾滑！', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·早市爆单', line: '今天码头人多，慢点开，别急！', unboxLine: '早市摊前排起长队，鲜味传遍江岸！', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·码头老友', line: '以后来码头，陈叔的鱼汤管够！', unboxLine: '陈叔把“码头御用骑手”的木牌挂上摊头！', unboxOutcome: 'delight' },
+    ],
+  },
+  {
+    id: 'dockworker',
+    name: '码头阿海',
+    dest: '码头工人',
+    title: '集装箱指挥家',
+    tag: '江边码头 3 号泊位',
+    bio: '扛着缆绳在泊位间穿梭，熟悉每一阵江风和每一块湿滑木板。',
+    favParcel: '普通文件',
+    deliveries: 0,
+    preferredSide: 2,
+    landmarkLabel: '3号泊位·缆绳桩',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·缆绳急件', line: '船靠岸前得把文件送到，拜托了！', unboxLine: '阿海把文件塞进防水袋，脚底生风！', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·湿滑木板', line: '木板湿，刹车早点踩，别漂！', unboxLine: '你稳稳刹住，阿海吹了声口哨。', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·横风靠泊', line: '今天江风邪乎，货塔压低点！', unboxLine: '横风里一趟稳送，码头工友集体鼓掌。', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·泊位荣誉', line: '3号泊位给你留了专属停靠位！', unboxLine: '阿海把码头信号旗插在你的车尾！', unboxOutcome: 'delight' },
+    ],
+  },
+  {
+    id: 'station_attendant',
+    name: '站台值班员老周',
+    dest: '站台值班员',
+    title: '山城时刻表',
+    tag: '山城站 2 站台',
+    bio: '手里永远攥着时刻表和对讲机，最怕列车进站时有人横穿站台。',
+    favParcel: '普通文件',
+    deliveries: 0,
+    preferredSide: 0,
+    landmarkLabel: '2站台·时刻表',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·发车时刻', line: '车还有三分钟，文件能赶上吗？', unboxLine: '老周掐着秒表签收，列车刚好进站！', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·站台人流', line: '人群多，慢点开，别按喇叭吓着人。', unboxLine: '你缓缓停稳，旅客自觉让出一条道。', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·坡道停靠', line: '坡上刹车要提前，站台停稳再交付。', unboxLine: '站台停靠漂亮，老周在记录本上画了颗星。', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·荣誉站务', line: '山城站给你开了绿色通道！', unboxLine: '广播里响起：感谢老街单王的准时配送！', unboxOutcome: 'delight' },
+    ],
+  },
+  {
+    id: 'porter',
+    name: '行李搬运工阿力',
+    dest: '行李搬运工',
+    title: '站台大力士',
+    tag: '山城站 行李房',
+    bio: '一天要扛上百件行李，最懂行李车的脾气，也最佩服能稳住货塔的骑手。',
+    favParcel: '落地电风扇',
+    deliveries: 0,
+    preferredSide: 2,
+    landmarkLabel: '行李房·手推车',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·行李房急件', line: '这车行李等着装车，先送这单！', unboxLine: '阿力单手拎起箱子，另一只手给你比了个赞。', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·坡道推车', line: '坡上推车最费腰，你那个货塔更费腰！', unboxLine: '你稳住货塔下坡，阿力笑得直拍车斗。', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·列车晚点', line: '列车晚点，旅客全堵在站台，小心慢行！', unboxLine: '你穿人群而过，行李一件没碰倒。', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·山城兄弟', line: '以后行李房就是你的补给站！', unboxLine: '阿力把“山城货塔王”的臂章别在你袖子上。', unboxOutcome: 'delight' },
     ],
   },
 ];
@@ -859,6 +935,10 @@ export const NEIGHBOR_LINES: Record<NeighborId, string[]> = {
   cat_cafe: ['别动！猫在箱子上睡觉。', '胖橘把你的包裹当窝了。'],
   skater_boy: ['谢啦老哥，晚上滑板场见！', '这箱子里是我的新板面！'],
   office_lady: ['下午茶救命，全组感谢你。', '电梯坏了，还好你送到了。'],
+  fishmonger: ['趁鲜送到，陈叔给你留条鱼！', '江风大，货塔绑好了没？'],
+  dockworker: ['湿滑木板，刹车早点踩！', '放这儿，缆绳我来扛。'],
+  station_attendant: ['列车快进站了，注意安全。', '站台停稳再交付，别急。'],
+  porter: ['行李房急件，麻烦跑一趟！', '坡上推车，腰得稳住！'],
 };
 
 /** Seconds shaved off the packing timer when the player straps the cargo tower. */
@@ -916,7 +996,19 @@ export type DistrictThemeId =
   | 'river_dock'
   | 'mountain_station';
 
-export type ObstacleHazardKind = 'pedestrian' | 'dog' | 'speed_bump' | 'puddle' | 'slow_cart' | 'cone';
+export type ObstacleHazardKind =
+  | 'pedestrian'
+  | 'dog'
+  | 'speed_bump'
+  | 'puddle'
+  | 'slow_cart'
+  | 'cone'
+  | 'gull'
+  | 'fish_cart'
+  | 'luggage_cart'
+  | 'train'
+  | 'dock_worker'
+  | 'station_crowd';
 
 export type SuddenEventKind = 'dropped_box' | 'darting_pet' | 'temp_control';
 
@@ -1121,6 +1213,12 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
         puddle: 0.14,
         slow_cart: 0,
         cone: 0,
+        gull: 0,
+        fish_cart: 0,
+        luggage_cart: 0,
+        train: 0,
+        dock_worker: 0,
+        station_crowd: 0,
       },
       pickupIntervalSec: 0,
       guaranteeFirstPickupSec: 0,
@@ -1170,6 +1268,12 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
         puddle: 0.16,
         slow_cart: 0,
         cone: 0.16,
+        gull: 0,
+        fish_cart: 0,
+        luggage_cart: 0,
+        train: 0,
+        dock_worker: 0,
+        station_crowd: 0,
       },
       pickupIntervalSec: 0,
       guaranteeFirstPickupSec: 0,
@@ -1220,6 +1324,12 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
         puddle: 0.14,
         slow_cart: 0.1,
         cone: 0.14,
+        gull: 0,
+        fish_cart: 0,
+        luggage_cart: 0,
+        train: 0,
+        dock_worker: 0,
+        station_crowd: 0,
       },
       pickupIntervalSec: 8.5,
       guaranteeFirstPickupSec: 3.4,
@@ -1272,16 +1382,16 @@ export function getLevelConfig(level: number): LevelConfig {
 
   const weights: Record<ObstacleHazardKind, number> =
     district === 'cyber_city'
-      ? { pedestrian: 0.1, dog: 0.1, speed_bump: 0.18, puddle: 0.18, slow_cart: 0.22, cone: 0.22 }
+      ? { pedestrian: 0.1, dog: 0.1, speed_bump: 0.18, puddle: 0.18, slow_cart: 0.22, cone: 0.22, gull: 0, fish_cart: 0, luggage_cart: 0, train: 0, dock_worker: 0, station_crowd: 0 }
       : district === 'river_dock'
-      ? { pedestrian: 0.14, dog: 0.08, speed_bump: 0.12, puddle: 0.3, slow_cart: 0.18, cone: 0.18 }
+      ? { pedestrian: 0.1, dog: 0.05, speed_bump: 0.1, puddle: 0.22, slow_cart: 0.1, cone: 0.08, gull: 0.12, fish_cart: 0.13, dock_worker: 0.1, train: 0, luggage_cart: 0, station_crowd: 0 }
       : district === 'mountain_station'
-      ? { pedestrian: 0.2, dog: 0.1, speed_bump: 0.2, puddle: 0.2, slow_cart: 0.18, cone: 0.12 }
+      ? { pedestrian: 0.08, dog: 0.06, speed_bump: 0.18, puddle: 0.15, slow_cart: 0.08, cone: 0.1, gull: 0, fish_cart: 0, dock_worker: 0, train: 0.05, luggage_cart: 0.15, station_crowd: 0.15 }
       : district === 'cbd_night'
-      ? { pedestrian: 0.15, dog: 0.12, speed_bump: 0.15, puddle: 0.14, slow_cart: 0.23, cone: 0.21 }
+      ? { pedestrian: 0.15, dog: 0.12, speed_bump: 0.15, puddle: 0.14, slow_cart: 0.23, cone: 0.21, gull: 0, fish_cart: 0, luggage_cart: 0, train: 0, dock_worker: 0, station_crowd: 0 }
       : district === 'old_street'
-      ? { pedestrian: 0.27, dog: 0.21, speed_bump: 0.14, puddle: 0.14, slow_cart: 0.12, cone: 0.12 }
-      : { pedestrian: 0.3, dog: 0.15, speed_bump: 0.25, puddle: 0.15, slow_cart: 0.05, cone: 0.1 };
+      ? { pedestrian: 0.27, dog: 0.21, speed_bump: 0.14, puddle: 0.14, slow_cart: 0.12, cone: 0.12, gull: 0, fish_cart: 0, luggage_cart: 0, train: 0, dock_worker: 0, station_crowd: 0 }
+      : { pedestrian: 0.3, dog: 0.15, speed_bump: 0.25, puddle: 0.15, slow_cart: 0.05, cone: 0.1, gull: 0, fish_cart: 0, luggage_cart: 0, train: 0, dock_worker: 0, station_crowd: 0 };
 
   const goalDeliveries =
     lv <= 6 ? 2 : lv <= 11 ? 3 : lv <= 16 ? 4 : lv <= 21 ? 5 : 6;

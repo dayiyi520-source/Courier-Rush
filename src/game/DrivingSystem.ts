@@ -20,7 +20,19 @@ import {
 } from './GameConfig';
 import { ParcelInstance } from './PackingSystem';
 
-export type HazardType = 'slow_cart' | 'pedestrian' | 'dog' | 'cone' | 'speed_bump' | 'puddle';
+export type HazardType =
+  | 'slow_cart'
+  | 'pedestrian'
+  | 'dog'
+  | 'cone'
+  | 'speed_bump'
+  | 'puddle'
+  | 'gull'
+  | 'fish_cart'
+  | 'luggage_cart'
+  | 'train'
+  | 'dock_worker'
+  | 'station_crowd';
 export type ZoneType = 'delivery_zone' | 'pickup_point';
 
 export interface RoadEntity {

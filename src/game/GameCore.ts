@@ -1222,6 +1222,10 @@ export interface ObstacleInstance {
   scaredOffset: number; // Horizontal escape shift when scattered by horn
   animPhase: number;
   wanderSign: -1 | 1;
+  /** Gull-only: lateral wing-over drift across lanes (lane units). */
+  lateralOffset: number;
+  /** Gull-only: lateral drift speed in lane units/second. */
+  lateralSpeed: number;
 }
 
 /**
@@ -1251,6 +1255,8 @@ export class ObstacleManager {
         scaredOffset: 0,
         animPhase: 0,
         wanderSign: 1,
+        lateralOffset: 0,
+        lateralSpeed: 0,
       }),
       32
     );
@@ -1304,7 +1310,7 @@ export class ObstacleManager {
     const roadRight = topRight + (botRight - topRight) * t;
     const laneWidth = (roadRight - roadLeft) / 3;
     const laneIdx = obs.lane + 1; // 0, 1, 2
-    let x = roadLeft + laneWidth * (laneIdx + 0.5);
+    let x = roadLeft + laneWidth * (laneIdx + 0.5) + obs.lateralOffset * laneWidth * 1.2;
 
     // Subtle intra-lane trotting sway for playful dog + horn scatter escape translation
     if (obs.type === 'dog' && !obs.cleared) {
@@ -1338,8 +1344,26 @@ export class ObstacleManager {
         baseH = 22;
         break;
       case 'slow_cart':
+      case 'fish_cart':
+      case 'luggage_cart':
         baseW = 46;
         baseH = 36;
+        break;
+      case 'train':
+        baseW = 100;
+        baseH = 72;
+        break;
+      case 'gull':
+        baseW = 24;
+        baseH = 18;
+        break;
+      case 'dock_worker':
+        baseW = 30;
+        baseH = 38;
+        break;
+      case 'station_crowd':
+        baseW = 40;
+        baseH = 40;
         break;
       case 'cone':
         baseW = 28;
@@ -1445,6 +1469,13 @@ export class ObstacleManager {
     obs.scaredOffset = 0;
     obs.animPhase = Math.random() * Math.PI * 2;
     obs.wanderSign = Math.random() < 0.5 ? -1 : 1;
+    obs.lateralOffset = 0;
+    obs.lateralSpeed = 0;
+    if (type === 'gull') {
+      const side = Math.random() < 0.5 ? -1.2 : 1.2;
+      obs.lateralOffset = side;
+      obs.lateralSpeed = -side * (0.42 + Math.random() * 0.25);
+    }
     return obs;
   }
 
@@ -1453,7 +1484,7 @@ export class ObstacleManager {
     this.pool.forEachActive((obs) => {
       if (
         !obs.cleared &&
-        (obs.type === 'pedestrian' || obs.type === 'dog') &&
+        (obs.type === 'pedestrian' || obs.type === 'dog' || obs.type === 'dock_worker' || obs.type === 'station_crowd') &&
         obs.y > this.horizonY + 18 &&
         obs.y < playerY + 12
       ) {
@@ -1533,8 +1564,23 @@ export class ObstacleManager {
     this.pool.forEachActive((obs) => {
       const depthT = Math.max(0, (obs.y - this.horizonY) / (this.roadHeight - this.horizonY));
       const depthFactor = 0.48 + 1.15 * depthT;
-      const moveSpeed = obs.type === 'slow_cart' ? speed * 0.72 : obs.type === 'dog' ? speed * 0.94 : speed;
+      const moveSpeed =
+        obs.type === 'slow_cart' || obs.type === 'fish_cart' || obs.type === 'luggage_cart'
+          ? speed * 0.72
+          : obs.type === 'train'
+            ? speed * 0.55
+            : obs.type === 'gull'
+              ? speed * 0.42
+              : obs.type === 'dog'
+                ? speed * 0.94
+                : speed;
       obs.y += moveSpeed * depthFactor * dt;
+
+      if (obs.type === 'gull') {
+        obs.lateralOffset += obs.lateralSpeed * dt;
+        if (obs.lateralOffset > 1.35) obs.lateralSpeed = -Math.abs(obs.lateralSpeed);
+        if (obs.lateralOffset < -1.35) obs.lateralSpeed = Math.abs(obs.lateralSpeed);
+      }
 
       if (obs.scaredOffset !== 0) {
         obs.scaredOffset += Math.sign(obs.scaredOffset) * dt * 2.8;
@@ -1850,6 +1896,179 @@ export class ObstacleManager {
           ctx.textAlign = 'center';
           ctx.fillText('慢车绕行', 0, -41);
         }
+        break;
+      }
+
+      case 'gull': {
+        const flap = Math.sin(this.elapsedTime * 16 + obs.animPhase) * 0.5;
+        ctx.fillStyle = 'rgba(17, 17, 17, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(0, 14, 16, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(0, -8 + Math.sin(this.elapsedTime * 9 + obs.animPhase) * 3);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 11, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#CBD5E1';
+        ctx.beginPath();
+        ctx.ellipse(-13, -4 + flap * 8, 10, 4, -0.4, 0, Math.PI * 2);
+        ctx.ellipse(13, -4 - flap * 8, 10, 4, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#F97316';
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.lineTo(17, 2);
+        ctx.lineTo(10, 4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#0F172A';
+        ctx.beginPath();
+        ctx.arc(5, -1.5, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        break;
+      }
+
+      case 'fish_cart': {
+        const rumble = Math.sin(this.elapsedTime * 20 + obs.animPhase) * 1.2;
+        ctx.fillStyle = 'rgba(17, 17, 17, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(0, 14, 30, 10, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(0, rumble);
+        ctx.fillStyle = '#115E59';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.roundRect(-24, -18, 48, 28, 7);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#99F6E4';
+        ctx.fillRect(-20, -15, 40, 8);
+        ctx.fillStyle = '#FDE68A';
+        ctx.fillRect(-18, -4, 36, 4);
+        ctx.fillStyle = '#27272A';
+        ctx.fillRect(-24, 8, 9, 11);
+        ctx.fillRect(15, 8, 9, 11);
+        ctx.fillStyle = '#FFFDF5';
+        ctx.font = 'bold 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('鲜鱼', 0, 3);
+        ctx.restore();
+        spriteManager.drawCelPanel(ctx, -26, -52, 52, 16, 8, '#CCFBF1', '#0F766E', 2.0);
+        ctx.fillStyle = '#0F766E';
+        ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('鱼车抢道', 0, -41);
+        break;
+      }
+
+      case 'luggage_cart': {
+        ctx.fillStyle = 'rgba(17, 17, 17, 0.34)';
+        ctx.beginPath();
+        ctx.ellipse(0, 14, 28, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#92400E';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.roundRect(-22, -6, 44, 18, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#B45309';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 1.8;
+        ctx.fillRect(-18, -28, 16, 22);
+        ctx.strokeRect(-18, -28, 16, 22);
+        ctx.fillRect(2, -32, 18, 26);
+        ctx.strokeRect(2, -32, 18, 26);
+        ctx.fillStyle = '#27272A';
+        ctx.fillRect(-22, 10, 9, 10);
+        ctx.fillRect(13, 10, 9, 10);
+        spriteManager.drawCelPanel(ctx, -24, -54, 48, 16, 8, '#FEF3C7', '#B45309', 2.0);
+        ctx.fillStyle = '#92400E';
+        ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('行李车', 0, -43);
+        break;
+      }
+
+      case 'train': {
+        ctx.fillStyle = 'rgba(17, 17, 17, 0.4)';
+        ctx.beginPath();
+        ctx.ellipse(0, 28, 54, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1E3A5F';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.roundRect(-50, -44, 100, 72, 10);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(-40, -34, 24, 16);
+        ctx.fillRect(16, -34, 24, 16);
+        ctx.fillStyle = '#FDE047';
+        ctx.fillRect(-50, 8, 100, 8);
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath();
+        ctx.arc(-38, 20, 5, 0, Math.PI * 2);
+        ctx.arc(38, 20, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFDF5';
+        ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('列车进站', 0, -2);
+        break;
+      }
+
+      case 'dock_worker': {
+        ResourceManager.drawNeighborCharacter(
+          ctx,
+          0,
+          -6,
+          'dockworker',
+          1.0,
+          false,
+          this.elapsedTime,
+          'walk',
+          obs.animPhase
+        );
+        spriteManager.drawCelPanel(ctx, -25, -56, 50, 16, 8, '#FEF3C7', '#0F766E', 2.0);
+        ctx.fillStyle = '#0F766E';
+        ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('码头工人', 0, -45);
+        break;
+      }
+
+      case 'station_crowd': {
+        for (let i = 0; i < 3; i++) {
+          const px = -13 + i * 13;
+          ResourceManager.drawNeighborCharacter(
+            ctx,
+            px,
+            -4 + (i % 2) * 4,
+            i === 1 ? 'porter' : 'station_attendant',
+            0.62,
+            false,
+            this.elapsedTime,
+            'walk',
+            obs.animPhase + i
+          );
+        }
+        spriteManager.drawCelPanel(ctx, -26, -62, 52, 16, 8, '#DBEAFE', '#1D4ED8', 2.0);
+        ctx.fillStyle = '#1D4ED8';
+        ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('站台人流', 0, -51);
         break;
       }
     }
@@ -3731,6 +3950,7 @@ export class GameCore {
   private showFestivalBoard: boolean = false;
   private challengeMode: ChallengeMode | null = null;
   private challengeBoardMode: ChallengeMode | null = null;
+  private dailyRngOriginal: (() => number) | null = null;
   public festivalBadges: string[] = [];
   private doorstep: {
     timer: number;
@@ -3865,6 +4085,35 @@ export class GameCore {
 
   public getActiveDistrict(): DistrictThemeConfig {
     return DISTRICT_THEMES[this.getActiveLevelConfig().district];
+  }
+
+  /** Restores the global RNG after a seeded daily run. */
+  private restoreDailyRng(): void {
+    if (this.dailyRngOriginal) {
+      Math.random = this.dailyRngOriginal;
+      this.dailyRngOriginal = null;
+    }
+  }
+
+  /** Deterministic 32-bit PRNG so every player gets the same daily shelf/traffic. */
+  private mulberry32(seed: number): () => number {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  private installDailyRng(): void {
+    this.restoreDailyRng();
+    const now = new Date();
+    const seed =
+      ((now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate()) ^ 0x9e3779b9) >>> 0;
+    this.dailyRngOriginal = Math.random;
+    Math.random = this.mulberry32(seed);
   }
 
   /** Dock crosswind: steady push plus a faster gust, counter-steer with lanes. */
@@ -4153,6 +4402,10 @@ export class GameCore {
     this.challengeMode = challenge ?? null;
     if (challenge) {
       track('challenge_start', { mode: challenge, level: this.currentLevel });
+    }
+    this.restoreDailyRng();
+    if (challenge === 'daily') {
+      this.installDailyRng();
     }
     this.syncPhaseWithLevel();
     if (this.failStreakLevel !== this.currentLevel) {
@@ -5995,8 +6248,22 @@ export class GameCore {
   }
 
   private collisionTier(type: HazardType): 'light' | 'medium' | 'heavy' {
-    if (type === 'pedestrian' || type === 'dog') return 'light';
-    if (type === 'cone' || type === 'slow_cart') return 'heavy';
+    if (
+      type === 'pedestrian' ||
+      type === 'dog' ||
+      type === 'gull' ||
+      type === 'dock_worker' ||
+      type === 'station_crowd'
+    )
+      return 'light';
+    if (
+      type === 'cone' ||
+      type === 'slow_cart' ||
+      type === 'fish_cart' ||
+      type === 'luggage_cart' ||
+      type === 'train'
+    )
+      return 'heavy';
     return 'medium';
   }
 
@@ -7014,18 +7281,16 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Tabs: 一期·市井老街坊 (x: 20..182, y: 54..86) vs 二期·CBD新潮客 (x: 193..355, y: 54..86)
+      // Three category tabs (y: 54..86)
       if (y >= 54 && y <= 86) {
-        if (x >= 20 && x <= 182) {
-          this.codexPage = 0;
-          this.codexSelectedIdx = -1;
-          platform.playSound('tap');
-          return;
-        } else if (x >= 193 && x <= 355) {
-          this.codexPage = 1;
-          this.codexSelectedIdx = -1;
-          platform.playSound('tap');
-          return;
+        for (let i = 0; i < 3; i++) {
+          const tx = 20 + i * 116;
+          if (x >= tx && x <= tx + 108) {
+            this.codexPage = i;
+            this.codexSelectedIdx = -1;
+            platform.playSound('tap');
+            return;
+          }
         }
       }
       // Action pose pills inside selected neighbor bio strip (y: 612..636)
@@ -7201,6 +7466,7 @@ export class GameCore {
         this.isFestivalChallenge = false;
         this.activeFestival = null;
         this.challengeMode = null;
+        this.restoreDailyRng();
         this.state = 'LOBBY';
         platform.playSound('tap');
         return;
@@ -11365,31 +11631,27 @@ export class GameCore {
     ctx.textAlign = 'center';
     ctx.fillText('这单真装不下了 - 街坊图鉴', 198, 34);
 
-    // Two Category Tabs: 一期·市井老街坊 (4人) vs 二期·CBD新潮客 (4人)
-    const tab0Active = this.codexPage === 0;
-    const tab1Active = this.codexPage === 1;
-
-    // Tab 0
-    ctx.fillStyle = tab0Active ? '#FACC15' : '#FFFDF5';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.roundRect(20, 56, 162, 28, 8);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = tab0Active ? INK : '#78553A';
-    ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(tab0Active ? '● 一期·市井老街坊' : '一期·市井老街坊', 101, 74);
-
-    // Tab 1
-    ctx.fillStyle = tab1Active ? '#FACC15' : '#FFFDF5';
-    ctx.beginPath();
-    ctx.roundRect(193, 56, 162, 28, 8);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = tab1Active ? INK : '#78553A';
-    ctx.fillText(tab1Active ? '● 二期·CBD新潮客' : '二期·CBD新潮客', 274, 74);
+    // Three category tabs: old street / CBD / dock & mountain
+    const codexTabs = [
+      { label: '一期·老街坊', page: 0 },
+      { label: '二期·CBD', page: 1 },
+      { label: '三期·码头山城', page: 2 },
+    ];
+    codexTabs.forEach((tab, idx) => {
+      const tx = 20 + idx * 116;
+      const active = this.codexPage === tab.page;
+      ctx.fillStyle = active ? '#FACC15' : '#FFFDF5';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(tx, 56, 108, 28, 8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = active ? INK : '#78553A';
+      ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(active ? `● ${tab.label}` : tab.label, tx + 54, 74);
+    });
 
     // 2x2 Grid of Neighbors for current page
     const pageStart = this.codexPage * 4;

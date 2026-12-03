@@ -1,0 +1,158 @@
+/**
+ * Real daily leaderboard client with offline fallback.
+ *
+ * The mini-game / web talks to server/leaderboard-server.mjs by default.
+ * Set the `leaderboardApiUrl` storage key to a production HTTPS endpoint
+ * (and add it to the WeChat request domain whitelist) without a rebuild.
+ */
+import { platform } from './PlatformAdapter';
+
+export type LeaderboardTab = 'earnings' | 'tower' | 'single' | 'clean' | 'intact';
+export type LeaderboardStatus = 'idle' | 'loading' | 'online' | 'offline';
+
+export interface LeaderboardEntry {
+  playerId: string;
+  name: string;
+  level: number;
+  title: string;
+  earnings: number;
+  tower: number;
+  single: number;
+  clean: number;
+  intact: number;
+  updatedAt?: number;
+  rank?: number;
+  isPlayer?: boolean;
+}
+
+export interface LeaderboardRun {
+  earnings: number;
+  tower: number;
+  single: number;
+  clean: number;
+  intact: number;
+  level: number;
+  title: string;
+}
+
+export const DEFAULT_LEADERBOARD_API_URL = 'http://127.0.0.1:8787';
+
+function makeId(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+}
+
+class LeaderboardService {
+  public readonly playerId: string;
+  public readonly alias: string;
+  public apiUrl: string;
+  public status: LeaderboardStatus = 'idle';
+  public entries: LeaderboardEntry[] = [];
+  public tab: LeaderboardTab = 'earnings';
+  public lastError: string = '';
+
+  constructor() {
+    let id = platform.loadData<string>('leaderboardPlayerId', '');
+    if (!id) {
+      id = makeId();
+      platform.saveData('leaderboardPlayerId', id);
+    }
+    this.playerId = id;
+    let alias = platform.loadData<string>('leaderboardAlias', '');
+    if (!alias) {
+      alias = `老街骑手 ${id.slice(-4).toUpperCase()}`;
+      platform.saveData('leaderboardAlias', alias);
+    }
+    this.alias = alias;
+    this.apiUrl = platform.loadData<string>('leaderboardApiUrl', DEFAULT_LEADERBOARD_API_URL);
+  }
+
+  public setAlias(alias: string): void {
+    const clean = alias.trim().slice(0, 12) || this.alias;
+    platform.saveData('leaderboardAlias', clean);
+    // Runtime alias is readonly by design; a full rename UI is a future step.
+  }
+
+  private cacheKey(tab: LeaderboardTab): string {
+    return `leaderboardCache_${tab}`;
+  }
+
+  private readCache(tab: LeaderboardTab): LeaderboardEntry[] {
+    try {
+      const cached = platform.loadData<{ date?: string; entries?: LeaderboardEntry[] }>(
+        this.cacheKey(tab),
+        {}
+      );
+      return Array.isArray(cached.entries) ? cached.entries : [];
+    } catch {
+      return [];
+    }
+  }
+
+  public async refresh(tab: LeaderboardTab = this.tab): Promise<void> {
+    this.tab = tab;
+    void this.flushPending();
+    if (!this.apiUrl) {
+      this.status = 'offline';
+      this.entries = this.readCache(tab);
+      return;
+    }
+    this.status = 'loading';
+    this.lastError = '';
+    const url = `${this.apiUrl.replace(/\/$/, '')}/api/leaderboard?tab=${tab}&limit=20`;
+    const data = await platform.getJson<{ date?: string; entries?: LeaderboardEntry[] }>(url);
+    if (data && Array.isArray(data.entries)) {
+      this.entries = data.entries.map((entry) => ({
+        ...entry,
+        isPlayer: entry.playerId === this.playerId,
+      }));
+      this.status = 'online';
+      platform.saveData(this.cacheKey(tab), { date: data.date, entries: this.entries });
+    } else {
+      this.entries = this.readCache(tab);
+      this.status = 'offline';
+      this.lastError = '无法连接排行榜，已显示本地缓存/练习榜';
+    }
+  }
+
+  public async submit(run: LeaderboardRun): Promise<void> {
+    if (!this.apiUrl) return;
+    const payload = {
+      playerId: this.playerId,
+      name: this.alias,
+      level: run.level,
+      title: run.title,
+      earnings: run.earnings,
+      tower: run.tower,
+      single: run.single,
+      clean: run.clean,
+      intact: run.intact,
+    };
+    const result = await platform.postJson<{ ok?: boolean }>(
+      `${this.apiUrl.replace(/\/$/, '')}/api/leaderboard/submit`,
+      payload
+    );
+    if (!result?.ok) {
+      // Keep the last run for a later retry (best-effort, no blocking).
+      platform.saveData('leaderboardPending', payload);
+      return;
+    }
+    platform.saveData('leaderboardPending', null);
+  }
+
+  public async flushPending(): Promise<void> {
+    if (!this.apiUrl) return;
+    const pending = platform.loadData<Record<string, unknown> | null>('leaderboardPending', null);
+    if (!pending) return;
+    const result = await platform.postJson<{ ok?: boolean }>(
+      `${this.apiUrl.replace(/\/$/, '')}/api/leaderboard/submit`,
+      pending
+    );
+    if (result?.ok) platform.saveData('leaderboardPending', null);
+  }
+
+  public get playerEntry(): LeaderboardEntry | undefined {
+    return this.entries.find((entry) => entry.isPlayer);
+  }
+}
+
+export const leaderboard = new LeaderboardService();

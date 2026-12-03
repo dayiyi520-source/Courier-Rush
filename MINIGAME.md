@@ -187,3 +187,39 @@ platform.shareText('这单真装不下了');
   - `collisionTimeScale`（0.5–1.5）：碰撞时间惩罚倍率；
   - `collisionRiskScale`（0.5–1.5）：碰撞货塔风险倍率。
 - 每局结束额外上报 `run_summary`（碰撞数、是否零碰撞、是否丢件、货损金额），用于按碰撞率调平衡。
+
+## 15. 真实排行榜（本地服务 → 生产后端）
+
+### 本地启动
+
+```bash
+npm run leaderboard:server
+```
+
+- 服务端口默认 `8787`，健康检查：`GET http://127.0.0.1:8787/api/health`
+- 数据文件：`server/data/leaderboard.json`（已 gitignore）
+- 接口：
+  - `GET /api/leaderboard?tab=earnings|tower|single|clean|intact&limit=20`
+  - `POST /api/leaderboard/submit`
+- 客户端默认地址：`http://127.0.0.1:8787`（见 `Leaderboard.ts` 的 `DEFAULT_LEADERBOARD_API_URL`）
+- 想改地址而不重新构建：在 Storage 写入 `leaderboardApiUrl`，例如：
+  `courier_rush_v2_leaderboardApiUrl = "https://your-domain.com"`
+- 微信真机/正式版必须使用 **HTTPS** 并加入微信 request 合法域名；本地开发者工具可在“详情 → 本地设置”里勾选“不校验合法域名”测试。
+
+### 玩家身份
+
+- 首次启动生成并保存 `leaderboardPlayerId`；
+- 默认昵称是 `老街骑手 XXXX`，保存在 `leaderboardAlias`；
+- 目前是设备级匿名身份，不是微信 openid；正式上线建议用 `wx.login` + 服务端换 openid，防刷与跨设备。
+
+### 离线兜底
+
+- 服务器不可用时，排行榜显示“离线练习榜”/“离线缓存榜”，不影响游戏；
+- 每局结束仍会异步提交；失败会存 `leaderboardPending`，下次启动/刷新时重试。
+
+### 上线前
+
+- 把 JSON 文件换成数据库（MySQL/Redis/云开发）；
+- 服务端做登录态/签名校验，限制异常分数；
+- 配置 HTTPS、微信合法域名、备份与监控；
+- 当前服务端只是最小可运行实现，验证竞品/数值前够用，不是生产级。

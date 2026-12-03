@@ -540,6 +540,70 @@ export class PlatformAdapter {
       .catch(() => null);
   }
 
+  /** GET JSON through the mini-game or browser transport. */
+  public getJson<T>(url: string, timeout: number = 5000): Promise<T | null> {
+    if (this.isWxGame && WX?.request) {
+      return new Promise((resolve) => {
+        try {
+          WX.request({
+            url,
+            method: 'GET',
+            timeout,
+            success: (res: { statusCode?: number; data?: unknown }) => {
+              resolve(
+                res?.statusCode && res.statusCode >= 200 && res.statusCode < 300
+                  ? (res.data as T)
+                  : null
+              );
+            },
+            fail: () => resolve(null),
+          });
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    return fetch(url, { cache: 'no-store' })
+      .then((res) => (res.ok ? (res.json() as Promise<T>) : null))
+      .catch(() => null);
+  }
+
+  /** POST JSON through the mini-game or browser transport. */
+  public postJson<T>(url: string, body: Record<string, unknown>, timeout: number = 5000): Promise<T | null> {
+    if (this.isWxGame && WX?.request) {
+      return new Promise((resolve) => {
+        try {
+          WX.request({
+            url,
+            method: 'POST',
+            timeout,
+            header: { 'content-type': 'application/json' },
+            data: body,
+            success: (res: { statusCode?: number; data?: unknown }) => {
+              resolve(
+                res?.statusCode && res.statusCode >= 200 && res.statusCode < 300
+                  ? (res.data as T)
+                  : null
+              );
+            },
+            fail: () => resolve(null),
+          });
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+      .then((res) => (res.ok ? (res.json() as Promise<T>) : null))
+      .catch(() => null);
+  }
+
   public setHighContrast(enabled: boolean): void {
     this.highContrast = enabled;
     this.saveData('highContrast', enabled);

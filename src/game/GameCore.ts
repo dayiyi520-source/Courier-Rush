@@ -43,6 +43,7 @@ import {
 } from './GameConfig';
 import { ParcelInstance, PackingStats, PackingSystem, PlacedParcel } from './PackingSystem';
 import { getRemoteConfig, refreshRemoteConfig, track } from './Telemetry';
+import { leaderboard, LeaderboardEntry, LeaderboardTab } from './Leaderboard';
 import { PickupSystem } from './PickupSystem';
 import { BoundingBox, DrivingSystem, HazardType } from './DrivingSystem';
 import { spriteManager } from './SpriteManager';
@@ -3777,6 +3778,7 @@ export class GameCore {
   constructor() {
     this.loadSave();
     void refreshRemoteConfig();
+    void leaderboard.flushPending();
     track('app_launch', {
       level: this.currentLevel,
       maxUnlocked: this.maxUnlockedLevel,
@@ -6027,6 +6029,16 @@ export class GameCore {
       if (this.runCollisions === 0) this.todayCleanRuns++;
       if (this.towerLostCount === 0) this.todayIntactRuns++;
     }
+    const riderRank = getRiderRank(this.totalDeliveries).current;
+    void leaderboard.submit({
+      earnings: this.todayEarnings,
+      tower: this.todayMaxTower,
+      single: this.todayBestRun,
+      clean: this.todayCleanRuns,
+      intact: this.todayIntactRuns,
+      level: riderRank.level,
+      title: riderRank.title,
+    });
     this.showReceiptPoster = false;
 
     if (this.todayEarnings > 2380) {
@@ -6641,6 +6653,7 @@ export class GameCore {
         }
         if (x >= 247 && x <= 355) {
           this.state = 'LEADERBOARD';
+          void leaderboard.refresh(this.leaderboardTab);
           platform.playSound('tap');
           return;
         }
@@ -6739,6 +6752,7 @@ export class GameCore {
         const idx = Math.floor((x - 18) / 67);
         if (idx >= 0 && idx < tabKeys.length && x <= 18 + idx * 67 + 63) {
           this.leaderboardTab = tabKeys[idx];
+          void leaderboard.refresh(this.leaderboardTab);
           platform.playSound('tap');
           return;
         }
@@ -10728,14 +10742,21 @@ export class GameCore {
 
     ResourceManager.drawBackButton(ctx, 14, 14, 38);
 
+    const lbStatus = leaderboard.status;
+    const lbEntries = leaderboard.entries;
+    const remoteLive = lbStatus === 'online';
+    const remoteCache = lbStatus === 'offline' && lbEntries.length > 0;
+    const showRemote = remoteLive || remoteCache;
+    const boardTitle = remoteLive ? '🏆 今日骑手榜' : remoteCache ? '📋 离线缓存榜' : '📋 离线练习榜';
+
     ctx.save();
     ctx.font = 'bold 19px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 4;
     ctx.strokeStyle = INK;
-    ctx.strokeText('📋 本地骑手练习榜', 187.5, 30);
+    ctx.strokeText(boardTitle, 187.5, 30);
     ctx.fillStyle = '#FFFDF5';
-    ctx.fillText('📋 本地骑手练习榜', 187.5, 30);
+    ctx.fillText(boardTitle, 187.5, 30);
     ctx.restore();
 
     // 24:00 reset countdown
@@ -10750,7 +10771,16 @@ export class GameCore {
     ctx.fillStyle = '#FEF08A';
     ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`NPC 陪练 · 非实时好友排行 · 本地 24:00 重置 ${countdownStr}`, 187.5, 46);
+    const boardNote = remoteLive
+      ? lbEntries.length > 0
+        ? `实时排行榜 · 今日 · ${lbEntries.length} 位骑手`
+        : '实时排行榜 · 今日暂无记录，来跑第一单'
+      : remoteCache
+        ? `离线缓存 · 最近同步 · 本地 ${countdownStr}`
+        : lbStatus === 'loading'
+          ? '正在连接实时排行榜…'
+          : '离线练习榜 · 未连接服务器';
+    ctx.fillText(boardNote, 187.5, 46);
 
     // 5 Switchable Leaderboard Tabs (y: 54..86)
     const tabs: { key: 'earnings' | 'tower' | 'single' | 'clean' | 'intact'; label: string }[] = [
@@ -10798,7 +10828,7 @@ export class GameCore {
       isPlayer?: boolean;
     }
 
-    const competitors: Competitor[] = [
+    const practiceCompetitors: Competitor[] = [
       {
         id: 'afei',
         name: '闪电阿飞',
@@ -10868,6 +10898,24 @@ export class GameCore {
       },
     ];
 
+    const remoteCompetitors: Competitor[] = lbEntries.map((entry) => ({
+      id: entry.playerId,
+      name: entry.name,
+      title: `Lv.${entry.level} ${entry.title}`,
+      avatarColor: entry.isPlayer
+        ? '#FACC15'
+        : ['#EF4444', '#3B82F6', '#EC4899', '#F59E0B', '#8B5CF6'][
+            Math.abs(entry.playerId.charCodeAt(0) || 0) % 5
+          ],
+      earnings: entry.earnings,
+      tower: entry.tower,
+      single: entry.single,
+      clean: entry.clean,
+      intact: entry.intact,
+      isPlayer: entry.isPlayer,
+    }));
+    const competitors = showRemote ? remoteCompetitors : practiceCompetitors;
+
     // Sort competitors based on active tab
     const sorted = [...competitors].sort((a, b) => {
       if (this.leaderboardTab === 'earnings') return b.earnings - a.earnings;
@@ -10878,7 +10926,7 @@ export class GameCore {
     });
 
     const playerRankIdx = sorted.findIndex((c) => c.isPlayer);
-    const playerRankNum = playerRankIdx + 1;
+    const playerRankNum = playerRankIdx >= 0 ? playerRankIdx + 1 : 0;
     const isPlayerNo1 = playerRankNum === 1;
 
     // Player Pinned Highlight Capsule (y: 92..156, h: 64)
@@ -10908,7 +10956,12 @@ export class GameCore {
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = INK;
     ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`你 · Lv.${rank.level} ${rank.title}`, 74, 114);
+    ctx.fillText(
+      `${showRemote ? leaderboard.alias : '你 (当前骑手)'} · Lv.${rank.level} ${rank.title}`,
+      74,
+      114,
+      232
+    );
 
     ctx.fillStyle = '#78553A';
     ctx.font = '10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
@@ -10929,7 +10982,11 @@ export class GameCore {
     ctx.fillText(`已跑 ${this.todayRuns} 局 · 累计配送 ${this.todayDeliveries} 单`, 74, 146);
 
     // Right Player Live Rank Capsule
-    const rankBadgeBg = isPlayerNo1 ? '#F59E0B' : playerRankNum <= 3 ? '#EA580C' : '#64748B';
+    const rankBadgeBg = isPlayerNo1
+      ? '#F59E0B'
+      : playerRankNum > 0 && playerRankNum <= 3
+        ? '#EA580C'
+        : '#64748B';
     ctx.fillStyle = rankBadgeBg;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.6;
@@ -10941,9 +10998,17 @@ export class GameCore {
     ctx.fillStyle = '#FFFDF5';
     ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(isPlayerNo1 ? '👑 NO.1' : `NO.${playerRankNum}`, 309, 121);
+    ctx.fillText(
+      isPlayerNo1 ? '👑 NO.1' : playerRankNum > 0 ? `NO.${playerRankNum}` : '未上榜',
+      309,
+      121
+    );
     ctx.font = 'bold 9.5px sans-serif';
-    ctx.fillText(isPlayerNo1 ? '练习榜第1' : '练习中...', 309, 136);
+    ctx.fillText(
+      playerRankNum === 0 ? '冲榜中...' : isPlayerNo1 ? (showRemote ? '今日第1' : '练习榜第1') : '实时名次',
+      309,
+      136
+    );
 
     // Competitor List (Top 6 entries, y: 162 + idx * 71, h: 64)
     sorted.slice(0, 6).forEach((entry, idx) => {
@@ -11056,8 +11121,19 @@ export class GameCore {
       ctx.fillText(scoreVal, 342, ey + 32);
     });
 
+    if (sorted.length === 0) {
+      ResourceManager.drawCreamPanel(ctx, 18, 162, 339, 86, 12);
+      ctx.fillStyle = INK;
+      ctx.font = 'bold 14px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('今日还没有真实记录', 187.5, 198);
+      ctx.fillStyle = '#78553A';
+      ctx.font = '10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText('跑完一单后会自动同步到排行榜', 187.5, 220);
+    }
+
     // Bottom Action Button: 🛵 立即出车冲榜 · 争夺今日单王 (y: 596..648)
-    ResourceManager.drawCandyButton(ctx, 24, 598, 327, 48, '🛵 立即出车 · 刷新练习榜', 'gold', 15, false);
+    ResourceManager.drawCandyButton(ctx, 24, 598, 327, 48, '🛵 立即出车 · 刷新今日榜', 'gold', 15, false);
   }
   private renderLevelMap(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#F7F1E3';

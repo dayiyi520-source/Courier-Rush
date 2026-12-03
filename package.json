@@ -11,7 +11,8 @@
     "lint": "tsc --noEmit",
     "build:minigame": "node scripts/build-minigame.mjs",
     "check:minigame": "node scripts/check-minigame.mjs",
-    "verify:minigame": "npm run check:minigame && npm run build:minigame"
+    "verify:minigame": "npm run check:minigame && npm run build:minigame",
+    "leaderboard:server": "node server/leaderboard-server.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

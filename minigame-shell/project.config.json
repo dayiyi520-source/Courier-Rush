@@ -1,0 +1,16 @@
+{
+  "description": "这单真装不下了 / Courier Rush - WeChat Mini Game shell",
+  "projectname": "Courier-Rush",
+  "appid": "touristappid",
+  "compileType": "game",
+  "libVersion": "3.0.0",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "postcss": false,
+    "minified": false,
+    "compileHotReLoad": true,
+    "checkSiteMap": false
+  },
+  "condition": {}
+}

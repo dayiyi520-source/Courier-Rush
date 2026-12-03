@@ -7,8 +7,11 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "clean": "rm -rf dist dist-minigame server.js",
+    "lint": "tsc --noEmit",
+    "build:minigame": "node scripts/build-minigame.mjs",
+    "check:minigame": "node scripts/check-minigame.mjs",
+    "verify:minigame": "npm run check:minigame && npm run build:minigame"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

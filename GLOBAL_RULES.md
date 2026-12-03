@@ -26,3 +26,12 @@
 
 ## 6. 性能优化
 - 通过对象池（Object Pool）技术减少垃圾回收（GC）压力，并合理控制帧率。
+
+## 7. 小游戏外壳与强制校验
+- 仓库内置了微信小游戏外壳：`src/minigame/main.ts` + `minigame-shell/` + `scripts/build-minigame.mjs`。
+- **导入目录固定为 `dist-minigame/`**（由 `npm run build:minigame` 生成），不要在微信开发者工具里直接导入仓库根目录或 `dist/`。
+- 所有游戏代码（`src/game/**`，`PlatformAdapter.ts` 除外）与 `src/minigame/**` 必须通过 `npm run check:minigame`；该检查会阻止 `window`、`document`、`localStorage`、`AudioContext`、`new Image`、`requestAnimationFrame`、`fetch`、`wx.*` 等直接调用。
+- 新增任何平台能力（分享、广告、震动、音频、存储、生命周期等）时，必须**同时**补齐 `PlatformAdapter` 的 Web 分支与 Wx 分支，再在游戏代码中通过 `platform.*` 调用；只写 Web 分支视为未完成。
+- 小游戏入口 `src/minigame/main.ts` 不得导入 React、`App.tsx`、`main.tsx` 或任何 DOM-only 模块。
+- 每次功能改动后至少执行：`npm run verify:minigame`（边界检查 + 构建），并确认 `dist-minigame/game.js` 可被开发者工具加载。
+- 主包必须 ≤ 4MB；新增图片/音频优先程序化生成，必要时走分包或远程资源，不得把大图 base64 内联。

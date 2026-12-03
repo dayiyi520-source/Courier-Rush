@@ -201,7 +201,10 @@ npm run leaderboard:server
 - 接口：
   - `GET /api/leaderboard?tab=earnings|tower|single|clean|intact&limit=20`
   - `POST /api/leaderboard/submit`
-- 客户端默认地址：`http://127.0.0.1:8787`（见 `Leaderboard.ts` 的 `DEFAULT_LEADERBOARD_API_URL`）
+- Web 端默认地址：`http://127.0.0.1:8787`（见 `Leaderboard.ts` 的 `DEFAULT_LEADERBOARD_API_URL`）
+- **小游戏默认离线**：不在启动时请求 localhost，避免 DevTools 没有服务时出现 `ERR_CONNECTION_REFUSED` 红字
+- 小游戏联机测试：先运行 `npm run leaderboard:server`，再写 Storage：
+  `courier_rush_v2_leaderboardApiUrl = "http://127.0.0.1:8787"`（重启小游戏生效）
 - 想改地址而不重新构建：在 Storage 写入 `leaderboardApiUrl`，例如：
   `courier_rush_v2_leaderboardApiUrl = "https://your-domain.com"`
 - 微信真机/正式版必须使用 **HTTPS** 并加入微信 request 合法域名；本地开发者工具可在“详情 → 本地设置”里勾选“不校验合法域名”测试。

@@ -4341,9 +4341,6 @@ export class GameCore {
   private getTutorialHintText(): string | null {
     if (!this.tutorialActive()) return null;
     const level = this.currentLevel;
-    if (this.state === 'LOBBY') {
-      return level === 1 ? '点下方「准备接单」，开始第一单' : null;
-    }
     if (this.state === 'PICKUP') {
       if (level === 1) return this.pickup.count === 0 ? '点选 1 件包裹' : '点右下「扫码装车」';
       if (level === 2) return '挑 2 件，货塔会晃，重的放低';
@@ -7157,14 +7154,13 @@ export class GameCore {
   private handleMenuTap(x: number, y: number): void {
     if (this.checkTutorialSkip(x, y)) return;
     if (this.state === 'LOBBY') {
-      const metaUnlocked = this.maxUnlockedLevel >= 2;
       // Mute button top-right
       if (x >= 325 && x <= 362 && y >= 16 && y <= 50) {
         platform.setMuted(!platform.getMuted());
         return;
       }
       // Festival Icon Button on the upper-left (x: 12..78, y: 252..330)
-      if (metaUnlocked && x >= 12 && x <= 78 && y >= 252 && y <= 330) {
+      if (x >= 12 && x <= 78 && y >= 252 && y <= 330) {
         this.isFestivalChallenge = false;
         this.activeFestival = null;
         this.showFestivalBoard = false;
@@ -7193,7 +7189,7 @@ export class GameCore {
         return;
       }
       // Challenge hub top-right
-      if (metaUnlocked && x >= 301 && x <= 359 && y >= 258 && y <= 324) {
+      if (x >= 301 && x <= 359 && y >= 258 && y <= 324) {
         this.state = 'CHALLENGE';
         void leaderboard.refreshChallenge('daily');
         void leaderboard.refreshChallenge('endless');
@@ -7206,7 +7202,7 @@ export class GameCore {
         return;
       }
       // Symmetrical 3-column bottom dock: 车库升级 / 街坊图鉴 / 练习榜
-      if (metaUnlocked && y >= 570 && y <= 648) {
+      if (y >= 570 && y <= 648) {
         if (x >= 20 && x <= 128) {
           this.state = 'GARAGE';
           platform.playSound('tap');
@@ -7705,33 +7701,27 @@ export class GameCore {
     ctx.fillText('这单真装不下了', 187.5, 92);
     ctx.restore();
 
-    const lobbyTip = this.getTutorialHintText();
-    if (lobbyTip) this.renderTutorialHint(ctx, 112, lobbyTip);
-
-    const metaUnlocked = this.maxUnlockedLevel >= 2;
-    if (metaUnlocked) {
-      // Festival Icon Button on the upper-left (styled matching dock buttons)
-      this.drawLobbyDockButton(ctx, 16, 258, 58, 66, 'festival', '节日事件', '#FEF08A', '#D97706');
-      const activeFestival = getActiveFestival(
-        new Date(),
-        platform.loadData<string>('festivalOverride', '')
-      );
-      if (activeFestival) {
-        ctx.fillStyle = '#DC2626';
-        ctx.strokeStyle = '#FFFDF5';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.arc(69, 263, 6.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 8px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('!', 69, 263.5);
-      }
-      this.drawLobbyDockButton(ctx, 301, 258, 58, 66, 'challenge', '挑战', '#FCE7F3', '#DB2777');
+    // Festival + challenge are always visible from the first launch.
+    this.drawLobbyDockButton(ctx, 16, 258, 58, 66, 'festival', '节日事件', '#FEF08A', '#D97706');
+    const activeFestival = getActiveFestival(
+      new Date(),
+      platform.loadData<string>('festivalOverride', '')
+    );
+    if (activeFestival) {
+      ctx.fillStyle = '#DC2626';
+      ctx.strokeStyle = '#FFFDF5';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(69, 263, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 8px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', 69, 263.5);
     }
+    this.drawLobbyDockButton(ctx, 301, 258, 58, 66, 'challenge', '挑战', '#FCE7F3', '#DB2777');
 
     // Centered Level & District Selector Pill pointing down onto main CTA (x: 60..315, y: 450..488)
     const levelCfg = this.getActiveLevelConfig();
@@ -7794,24 +7784,22 @@ export class GameCore {
     // Centered Main CTA ("准备接单")
     ResourceManager.drawCandyButton(ctx, 67.5, 498, 240, 56, '准备接单', 'gold', 21, false);
 
-    // Symmetrical 3-Column Bottom Tool Dock: only after the first delivery.
-    if (metaUnlocked) {
-      const unlockedCount = this.neighbors.filter((n) => n.deliveries > 0).length;
-      this.drawLobbyDockButton(ctx, 24, 574, 101, 68, 'garage', '车库升级', '#BAE6FD', '#0284C7');
-      this.drawLobbyDockButton(
-        ctx,
-        137,
-        574,
-        101,
-        68,
-        'codex',
-        '街坊图鉴',
-        '#FCE7F3',
-        '#DB2777',
-        `${unlockedCount}/${this.neighbors.length}`
-      );
-      this.drawLobbyDockButton(ctx, 250, 574, 101, 68, 'leaderboard', '练习榜', '#FEF08A', '#D97706');
-    }
+    // Symmetrical 3-Column Bottom Tool Dock, always available.
+    const unlockedCount = this.neighbors.filter((n) => n.deliveries > 0).length;
+    this.drawLobbyDockButton(ctx, 24, 574, 101, 68, 'garage', '车库升级', '#BAE6FD', '#0284C7');
+    this.drawLobbyDockButton(
+      ctx,
+      137,
+      574,
+      101,
+      68,
+      'codex',
+      '街坊图鉴',
+      '#FCE7F3',
+      '#DB2777',
+      `${unlockedCount}/${this.neighbors.length}`
+    );
+    this.drawLobbyDockButton(ctx, 250, 574, 101, 68, 'leaderboard', '练习榜', '#FEF08A', '#D97706');
   }
 
   private drawLobbyDockButton(

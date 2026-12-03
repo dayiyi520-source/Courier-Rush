@@ -97,7 +97,10 @@ class LeaderboardService {
       platform.saveData('leaderboardAlias', alias);
     }
     this.alias = alias;
-    this.apiUrl = platform.loadData<string>('leaderboardApiUrl', DEFAULT_LEADERBOARD_API_URL);
+    // Mini-game defaults to offline unless a backend URL is explicitly configured.
+    // This avoids console ERR_CONNECTION_REFUSED noise during local DevTools testing.
+    const defaultApi = platform.isMiniGame() ? '' : DEFAULT_LEADERBOARD_API_URL;
+    this.apiUrl = platform.loadData<string>('leaderboardApiUrl', defaultApi);
   }
 
   public setAlias(alias: string): void {

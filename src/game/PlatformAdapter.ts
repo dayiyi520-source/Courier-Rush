@@ -330,6 +330,10 @@ export class PlatformAdapter {
     }
   }
 
+  public isMiniGame(): boolean {
+    return this.isWxGame;
+  }
+
   public getMuted(): boolean {
     return this.isMuted || (!this.bgmEnabled && !this.sfxEnabled);
   }

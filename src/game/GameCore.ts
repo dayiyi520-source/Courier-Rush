@@ -3993,6 +3993,9 @@ export class GameCore {
 
   // Pointer Drag & Swipe Tracking
   private pointerDown: boolean = false;
+  private tapFeedbackUntil: number = 0;
+  private tapFeedbackX: number = 0;
+  private tapFeedbackY: number = 0;
   private pointerStart: PointerEventData = { x: 0, y: 0, isTouch: false };
   private pointerCurrent: PointerEventData = { x: 0, y: 0, isTouch: false };
   private dragTrayIdx: number | null = null;
@@ -6700,6 +6703,9 @@ export class GameCore {
     this.pointerStart = pos;
     this.pointerCurrent = pos;
     this.swipeHandled = false;
+    this.tapFeedbackUntil = this.animTime + 0.35;
+    this.tapFeedbackX = pos.x;
+    this.tapFeedbackY = pos.y;
 
     if (this.checkTutorialSkip(pos.x, pos.y)) {
       this.pointerDown = false;
@@ -7624,6 +7630,18 @@ export class GameCore {
         break;
     }
 
+    // Tap feedback ring: confirms the canvas is receiving touch coordinates.
+    if (this.animTime < this.tapFeedbackUntil) {
+      const t = Math.max(0, Math.min(1, (this.tapFeedbackUntil - this.animTime) / 0.35));
+      ctx.save();
+      ctx.strokeStyle = `rgba(250, 204, 21, ${0.25 + t * 0.65})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(this.tapFeedbackX, this.tapFeedbackY, 9 + (1 - t) * 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Floating notice toast
     if (this.lobbyNotice.timer > 0) {
       ctx.save();
@@ -7646,6 +7664,29 @@ export class GameCore {
     const extra = platform.getLetterboxLogicalY();
     if (extra > 0) {
       ctx.drawImage(image, 0, -extra, 375, 667 + extra * 2);
+      // Warm top band + lantern dots so the notch/letterbox area is visibly filled.
+      const topGlow = ctx.createLinearGradient(0, -extra, 0, 6);
+      topGlow.addColorStop(0, 'rgba(43, 25, 58, 0.98)');
+      topGlow.addColorStop(0.55, 'rgba(104, 52, 34, 0.72)');
+      topGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = topGlow;
+      ctx.fillRect(0, -extra, 375, extra + 6);
+      for (let i = 0; i < 6; i++) {
+        const lx = 26 + i * 65 + Math.sin(this.animTime * 0.8 + i) * 3;
+        const ly = -extra + 18 + (i % 2) * 10;
+        ctx.fillStyle = i % 2 === 0 ? '#F59E0B' : '#EF4444';
+        ctx.strokeStyle = 'rgba(43, 25, 18, 0.8)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      const bottomGlow = ctx.createLinearGradient(0, 661, 0, 667 + extra);
+      bottomGlow.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      bottomGlow.addColorStop(1, 'rgba(28, 19, 28, 0.9)');
+      ctx.fillStyle = bottomGlow;
+      ctx.fillRect(0, 661, 375, extra + 6);
     }
     ctx.drawImage(image, 0, 0, 375, 667);
   }

@@ -31,7 +31,7 @@ await build({
   define: { 'process.env.NODE_ENV': '"production"' },
 });
 
-for (const file of ['game.json', 'project.config.json']) {
+for (const file of ['game.json', 'project.config.json', 'project.private.config.json']) {
   fs.copyFileSync(path.join(shellDir, file), path.join(outDir, file));
 }
 

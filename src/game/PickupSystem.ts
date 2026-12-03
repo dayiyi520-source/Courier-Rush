@@ -10,6 +10,7 @@
 
 import {
   INITIAL_NEIGHBORS,
+  getNeighborsForLevel,
   LevelConfig,
   NeighborId,
   PARCEL_DEST_PREFS,
@@ -113,7 +114,8 @@ export class PickupSystem {
 
     const colors: RouteColor[] = ['red', 'blue', 'yellow'];
     const destUsage = new Map<NeighborId, number>();
-    const allDestinations = INITIAL_NEIGHBORS.map((n) => n.id);
+    const level = levelCfg?.level ?? 1;
+    const allDestinations = getNeighborsForLevel(INITIAL_NEIGHBORS, level).map((n) => n.id);
     this.candidates = types.map((type, idx) => {
       const tpl = PARCEL_TEMPLATES[type];
       const urgency = urgencies[idx];

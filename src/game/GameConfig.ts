@@ -431,6 +431,27 @@ export interface NeighborProfile {
   storyChapters: NeighborStoryChapter[];
 }
 
+/** First level at which each neighbor can appear as a delivery destination. */
+export const NEIGHBOR_UNLOCK_LEVEL: Record<NeighborId, number> = {
+  programmer: 1,
+  mask_girl: 1,
+  grandpa: 1,
+  coach: 1,
+  auntie_lin: 10,
+  cat_cafe: 10,
+  skater_boy: 10,
+  office_lady: 19,
+  fishmonger: 37,
+  dockworker: 37,
+  station_attendant: 46,
+  porter: 46,
+};
+
+export function getNeighborsForLevel<T extends { id: NeighborId }>(neighbors: T[], level: number): T[] {
+  const available = neighbors.filter((n) => level >= (NEIGHBOR_UNLOCK_LEVEL[n.id] ?? 1));
+  return available.length > 0 ? available : neighbors.slice(0, 4);
+}
+
 export const INITIAL_NEIGHBORS: NeighborProfile[] = [
   {
     id: 'programmer',

@@ -17,6 +17,7 @@ import {
   DistrictThemeConfig,
   getComboMultiplier,
   getLevelConfig,
+  getNeighborsForLevel,
   getRiderRank,
   getRiderTitle,
   INITIAL_NEIGHBORS,
@@ -24,6 +25,7 @@ import {
   LevelConfig,
   LevelTrafficProfile,
   NEIGHBOR_LINES,
+  NEIGHBOR_UNLOCK_LEVEL,
   NeighborProfile,
   ObstacleHazardKind,
   PARCEL_NEEDS,
@@ -3775,6 +3777,18 @@ export class StateManager {
   }
 }
 
+/** Tutorial hint with a screen position near the target control it refers to. */
+interface TutorialHint {
+  text: string;
+  /** Y for the hint strip, placed adjacent to the target control. */
+  y: number;
+  /** Optional target control centre; draws a pulsing highlight + pointer. */
+  target?: { x: number; y: number; w: number; h: number };
+}
+
+/** A neighbor enters the codex after two successful deliveries. */
+const CODEX_UNLOCK_DELIVERIES = 2;
+
 export class GameCore {
   public stateManager: StateManager = new StateManager('LOBBY');
   public phase: DistrictPhase = 'phase1';
@@ -3878,6 +3892,8 @@ export class GameCore {
 
   // Active Run State
   private animTime: number = 0;
+  /** Cosmetic-only clock. Frozen by reduced motion; gameplay timers keep running. */
+  private visualTime: number = 0;
   private packingTime: number = 25.0;
   private drivingTime: number = 45.0;
   private maxDrivingTime: number = 45.0;
@@ -4217,7 +4233,10 @@ export class GameCore {
     if (savedNeighbors && Array.isArray(savedNeighbors)) {
       this.neighbors = INITIAL_NEIGHBORS.map((def) => {
         const found = savedNeighbors.find((sn) => sn && sn.id === def.id);
-        return found ? { ...def, deliveries: typeof found.deliveries === 'number' ? found.deliveries : 0 } : { ...def };
+        const savedCount = found && typeof found.deliveries === 'number' ? found.deliveries : 0;
+        // Repair older saves polluted by the unrestricted destination pool.
+        const available = this.maxUnlockedLevel >= (NEIGHBOR_UNLOCK_LEVEL[def.id] ?? 1);
+        return { ...def, deliveries: available ? savedCount : 0 };
       });
     }
     this.syncPhaseWithLevel();
@@ -4338,41 +4357,91 @@ export class GameCore {
     return false;
   }
 
-  private getTutorialHintText(): string | null {
+  private getTutorialHint(): TutorialHint | null {
     if (!this.tutorialActive()) return null;
     const level = this.currentLevel;
+    // Pickup: cards start at y=112 in a 2-col grid; the CTA sits at y=586.
     if (this.state === 'PICKUP') {
-      if (level === 1) return this.pickup.count === 0 ? '点选 1 件包裹' : '点右下「扫码装车」';
-      if (level === 2) return '挑 2 件，货塔会晃，重的放低';
-      return '挑 2 件不同目的地，路上要选门';
+      if (level === 1) {
+        if (this.pickup.count === 0) {
+          return { text: '① 点选 1 件包裹', y: 86, target: { x: 100, y: 162, w: 160, h: 100 } };
+        }
+        return { text: '② 点右下「扫码装车」', y: 552, target: { x: 271, y: 612, w: 171, h: 52 } };
+      }
+      if (level === 2) return { text: '挑 2 件，货塔会晃，重的放低', y: 86, target: { x: 100, y: 162, w: 160, h: 100 } };
+      return { text: '挑 2 件不同目的地，路上要选门', y: 86, target: { x: 100, y: 162, w: 160, h: 100 } };
     }
+    // Packing: strap button top-right, tray at y=530, depart CTA at y=594.
     if (this.state === 'PACKING') {
       if (level === 1) {
-        return this.packing.placed.length === 0 ? '点包裹，再点货架位置叠上去' : '点下方「出发派送」';
+        if (this.packing.placed.length === 0) {
+          return { text: '① 点下面包裹，再点货架位置叠上去', y: 470, target: { x: 187, y: 550, w: 320, h: 60 } };
+        }
+        return { text: '② 点下方「出发派送」', y: 558, target: { x: 242, y: 621, w: 217, h: 54 } };
       }
       if (level === 2) {
-        if (!this.strapBound) return '先点右上「绑带」稳住货塔';
-        return this.packing.placed.length === 0 ? '把包裹叠上货架' : '点下方「出发派送」';
+        if (!this.strapBound) return { text: '先点右上「绑带」稳住货塔', y: 62, target: { x: 313, y: 33, w: 96, h: 38 } };
+        if (this.packing.placed.length === 0) {
+          return { text: '把包裹叠上货架', y: 470, target: { x: 187, y: 550, w: 320, h: 60 } };
+        }
+        return { text: '点下方「出发派送」', y: 558, target: { x: 242, y: 621, w: 217, h: 54 } };
       }
-      return this.packing.placed.length < 2 ? '把两件都叠稳，注意重心' : '点下方「出发派送」';
+      if (this.packing.placed.length < 2) {
+        return { text: '把两件都叠稳，注意重心', y: 470, target: { x: 187, y: 550, w: 320, h: 60 } };
+      }
+      return { text: '点下方「出发派送」', y: 558, target: { x: 242, y: 621, w: 217, h: 54 } };
     }
+    // Driving: gate doors near y=430-560, context button at (318,555).
     if (this.state === 'DRIVING') {
       const goal = this.getActiveLevelConfig().goalDeliveries;
       if (level === 1) {
-        if (!this.tutorialSwiped) return '向右滑到中间门面';
-        return this.runDeliveries < goal ? '驶入中间绿色门面送达' : null;
+        if (!this.tutorialSwiped) return { text: '① 向右滑到中间门面', y: 300, target: { x: 187, y: 470, w: 120, h: 120 } };
+        return this.runDeliveries < goal
+          ? { text: '② 驶入中间绿色门面送达', y: 300, target: { x: 187, y: 470, w: 120, h: 120 } }
+          : null;
       }
-      if (level === 2) return this.runDeliveries < goal ? '转弯慢一点，送达 2 单' : null;
-      return this.runDeliveries < goal ? '两扇门选一扇，先送急的' : null;
+      if (level === 2) {
+        return this.runDeliveries < goal
+          ? { text: '转弯慢一点，送达 2 单', y: 300, target: { x: 187, y: 470, w: 120, h: 120 } }
+          : null;
+      }
+      return this.runDeliveries < goal
+        ? { text: '两扇门选一扇，先送急的', y: 300, target: { x: 187, y: 470, w: 120, h: 120 } }
+        : null;
     }
     return null;
   }
 
-  private renderTutorialHint(ctx: CanvasRenderingContext2D, y: number, text: string): void {
+  /** Draws a pulsing ring on the target control and a pointer from the hint strip. */
+  private renderTutorialTarget(ctx: CanvasRenderingContext2D, t: { x: number; y: number; w: number; h: number }): void {
+    const pulse = platform.getReducedMotion() ? 0.5 : 0.5 + 0.5 * Math.sin(this.visualTime * 5);
+    ctx.save();
+    ctx.strokeStyle = `rgba(217, 119, 6, ${0.55 + pulse * 0.4})`;
+    ctx.lineWidth = 2.5 + pulse;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.roundRect(t.x - t.w / 2 - 4, t.y - t.h / 2 - 4, t.w + 8, t.h + 8, 12);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Downward pointer triangle above the target when the hint sits above it.
+    ctx.fillStyle = `rgba(217, 119, 6, ${0.7 + pulse * 0.3})`;
+    ctx.beginPath();
+    const top = t.y - t.h / 2 - 4;
+    ctx.moveTo(t.x - 6, top - 10);
+    ctx.lineTo(t.x + 6, top - 10);
+    ctx.lineTo(t.x, top - 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private renderTutorialHint(ctx: CanvasRenderingContext2D, hint: TutorialHint): void {
+    const { text, y } = hint;
     if (!text) {
       this.tutorialSkipHit = null;
       return;
     }
+    if (hint.target) this.renderTutorialTarget(ctx, hint.target);
     const x = 24;
     const w = 327;
     spriteManager.drawCelPanel(ctx, x, y, w, 28, 12, '#FFFBEB', '#D97706', 2.0);
@@ -4846,16 +4915,17 @@ export class GameCore {
     this.remainingParcels = this.packing.placed.map((item) => ({ ...item.parcel }));
     const usedDestinations = new Set<NeighborProfile['id']>();
     const orderSidePref = new Map<string, 0 | 2>();
+    const availableNeighbors = getNeighborsForLevel(this.neighbors, this.getActiveLevelConfig().level);
     const rawOrders: DeliveryOrder[] = this.packing.placed.map((item, idx) => {
-      // Destination is chosen on the pickup shelf; fall back to taste matching, then any free door.
+      // Destination is chosen on the pickup shelf; fall back within this district's available neighbors.
       let nb = item.parcel.destId
-        ? this.neighbors.find((n) => n.id === item.parcel.destId)
+        ? availableNeighbors.find((n) => n.id === item.parcel.destId)
         : undefined;
       if (!nb || usedDestinations.has(nb.id)) {
         nb =
-          this.neighbors.find((n) => !usedDestinations.has(n.id) && n.favParcel === item.parcel.name) ??
-          this.neighbors.find((n) => !usedDestinations.has(n.id)) ??
-          this.neighbors[idx % this.neighbors.length];
+          availableNeighbors.find((n) => !usedDestinations.has(n.id) && n.favParcel === item.parcel.name) ??
+          availableNeighbors.find((n) => !usedDestinations.has(n.id)) ??
+          availableNeighbors[idx % availableNeighbors.length];
       }
       usedDestinations.add(nb.id);
       const urgency = item.parcel.urgency ?? 'normal';
@@ -5492,6 +5562,7 @@ export class GameCore {
   public update(rawDt: number): void {
     const dt = Math.min(rawDt, 0.05);
     this.animTime += dt;
+    if (!platform.getReducedMotion()) this.visualTime += dt;
 
     if (this.lobbyNotice.timer > 0) {
       this.lobbyNotice.timer = Math.max(0, this.lobbyNotice.timer - dt);
@@ -5524,7 +5595,7 @@ export class GameCore {
 
   private updatePackingState(dt: number): void {
     // Guided levels freeze the packing timer while the coach strip is visible.
-    if (this.tutorialActive() && this.getTutorialHintText()) return;
+    if (this.tutorialActive() && this.getTutorialHint()) return;
     this.packingTime = Math.max(0, this.packingTime - dt);
     if (this.packingTime <= 0) {
       if (this.tutorialActive()) {
@@ -6117,7 +6188,7 @@ export class GameCore {
     if (nb) {
       const prev = nb.deliveries;
       nb.deliveries++;
-      if (prev < 2 && nb.deliveries >= 2) {
+      if (prev < CODEX_UNLOCK_DELIVERIES && nb.deliveries >= CODEX_UNLOCK_DELIVERIES) {
         this.newlyUnlockedNames.push(nb.name);
       }
     }
@@ -7310,7 +7381,13 @@ export class GameCore {
         }
       }
       // Action pose pills inside selected neighbor bio strip (y: 612..636)
-      if (this.codexSelectedIdx >= 0 && y >= 610 && y <= 640) {
+      if (
+        this.codexSelectedIdx >= 0 &&
+        this.neighbors[this.codexSelectedIdx] &&
+        this.isNeighborUnlocked(this.neighbors[this.codexSelectedIdx]) &&
+        y >= 610 &&
+        y <= 640
+      ) {
         const modes: NpcActionMode[] = ['auto', 'wave', 'phone', 'signature'];
         for (let i = 0; i < modes.length; i++) {
           const px = 34 + i * 78;
@@ -7373,24 +7450,10 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // 2x2 Toggles right below 继续派送:
-      // Row 1 (y: 214..282): 背景音乐 (x: 44..182), 游戏音效 (x: 193..331)
+      // Master sound + reduced motion toggles (y: 214..282)
       if (y >= 214 && y <= 282) {
         if (x >= 44 && x <= 182) {
-          platform.setBgmEnabled(!platform.getBgmEnabled());
-          platform.playSound('tap');
-          return;
-        }
-        if (x >= 193 && x <= 331) {
-          platform.setSfxEnabled(!platform.getSfxEnabled());
-          platform.playSound('tap');
-          return;
-        }
-      }
-      // Row 2 (y: 292..360): 高对比度 (x: 44..182), 减弱动效 (x: 193..331)
-      if (y >= 292 && y <= 360) {
-        if (x >= 44 && x <= 182) {
-          platform.setHighContrast(!platform.getHighContrast());
+          platform.setMuted(!platform.getMuted());
           platform.playSound('tap');
           return;
         }
@@ -7400,13 +7463,13 @@ export class GameCore {
           return;
         }
       }
-      // Secondary pill: 重新装车 (x: 44..331, y: 376..424)
-      if (x >= 44 && x <= 331 && y >= 376 && y <= 426) {
+      // Secondary pill: 重新装车 (x: 44..331, y: 300..346)
+      if (x >= 44 && x <= 331 && y >= 300 && y <= 348) {
         this.startPicking();
         return;
       }
-      // Bottom button: 返回老街大厅 (x: 84..291, y: 462..510)
-      if (x >= 78 && x <= 297 && y >= 460 && y <= 514) {
+      // Bottom button: 返回老街大厅 (x: 84..291, y: 386..432)
+      if (x >= 78 && x <= 297 && y >= 384 && y <= 434) {
         this.state = 'LOBBY';
         platform.playSound('tap');
         return;
@@ -7672,7 +7735,7 @@ export class GameCore {
       ctx.fillStyle = topGlow;
       ctx.fillRect(0, -extra, 375, extra + 6);
       for (let i = 0; i < 6; i++) {
-        const lx = 26 + i * 65 + Math.sin(this.animTime * 0.8 + i) * 3;
+        const lx = 26 + i * 65 + Math.sin(this.visualTime * 0.8 + i) * 3;
         const ly = -extra + 18 + (i % 2) * 10;
         ctx.fillStyle = i % 2 === 0 ? '#F59E0B' : '#EF4444';
         ctx.strokeStyle = 'rgba(43, 25, 18, 0.8)';
@@ -7709,15 +7772,15 @@ export class GameCore {
     // Warm dust motes drift in the sunbeams
     ctx.fillStyle = 'rgba(255, 250, 220, 0.5)';
     for (let i = 0; i < 12; i++) {
-      const mx = (i * 53 + this.animTime * 14) % 375;
-      const my = 60 + Math.sin(this.animTime * 0.9 + i) * 35 + i * 24;
+      const mx = (i * 53 + this.visualTime * 14) % 375;
+      const my = 60 + Math.sin(this.visualTime * 0.9 + i) * 35 + i * 24;
       ctx.beginPath();
       ctx.arc(mx, my, 2 + (i % 2), 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Swaying cloth banners at the edges of the hero stage
-    ResourceManager.drawLobbyBanners(ctx, this.animTime, true);
+    ResourceManager.drawLobbyBanners(ctx, this.visualTime, true);
 
     // Hero standing beside the loaded scooter
     const veh = this.getCurrentVehicle();
@@ -7728,7 +7791,7 @@ export class GameCore {
       ctx,
       0,
       0,
-      this.animTime,
+      this.visualTime,
       veh.color,
       veh.accentColor,
       veh.id,
@@ -7857,7 +7920,7 @@ export class GameCore {
     ResourceManager.drawCandyButton(ctx, 67.5, 498, 240, 56, '准备接单', 'gold', 21, false);
 
     // Symmetrical 3-Column Bottom Tool Dock, always available.
-    const unlockedCount = this.neighbors.filter((n) => n.deliveries > 0).length;
+    const unlockedCount = this.neighbors.filter((n) => this.isNeighborUnlocked(n)).length;
     this.drawLobbyDockButton(ctx, 24, 574, 101, 68, 'garage', '车库升级', '#BAE6FD', '#0284C7');
     this.drawLobbyDockButton(
       ctx,
@@ -8180,9 +8243,9 @@ export class GameCore {
     // Level Tutorial / tower rule strip
     const rank = getRiderRank(this.totalDeliveries).current;
     const urgentOddsPct = Math.round((rank.priorityChance + rank.expressChance) * 100);
-    const pickupTip = this.getTutorialHintText();
+    const pickupTip = this.getTutorialHint();
     if (pickupTip) {
-      this.renderTutorialHint(ctx, 78, pickupTip);
+      this.renderTutorialHint(ctx, pickupTip);
     } else {
       spriteManager.drawCelPanel(
         ctx,
@@ -8500,9 +8563,9 @@ export class GameCore {
     });
 
     // Coaching strip (tutorial hint replaces the static hint while active)
-    const packingTip = this.getTutorialHintText();
+    const packingTip = this.getTutorialHint();
     if (packingTip) {
-      this.renderTutorialHint(ctx, 62, packingTip);
+      this.renderTutorialHint(ctx, packingTip);
     } else {
       spriteManager.drawCelPanel(
         ctx,
@@ -8689,10 +8752,11 @@ export class GameCore {
       const parcel = this.packing.tray[activeTrayIdx];
       const x = this.getTowerSnapX(this.pointerCurrent.x || centerX, parcel);
       const fits = this.packing.canPlaceTower(parcel, x);
+      const landingY = this.packing.getTowerLandingY(parcel, x);
       const pw = parcel.w * unit - 4;
       const ph = parcel.h * unit - 4;
       const px = centerX + x * unit - pw / 2;
-      const py = baseY - towerH * unit - ph;
+      const py = baseY - landingY * unit - ph;
       ctx.save();
       ctx.globalAlpha = this.isDraggingParcel ? 0.55 : 0.22;
       ctx.fillStyle = fits ? 'rgba(74, 222, 128, 0.35)' : 'rgba(248, 113, 113, 0.42)';
@@ -8789,7 +8853,7 @@ export class GameCore {
     if (!surface) return;
 
     const { ctx, width, height } = surface;
-    this.roadRenderer.render(ctx, width, height, scrollY, phase, weather, this.animTime);
+    this.roadRenderer.render(ctx, width, height, scrollY, phase, weather, this.visualTime);
   }
 
   /** Lightweight district identity layer: dock water/cranes or mountain station/hills. */
@@ -8819,7 +8883,7 @@ export class GameCore {
         ctx.strokeStyle = 'rgba(224, 242, 254, 0.38)';
         ctx.lineWidth = 1.4;
         for (let i = 0; i < 7; i++) {
-          const yy = 330 + i * 44 + Math.sin(this.animTime * 1.8 + i) * 3;
+          const yy = 330 + i * 44 + Math.sin(this.visualTime * 1.8 + i) * 3;
           ctx.beginPath();
           ctx.moveTo(wx + 5, yy);
           ctx.quadraticCurveTo(wx + 17 * dir, yy - 3, wx + 29, yy);
@@ -8851,8 +8915,8 @@ export class GameCore {
       ctx.strokeStyle = 'rgba(255, 253, 245, 0.75)';
       ctx.lineWidth = 1.6;
       for (let i = 0; i < 3; i++) {
-        const gx = 80 + i * 86 + Math.sin(this.animTime * 0.6 + i) * 8;
-        const gy = 214 + i * 14 + Math.cos(this.animTime * 0.8 + i) * 3;
+        const gx = 80 + i * 86 + Math.sin(this.visualTime * 0.6 + i) * 8;
+        const gy = 214 + i * 14 + Math.cos(this.visualTime * 0.8 + i) * 3;
         ctx.beginPath();
         ctx.arc(gx, gy, 5, Math.PI * 1.1, Math.PI * 1.9);
         ctx.arc(gx + 10, gy, 5, Math.PI * 1.1, Math.PI * 1.9);
@@ -8968,7 +9032,7 @@ export class GameCore {
       ctx.strokeStyle = 'rgba(253, 230, 138, 0.55)';
       ctx.lineWidth = 2;
       for (let i = 0; i < 4; i++) {
-        const yy = 338 + i * 54 + Math.sin(this.animTime * 1.2 + i) * 2;
+        const yy = 338 + i * 54 + Math.sin(this.visualTime * 1.2 + i) * 2;
         for (const xx of [42, w - 42]) {
           ctx.beginPath();
           ctx.moveTo(xx - 7, yy + 7);
@@ -9005,15 +9069,17 @@ export class GameCore {
     const logicalW = surface ? surface.width : 375;
     const logicalH = surface ? surface.height : 667;
     const roadBounds = this.roadRenderer.getPerspectiveBounds(logicalW);
-    this.weatherLayer.renderRoadSurfaceEffects(
-      ctx,
-      logicalW,
-      logicalH,
-      roadBounds,
-      this.driving.trackScrollY,
-      this.phase,
-      this.weather
-    );
+    if (!reducedMotion) {
+      this.weatherLayer.renderRoadSurfaceEffects(
+        ctx,
+        logicalW,
+        logicalH,
+        roadBounds,
+        this.driving.trackScrollY,
+        this.phase,
+        this.weather
+      );
+    }
     this.driving.render(
       ctx,
       this.phase,
@@ -9039,21 +9105,23 @@ export class GameCore {
     ctx.restore();
 
     // Screen-space atmospheric weather layer (rain streaks, wind lines, night-market embers)
-    this.weatherLayer.renderAtmosphereOverlay(
-      ctx,
-      logicalW,
-      logicalH,
-      roadBounds.horizonY,
-      this.phase,
-      this.weather,
-      this.driving.speed,
-      this.driving.isAccelerating,
-      this.roadTraction
-    );
-    this.renderDistrictAtmosphere(ctx, logicalW, logicalH);
+    if (!reducedMotion) {
+      this.weatherLayer.renderAtmosphereOverlay(
+        ctx,
+        logicalW,
+        logicalH,
+        roadBounds.horizonY,
+        this.phase,
+        this.weather,
+        this.driving.speed,
+        this.driving.isAccelerating,
+        this.roadTraction
+      );
+      this.renderDistrictAtmosphere(ctx, logicalW, logicalH);
 
-    // Lightweight Particle System (braking dust clouds, collision sparks, delivery success confetti)
-    this.particleSystem.render(ctx);
+      // Lightweight Particle System (braking dust clouds, collision sparks, delivery success confetti)
+      this.particleSystem.render(ctx);
+    }
 
     // Subtle peripheral focus vignette centering eye on the bright-yellow protagonist
     const vig = ctx.createRadialGradient(
@@ -9083,14 +9151,14 @@ export class GameCore {
       freshTimer: this.freshTimer,
       freshMaxTimer: this.freshMaxTimer,
       isMuted: platform.getMuted(),
-      animTime: this.animTime,
+      animTime: this.visualTime,
       phase: this.phase,
       weather: this.weather,
       roadTraction: this.roadTraction,
     });
 
     if (this.districtTutorialTimer > 0 && this.departCountdown <= 0) {
-      this.renderTutorialHint(ctx, 402, this.districtTutorialText);
+      this.renderTutorialHint(ctx, { text: this.districtTutorialText, y: 402 });
     }
 
     // Starting grid checkered line while waiting on the departure countdown
@@ -9145,9 +9213,9 @@ export class GameCore {
       !this.doorstep &&
       levelCfg.tutorialSteps
     ) {
-      const driveTip = this.getTutorialHintText();
+      const driveTip = this.getTutorialHint();
       if (driveTip) {
-        this.renderTutorialHint(ctx, 146, driveTip);
+        this.renderTutorialHint(ctx, driveTip);
       } else {
       ctx.save();
       const tutText =
@@ -9264,7 +9332,7 @@ export class GameCore {
         d.customerId,
         1.04,
         true,
-        this.animTime,
+        this.visualTime,
         isUnboxBeat ? 'signature' : 'wave'
       );
 
@@ -9309,7 +9377,7 @@ export class GameCore {
       const catchRem = this.towerDrop.timer - (TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow);
       if (catchRem > 0) {
         const ratio = Math.max(0, Math.min(1, catchRem / TOWER_PHYSICS.catchWindow));
-        const flash = 0.85 + Math.sin(this.animTime * 22) * 0.15;
+        const flash = platform.getReducedMotion() ? 1 : 0.85 + Math.sin(this.visualTime * 22) * 0.15;
         ctx.save();
         ctx.globalAlpha = flash;
         spriteManager.drawCelPanel(ctx, 64, 244, 247, 50, 14, '#FEF08A', '#F59E0B', 2.8);
@@ -9714,7 +9782,7 @@ export class GameCore {
     packedParcels: ParcelInstance[]
   ): void {
     const outline = '#3A2111';
-    const time = this.animTime;
+    const time = this.visualTime;
     const isAccel = this.driving.isAccelerating;
     const isBrake = this.driving.isBraking;
     const leanAngle = this.driving.leanAngle;
@@ -10527,7 +10595,7 @@ export class GameCore {
         liveQuip = PARCEL_QUIPS[topParcel.type].stress;
       } else if (pitch > 0.65) {
         liveQuip = '急刹别甩我!';
-      } else if (this.driving.isAccelerating && stack.length >= 4 && Math.floor(this.animTime * 2) % 3 === 0) {
+      } else if (this.driving.isAccelerating && stack.length >= 4 && Math.floor(this.visualTime * 2) % 3 === 0) {
         liveQuip = PARCEL_QUIPS[topParcel.type].normal;
       }
     }
@@ -10545,7 +10613,7 @@ export class GameCore {
 
     // Danger "!" bubble when the tower is about to lose a parcel
     if (risk > 0.72 && !drop) {
-      const pulse = 0.75 + Math.sin(this.animTime * 12) * 0.25;
+      const pulse = 0.75 + Math.sin(this.visualTime * 12) * 0.25;
       ctx.globalAlpha = pulse;
       ctx.fillStyle = '#DC2626';
       ctx.strokeStyle = '#FFFDF5';
@@ -10583,7 +10651,7 @@ export class GameCore {
 
       if (catchable) {
         const dropLine = PARCEL_QUIPS[drop.parcel.type].drop;
-        const pulse = 0.78 + Math.sin(this.animTime * 18) * 0.22;
+        const pulse = 0.78 + Math.sin(this.visualTime * 18) * 0.22;
         ctx.globalAlpha = pulse;
         ctx.fillStyle = '#FACC15';
         ctx.strokeStyle = outline;
@@ -10606,7 +10674,7 @@ export class GameCore {
       const poleTopY = -yCursor - 16;
       ctx.fillStyle = '#475569';
       ctx.fillRect(-2 + topCX * 0.7, poleTopY + 8, 4, 12);
-      const strobeAlpha = 0.5 + Math.sin(this.animTime * 14) * 0.45;
+      const strobeAlpha = platform.getReducedMotion() ? 0.5 : 0.5 + Math.sin(this.visualTime * 14) * 0.45;
       ctx.fillStyle = `rgba(245, 158, 11, ${strobeAlpha * 0.45})`;
       ctx.beginPath();
       ctx.arc(topCX * 0.7, poleTopY + 4, 13, 0, Math.PI * 2);
@@ -10632,7 +10700,7 @@ export class GameCore {
     const px = 24;
     const py = 114;
     const pw = 327;
-    const ph = 420;
+    const ph = 344;
 
     ctx.fillStyle = 'rgba(15, 9, 5, 0.55)';
     ctx.beginPath();
@@ -10689,8 +10757,8 @@ export class GameCore {
     ctx.strokeText('▶  继续派送', 187.5, by + bh * 0.52);
     ctx.fillText('▶  继续派送', 187.5, by + bh * 0.52);
 
-    // 2x2 Settings Switch Grid directly below Continue button:
-    // Row 1: 背景音乐 / 游戏音效, Row 2: 高对比度 / 减弱动效
+    // Explicit switch semantics avoid the ambiguity of a "mute" label plus 开/关.
+    // 声音: 开 = audible, 关 = muted. 减弱动效: 开 = reduced motion active.
     const toggles: Array<{
       x: number;
       y: number;
@@ -10698,10 +10766,8 @@ export class GameCore {
       label: string;
       enabled: boolean;
     }> = [
-      { x: 44, y: 214, icon: '🎵', label: '背景音乐', enabled: platform.getBgmEnabled() },
-      { x: 193, y: 214, icon: '🔊', label: '游戏音效', enabled: platform.getSfxEnabled() },
-      { x: 44, y: 292, icon: '◐', label: '高对比度', enabled: platform.getHighContrast() },
-      { x: 193, y: 292, icon: '≈', label: '减弱动效', enabled: platform.getReducedMotion() },
+      { x: 44, y: 214, icon: '🔊', label: '声音', enabled: !platform.getMuted() },
+      { x: 193, y: 214, icon: '≈', label: '减弱动效', enabled: platform.getReducedMotion() },
     ];
 
     for (const item of toggles) {
@@ -10739,12 +10805,12 @@ export class GameCore {
     ctx.strokeStyle = '#D97706';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(44, 376, 287, 46, 23);
+    ctx.roundRect(44, 300, 287, 46, 23);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#FFFDF5';
     ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('↻  重新装车', 187.5, 400);
+    ctx.fillText('↻  重新装车', 187.5, 324);
 
     // Run progress summary text
     ctx.fillStyle = '#D6C2A3';
@@ -10752,23 +10818,23 @@ export class GameCore {
     ctx.fillText(
       `本趟收益 ¥${this.getRunTotal()} · 已送 ${this.runDeliveries}/${this.runTotalOrders} 单`,
       187.5,
-      442
+      366
     );
 
     // Bottom button: "返回老街大厅"
-    const botGrad = ctx.createLinearGradient(0, 462, 0, 508);
+    const botGrad = ctx.createLinearGradient(0, 386, 0, 432);
     botGrad.addColorStop(0, '#5B6C82');
     botGrad.addColorStop(1, '#3D4C5F');
     ctx.fillStyle = botGrad;
     ctx.strokeStyle = '#78553A';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(84, 462, 207, 46, 14);
+    ctx.roundRect(84, 386, 207, 46, 14);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#FFFFFF';
     ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('返回老街大厅', 187.5, 486);
+    ctx.fillText('返回老街大厅', 187.5, 410);
 
     ctx.restore();
   }
@@ -11683,6 +11749,13 @@ export class GameCore {
     ctx.restore();
   }
 
+  private isNeighborUnlocked(neighbor: NeighborProfile): boolean {
+    return (
+      this.maxUnlockedLevel >= (NEIGHBOR_UNLOCK_LEVEL[neighbor.id] ?? 1) &&
+      neighbor.deliveries >= CODEX_UNLOCK_DELIVERIES
+    );
+  }
+
   private renderCodex(ctx: CanvasRenderingContext2D): void {
     // Parchment-cream illustrated character sheet matching Reference Image 3!
     ctx.fillStyle = '#F7F1E3';
@@ -11728,7 +11801,7 @@ export class GameCore {
       const row = Math.floor(localIdx / 2);
       const cx = 20 + col * 172;
       const cy = 96 + row * 214;
-      const unlocked = n.deliveries >= 2;
+      const unlocked = this.isNeighborUnlocked(n);
       const isSelected = this.codexSelectedIdx === idx;
 
       ResourceManager.drawCreamPanel(ctx, cx, cy, 163, 198, 14);
@@ -11767,7 +11840,7 @@ export class GameCore {
         n.id,
         portraitScale,
         unlocked,
-        this.animTime,
+        this.visualTime,
         portraitAction,
         idx * 1.15
       );
@@ -11801,6 +11874,16 @@ export class GameCore {
       ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'right';
       ctx.fillText(`${sideLabel} · ${nb.landmarkLabel}`, 342, 553, 128);
+
+      if (!this.isNeighborUnlocked(nb)) {
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#64748B';
+        ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(`🔒 再送 ${CODEX_UNLOCK_DELIVERIES - nb.deliveries} 单解锁街坊资料`, 187.5, 585);
+        ctx.font = '10px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText('解锁后可查看角色故事与动作', 187.5, 610);
+        return;
+      }
 
       // Continuous 4-chapter storyline status
       const chapters = nb.storyChapters ?? [];

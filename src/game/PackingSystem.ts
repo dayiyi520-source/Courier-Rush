@@ -396,8 +396,38 @@ export class PackingSystem {
     this.lastSynergyFlash = 0;
   }
 
+  /**
+   * Tower height is the highest occupied level (top of the tallest stack),
+   * NOT the sum of all parcel heights — parcels can now sit side by side.
+   */
   public getTowerHeight(): number {
-    return this.placed.reduce((sum, item) => sum + item.parcel.h, 0);
+    let top = 0;
+    for (const item of this.placed) {
+      top = Math.max(top, (item.y ?? 0) + item.parcel.h);
+    }
+    return top;
+  }
+
+  /**
+   * Gravity landing height for a parcel at horizontal offset x.
+   * The parcel rests on the highest top among already-placed parcels whose
+   * horizontal span overlaps it; with no overlap it rests on the platform (0).
+   * This lets two 1x1 parcels sit side by side on top of a 2x2 parcel.
+   */
+  public getTowerLandingY(parcel: ParcelInstance, x: number): number {
+    const left = x - parcel.w / 2;
+    const right = x + parcel.w / 2;
+    let support = 0;
+    for (const item of this.placed) {
+      const ox = item.x ?? 0;
+      const ol = ox - item.parcel.w / 2;
+      const or = ox + item.parcel.w / 2;
+      // Positive-area horizontal overlap only; touching edges don't stack.
+      if (left < or - 0.001 && ol < right - 0.001) {
+        support = Math.max(support, (item.y ?? 0) + item.parcel.h);
+      }
+    }
+    return support;
   }
 
   public getTowerOrder(): ParcelInstance[] {
@@ -423,9 +453,10 @@ export class PackingSystem {
   }
 
   public canPlaceTower(parcel: ParcelInstance, x: number): boolean {
-    if (this.getTowerHeight() + parcel.h > this.towerHeightLimit + 0.001) return false;
     const max = this.getMaxTowerOffset(parcel);
-    return Math.abs(x) <= max + 0.001;
+    if (max < 0 || Math.abs(x) > max + 0.001) return false;
+    const landingY = this.getTowerLandingY(parcel, x);
+    return landingY + parcel.h <= this.towerHeightLimit + 0.001;
   }
 
   /** Snaps an arbitrary x to the half-unit tower grid and clamps it to the platform. */
@@ -443,19 +474,27 @@ export class PackingSystem {
     if (!this.canPlaceTower(parcel, snapped)) {
       return { fits: false, reason: 'OUT_OF_BOUNDS', occupiedCells: [] };
     }
-    const y = this.getTowerHeight();
+    const y = this.getTowerLandingY(parcel, snapped);
     this.placed.push({ parcel, gx: 0, gy: 0, x: snapped, y });
     parcel.towerX = snapped;
     this.tray.splice(trayIdx, 1);
     this.selectedTrayIndex = this.tray.length > 0 ? Math.min(trayIdx, this.tray.length - 1) : null;
     this.selectedPlacedIndex = this.placed.length - 1;
-    // Recompute cumulative bottom heights.
-    let cursor = 0;
-    for (const item of this.placed) {
-      item.y = cursor;
-      cursor += item.parcel.h;
-    }
     return { fits: true, occupiedCells: [] };
+  }
+
+  /**
+   * Re-settle every placed parcel by gravity in placement order, so removing a
+   * middle parcel makes the ones above drop onto the new support surface.
+   */
+  private resettleTower(): void {
+    const ordered = [...this.placed];
+    this.placed = [];
+    for (const item of ordered) {
+      const y = this.getTowerLandingY(item.parcel, item.x ?? 0);
+      item.y = y;
+      this.placed.push(item);
+    }
   }
 
   public removeTower(placedIdx: number): boolean {
@@ -466,11 +505,7 @@ export class PackingSystem {
     this.tray.push(item.parcel);
     this.selectedPlacedIndex = null;
     this.selectedTrayIndex = this.tray.length - 1;
-    let cursor = 0;
-    for (const placed of this.placed) {
-      placed.y = cursor;
-      cursor += placed.parcel.h;
-    }
+    this.resettleTower();
     return true;
   }
 

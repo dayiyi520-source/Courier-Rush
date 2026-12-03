@@ -148,6 +148,10 @@ export class PlatformAdapter {
     this.isMuted = this.loadData('muted', false);
     this.bgmEnabled = this.loadData('bgmEnabled', true);
     this.sfxEnabled = this.loadData('sfxEnabled', true);
+    if (this.isMuted) {
+      this.bgmEnabled = false;
+      this.sfxEnabled = false;
+    }
     this.reducedMotion = this.loadData('reducedMotion', false);
     this.highContrast = this.loadData('highContrast', false);
   }
@@ -346,11 +350,21 @@ export class PlatformAdapter {
     }
   }
 
+  /** Master switch: false = sound on, true = muted. Both tracks share this state. */
   public setMuted(muted: boolean): void {
     this.isMuted = muted;
+    this.bgmEnabled = !muted;
+    this.sfxEnabled = !muted;
     this.saveData('muted', muted);
-    if (!muted) {
-      this.unlockAudio();
+    this.saveData('bgmEnabled', !muted);
+    this.saveData('sfxEnabled', !muted);
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+    if (muted) {
+      // Suspend immediately so currently scheduled BGM/SFX tails stop too.
+      void ctx.suspend();
+    } else {
+      void ctx.resume();
     }
   }
 

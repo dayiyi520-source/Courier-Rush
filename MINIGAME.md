@@ -100,3 +100,54 @@ platform.shareText('这单真装不下了');
 | `minigame-shell/project.config.json` | 开发者工具项目配置（compileType: game） |
 | `scripts/build-minigame.mjs` | esbuild 打包 + 拷贝壳文件到 `dist-minigame/` |
 | `scripts/check-minigame.mjs` | 边界检查（禁止 DOM/wx 直调） |
+
+## 8. 单指操作（L4+）
+
+- 自动巡航：不需要长按加速，车辆自动保持巡航速度。
+- 左右滑动切道。
+- 右下角**一个情境键**：
+  - 前方 lane 有行人/宠物 → **喇叭**；
+  - 前方有减速带/积水/围挡/慢车 → **刹车**；
+  - 前方干净 → **冲刺**（短加速）。
+- 扑救：包裹掉落时，点屏幕任意位置（包括情境键）都能接住。
+- L1–L3 只有滑动，不出现情境键，避免和教学抢注意力。
+
+## 9. 信任与分享规则
+
+- 排行榜已明确标注为 **本地练习榜**：NPC 陪练、非实时好友排行；标题、入口、分享文案统一使用“练习榜”，不再伪装成真实单王榜。
+- 分享/海报中的骑手名使用玩家自己的 `Lv + 称号`，不再写死“阿强”。
+- 2360 的假登顶提示已删除；只有本地练习收益真正超过榜首（2380）才提示第 1 名。
+- “保存海报”已接入 `wx.canvasToTempFilePath` + `wx.saveImageToPhotosAlbum`：
+  - 相册权限被拒时会弹窗引导去设置；
+  - Web 端回退为下载 PNG。
+- 原先“免费 +60% 小费”已移除，改为**激励视频**：
+  - 在 `GameConfig.ts` 填入 `REWARDED_AD_UNIT_ID` 后才显示按钮；
+  - 未填时按钮完全隐藏，不送免费奖励；
+  - 只有 `onClose` 返回 `isEnded === true` 才发奖励。
+
+## 10. 埋点与远程配置
+
+- 事件通过 `PlatformAdapter.trackEvent` 写入本地队列：
+  - 存储键：`courier_rush_v2_analytics_queue`（最多 120 条，可在微信开发者工具 Storage 里查看）；
+  - 小游戏环境同时尝试 `wx.reportAnalytics`（需在小程序后台配置事件）。
+- 已埋事件：
+  - `app_launch`
+  - `level_start`
+  - `tutorial_step`（lobby_cta / pickup_select / pickup_confirm / packing_place / depart / swipe / deliver / skip）
+  - `level_complete`
+  - `level_fail`（reason: timeout / tower_drop / not_enough_deliveries / time）
+  - `upgrade_buy`
+  - `share_click` / `share_result`
+  - `save_poster_click` / `save_poster_result`
+  - `ad_request` / `ad_result`
+- 远程配置：
+  - 在 `src/game/Telemetry.ts` 设置 `REMOTE_CONFIG_URL`（HTTPS，需加入微信 request 合法域名）；
+  - 本地覆盖：写入 `remoteConfig` 存档，例如 `{ "packingTime": 22, "expressPatienceFloor": 9, "tutorialEnabled": true }`；
+  - 当前支持的字段：`packingTime`、`expressPatienceFloor`、`tutorialEnabled`。
+
+## 11. 当前约束（新增功能时）
+
+- 任何新玩法/新页面必须仍然走 `GameCore` + canvas，不得引入 DOM。
+- 新增平台能力（广告、分享、相册、网络）必须写在 `PlatformAdapter` 的双端分支里。
+- 新功能上线前补对应埋点；失败路径要记录原因。
+- 修改后执行 `npm run verify:minigame`，再导入 `dist-minigame/`。

@@ -522,6 +522,13 @@ export function getComboMultiplier(combo: number): number {
 
 /* ==================== Pickup (取件) & Cargo Tower tuning ==================== */
 
+/**
+ * Fill in a WeChat rewarded-video ad unit id to enable the optional post-run
+ * "watch ad -> +60% tip" button. Leave empty to hide the placement entirely
+ * (no free bonus, no fake ad button).
+ */
+export const REWARDED_AD_UNIT_ID = '';
+
 /** One parcel can be "必须带上" but the box can not fit everything: players pick at most this many. */
 export const PICKUP_MAX_SELECT = 5;
 

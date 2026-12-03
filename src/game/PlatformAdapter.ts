@@ -390,16 +390,154 @@ export class PlatformAdapter {
     return false;
   }
 
-  public saveImagePoster(): boolean {
-    if (this.isWxGame && WX?.saveImageToPhotosAlbum && this.canvas) {
-      try {
-        // WeChat mini game photo album save API hook
-        return true;
-      } catch {
-        return false;
-      }
+  /**
+   * Saves the current canvas as an image.
+   * Mini game: canvasToTempFilePath -> saveImageToPhotosAlbum with an auth fallback.
+   * Web: downloads the PNG.
+   */
+  public saveImagePoster(onDone?: (ok: boolean) => void): void {
+    const done = (ok: boolean) => onDone?.(ok);
+    if (!this.canvas) {
+      done(false);
+      return;
     }
-    return true;
+    if (this.isWxGame && WX) {
+      try {
+        WX.canvasToTempFilePath({
+          canvas: this.canvas,
+          x: 0,
+          y: 0,
+          width: this.canvas.width,
+          height: this.canvas.height,
+          destWidth: this.canvas.width,
+          destHeight: this.canvas.height,
+          success: (res: { tempFilePath?: string }) => {
+            const filePath = res?.tempFilePath;
+            if (!filePath) {
+              done(false);
+              return;
+            }
+            WX.saveImageToPhotosAlbum({
+              filePath,
+              success: () => done(true),
+              fail: (err: { errMsg?: string }) => {
+                const msg = err?.errMsg ?? '';
+                if (/auth|authorize|deny|permission/i.test(msg)) {
+                  WX.showModal?.({
+                    title: '需要相册权限',
+                    content: '保存海报需要相册权限，请在设置中允许后重试。',
+                    confirmText: '去设置',
+                    success: (r: { confirm?: boolean }) => {
+                      if (r?.confirm) WX.openSetting?.({});
+                    },
+                  });
+                }
+                done(false);
+              },
+            });
+          },
+          fail: () => done(false),
+        });
+      } catch {
+        done(false);
+      }
+      return;
+    }
+    try {
+      const dataUrl = (this.canvas as HTMLCanvasElement).toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = 'courier-rush-poster.png';
+      a.click();
+      done(true);
+    } catch {
+      done(false);
+    }
+  }
+
+  /**
+   * Rewarded video helper. The caller only grants the reward when onResult(true).
+   * Empty ad unit ids or the web build fail gracefully.
+   */
+  public showRewardedAd(adUnitId: string, onResult: (ok: boolean) => void): void {
+    if (!adUnitId || !this.isWxGame || !WX?.createRewardedVideoAd) {
+      onResult(false);
+      return;
+    }
+    try {
+      const ad = WX.createRewardedVideoAd({ adUnitId });
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        onResult(ok);
+      };
+      ad.onError?.(() => finish(false));
+      ad.onClose?.((res: { isEnded?: boolean } | undefined) => finish(res?.isEnded === true));
+      const shown = ad.show?.();
+      if (shown && typeof shown.catch === 'function') {
+        shown.catch(() => {
+          const loaded = ad.load?.();
+          if (loaded && typeof loaded.then === 'function') {
+            loaded.then(() => ad.show?.()).catch(() => finish(false));
+          } else {
+            finish(false);
+          }
+        });
+      }
+    } catch {
+      onResult(false);
+    }
+  }
+
+  /** Local analytics queue + optional wx.reportAnalytics. */
+  public trackEvent(name: string, payload?: Record<string, unknown>): void {
+    try {
+      const event = { name, ts: Date.now(), payload: payload ?? {} };
+      const queue = this.loadData<typeof event[]>('analytics_queue', []);
+      queue.push(event);
+      if (queue.length > 120) queue.shift();
+      this.saveData('analytics_queue', queue);
+      if (this.isWxGame && WX && typeof WX.reportAnalytics === 'function') {
+        try {
+          WX.reportAnalytics(name, payload ?? {});
+        } catch {
+          // Event ids may not be configured in the MP backend yet.
+        }
+      }
+    } catch {
+      // Analytics must never break the game.
+    }
+  }
+
+  /** Fetches a remote-config JSON document; returns null when unavailable. */
+  public fetchRemoteConfig(url: string): Promise<Record<string, unknown> | null> {
+    if (!url) return Promise.resolve(null);
+    if (this.isWxGame && WX?.request) {
+      return new Promise((resolve) => {
+        try {
+          WX.request({
+            url,
+            method: 'GET',
+            timeout: 4000,
+            success: (res: { statusCode?: number; data?: unknown }) => {
+              resolve(
+                res?.statusCode && res.statusCode >= 200 && res.statusCode < 300 && typeof res.data === 'object'
+                  ? (res.data as Record<string, unknown>)
+                  : null
+              );
+            },
+            fail: () => resolve(null),
+          });
+        } catch {
+          resolve(null);
+        }
+      });
+    }
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    return fetch(url, { cache: 'no-store' })
+      .then((res) => (res.ok ? (res.json() as Promise<Record<string, unknown>>) : null))
+      .catch(() => null);
   }
 
   public setHighContrast(enabled: boolean): void {

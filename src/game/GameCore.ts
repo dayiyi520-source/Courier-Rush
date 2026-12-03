@@ -17,6 +17,7 @@ import {
   getRiderRank,
   getRiderTitle,
   INITIAL_NEIGHBORS,
+  REWARDED_AD_UNIT_ID,
   LevelConfig,
   LevelTrafficProfile,
   NEIGHBOR_LINES,
@@ -41,6 +42,7 @@ import {
   WEATHER_MODIFIERS,
 } from './GameConfig';
 import { ParcelInstance, PackingStats, PackingSystem, PlacedParcel } from './PackingSystem';
+import { getRemoteConfig, refreshRemoteConfig, track } from './Telemetry';
 import { PickupSystem } from './PickupSystem';
 import { BoundingBox, DrivingSystem, HazardType } from './DrivingSystem';
 import { spriteManager } from './SpriteManager';
@@ -3657,6 +3659,7 @@ export class GameCore {
   private runRatingBonus: number = 0;
   private newlyUnlockedNames: string[] = [];
   private adBonusClaimed: boolean = false;
+  private adPending: boolean = false;
 
   // Bullet-time pickup modal during driving
   private pendingPickup: { active: boolean; timer: number; reward: number } = {
@@ -3715,6 +3718,7 @@ export class GameCore {
   private lobbyNotice: { text: string; timer: number } = { text: '', timer: 0 };
   private tutorialSwiped: boolean = false;
   private tutorialSkipLevels: number[] = [];
+  private tutorialTracked: Set<string> = new Set();
   private tutorialSkipHit: { x: number; y: number; w: number; h: number } | null = null;
 
   // Active delivery orders mapped to packed cargo
@@ -3732,6 +3736,9 @@ export class GameCore {
   private swipeHandled: boolean = false;
   private holdAccelPointer: boolean = false;
   private holdBrakePointer: boolean = false;
+  private contextBoostTimer: number = 0;
+  private contextBrakeTimer: number = 0;
+  private contextCooldown: number = 0;
   private heldKeys: Set<string> = new Set();
 
   // Stylized 2.5D RoadRenderer & Atmospheric WeatherEffectLayer Modules
@@ -3752,6 +3759,13 @@ export class GameCore {
 
   constructor() {
     this.loadSave();
+    void refreshRemoteConfig();
+    track('app_launch', {
+      level: this.currentLevel,
+      maxUnlocked: this.maxUnlockedLevel,
+      coins: this.coins,
+      deliveries: this.totalDeliveries,
+    });
     this.stateManager.registerHandlers({
       LOBBY: (dt) => this.updateLobbyState(dt),
       GARAGE: (dt) => this.updateGarageState(dt),
@@ -3882,6 +3896,11 @@ export class GameCore {
     return ACCESSORY_UPGRADES.find((a) => a.id === this.currentAccessoryId) || ACCESSORY_UPGRADES[0];
   }
 
+  private getPlayerShareName(): string {
+    const rank = getRiderRank(this.totalDeliveries).current;
+    return `你·Lv.${rank.level}${rank.title}`;
+  }
+
   private showNotice(text: string): void {
     this.lobbyNotice = { text, timer: 2.0 };
   }
@@ -3889,14 +3908,24 @@ export class GameCore {
   /** Tutorial only runs for the first pass of levels 1-3 and can be skipped. */
   private tutorialActive(): boolean {
     return (
+      getRemoteConfig().tutorialEnabled &&
       this.currentLevel <= 3 &&
       this.maxUnlockedLevel <= this.currentLevel &&
       !this.tutorialSkipLevels.includes(this.currentLevel)
     );
   }
 
+  private trackTutorial(step: string): void {
+    if (!this.tutorialActive()) return;
+    const key = `${this.currentLevel}:${step}`;
+    if (this.tutorialTracked.has(key)) return;
+    this.tutorialTracked.add(key);
+    track('tutorial_step', { level: this.currentLevel, step });
+  }
+
   private skipTutorial(): void {
     const lv = this.currentLevel;
+    this.trackTutorial('skip');
     if (!this.tutorialSkipLevels.includes(lv)) {
       this.tutorialSkipLevels.push(lv);
       platform.saveData('tutorialSkipLevels', this.tutorialSkipLevels);
@@ -3980,7 +4009,15 @@ export class GameCore {
     const rank = getRiderRank(this.totalDeliveries).current;
     const levelCfg = this.getActiveLevelConfig();
     this.pickup.init(acc.freshBonusSec, acc.fragileExtraDurability, rank, levelCfg, levelCfg.mechanics.urgency);
-    this.packingTime = 25.0;
+    this.tutorialTracked.clear();
+    this.packingTime = getRemoteConfig().packingTime;
+    this.trackTutorial('lobby_cta');
+    track('level_start', {
+      level: levelCfg.level,
+      goal: levelCfg.goalDeliveries,
+      gateMode: levelCfg.mechanics.gateMode,
+      tower: levelCfg.isTutorial ? 'tutorial' : 'standard',
+    });
     this.strapBound = false;
     this.strapsMax =
       this.currentBoxId === 'b2' ||
@@ -4006,7 +4043,8 @@ export class GameCore {
     // Option A: packing is a side-view tower, not a 2D grid.
     this.packing.loadTower(chosen, box.towerWidth, box.towerHeight);
     this.currentBlockedCells = [];
-    this.packingTime = 25.0;
+    this.packingTime = getRemoteConfig().packingTime;
+    this.trackTutorial('pickup_confirm');
     this.dragTrayIdx = null;
     this.dragPlacedIdx = null;
     this.isDraggingParcel = false;
@@ -4304,9 +4342,13 @@ export class GameCore {
     this.runRatingBonus = 0;
     this.newlyUnlockedNames = [];
     this.adBonusClaimed = false;
+    this.adPending = false;
     this.pendingPickup.active = false;
     this.holdAccelPointer = false;
     this.holdBrakePointer = false;
+    this.contextBoostTimer = 0;
+    this.contextBrakeTimer = 0;
+    this.contextCooldown = 0;
 
     // Cargo-tower prototype run state
     this.towerRisk = 0;
@@ -4419,8 +4461,9 @@ export class GameCore {
       for (const o of selected) {
         if (!o.patienceStarted) {
           o.patienceStarted = true;
-          if (o.urgency === 'express') o.patience = Math.max(o.patience, 9);
-          else if (o.urgency === 'priority') o.patience = Math.max(o.patience, 7);
+          const floor = getRemoteConfig().expressPatienceFloor;
+          if (o.urgency === 'express') o.patience = Math.max(o.patience, floor);
+          else if (o.urgency === 'priority') o.patience = Math.max(o.patience, Math.min(floor, 7));
         }
       }
       return selected.map((o) => ({
@@ -4462,6 +4505,7 @@ export class GameCore {
     this.suddenEventManager.init(levelCfg);
     this.driving.syncPlayerLane(this.playerPos.x + 1, this.playerPos.interpolatedX + 1, 0);
     this.driving.syncCargoSway(0, 0);
+    this.trackTutorial('depart');
     this.departCountdown = 5.0;
     this.departCountdownLastSec = 5;
     this.departGoBannerTimer = 0;
@@ -4545,7 +4589,10 @@ export class GameCore {
     const nextX = Math.max(-1, Math.min(1, this.playerPos.x + dir)) as LanePosition;
     if (nextX === this.playerPos.x) return false;
 
-    if (this.state === 'DRIVING' && this.tutorialActive()) this.tutorialSwiped = true;
+    if (this.state === 'DRIVING' && this.tutorialActive()) {
+      this.tutorialSwiped = true;
+      this.trackTutorial('swipe');
+    }
     this.playerPos.fromX = this.playerPos.interpolatedX;
     this.playerPos.x = nextX;
     this.playerPos.transitionProgress = 0;
@@ -4867,6 +4914,69 @@ export class GameCore {
     }
   }
 
+  /** One-button context read: horn for people/pets, brake for road hazards, boost when clear. */
+  private getContextAction(): 'horn' | 'brake' | 'boost' {
+    const lane = this.playerPos.x + 1;
+    const py = this.driving.getPlayerScreenY();
+    let horn = false;
+    let brake = false;
+    this.driving.entityPool.forEachActive((ent) => {
+      if (ent.cleared || ent.kind !== 'hazard' || ent.lane !== lane) return;
+      const dy = ent.y - py;
+      if ((ent.hazardType === 'pedestrian' || ent.hazardType === 'dog') && dy > -20 && dy < 200) {
+        horn = true;
+      }
+      if (dy > 0 && dy < 165) brake = true;
+    });
+    this.obstacleManager.pool.forEachActive((obs) => {
+      if (obs.cleared || obs.lane !== lane) return;
+      const dy = obs.y - py;
+      if ((obs.type === 'pedestrian' || obs.type === 'dog') && dy > -20 && dy < 200) {
+        horn = true;
+      }
+      if (dy > 0 && dy < 165) brake = true;
+    });
+    if (horn) return 'horn';
+    if (brake) return 'brake';
+    return 'boost';
+  }
+
+  private getContextActionLabel(): string {
+    if (this.contextCooldown > 0) return '冷却';
+    const action = this.getContextAction();
+    return action === 'horn' ? '喇叭' : action === 'brake' ? '刹车' : '冲刺';
+  }
+
+  /** The only driving action button for L4+: contextually horn, brake or a short boost. */
+  private triggerContextAction(): void {
+    if (this.state !== 'DRIVING' || this.contextCooldown > 0) return;
+    if (this.towerDrop) {
+      const catchable = this.towerDrop.timer > TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow;
+      if (catchable) {
+        this.catchFallingParcel();
+        return;
+      }
+    }
+    const action = this.getContextAction();
+    if (action === 'horn') {
+      this.triggerHorn();
+      this.contextCooldown = 0.35;
+      return;
+    }
+    if (action === 'brake') {
+      this.contextBrakeTimer = 0.6;
+      this.contextCooldown = 0.7;
+      platform.playSound('brake');
+      this.driving.spawnText('刹车!', this.driving.renderLaneX, 448, '#FCA5A5', 0.95);
+      return;
+    }
+    this.contextBoostTimer = 0.8;
+    this.contextCooldown = 1.1;
+    platform.playSound('combo');
+    platform.vibrateShort();
+    this.driving.spawnText('冲刺!', this.driving.renderLaneX, 448, '#FACC15', 0.98);
+  }
+
   public update(rawDt: number): void {
     const dt = Math.min(rawDt, 0.05);
     this.animTime += dt;
@@ -4954,11 +5064,14 @@ export class GameCore {
     }
 
     // Apply continuous held inputs
+    this.contextBoostTimer = Math.max(0, this.contextBoostTimer - dt);
+    this.contextBrakeTimer = Math.max(0, this.contextBrakeTimer - dt);
+    this.contextCooldown = Math.max(0, this.contextCooldown - dt);
     this.driving.isAccelerating =
-      this.holdAccelPointer || this.heldKeys.has('w') || this.heldKeys.has('W') || this.heldKeys.has('ArrowUp');
+      this.contextBoostTimer > 0 || this.heldKeys.has('w') || this.heldKeys.has('W') || this.heldKeys.has('ArrowUp');
     this.driving.isBraking =
       !this.driving.isAccelerating &&
-      (this.holdBrakePointer || this.heldKeys.has('s') || this.heldKeys.has('S') || this.heldKeys.has('ArrowDown'));
+      (this.contextBrakeTimer > 0 || this.heldKeys.has('s') || this.heldKeys.has('S') || this.heldKeys.has('ArrowDown'));
 
     this.drivingTime -= simDt;
     if (this.freshTimer > 0) {
@@ -5366,6 +5479,7 @@ export class GameCore {
   }
 
   private handleDeliveryZoneHit(ent: { customerId?: NeighborProfile['id']; targetOrderId?: string; targetParcelName?: string; customerName?: string }, zx: number, zy: number): void {
+    this.trackTutorial('deliver');
     // A gated door only delivers its own order; if that order is already gone/slipping, nothing happens.
     if (ent.targetOrderId) {
       const exists = this.activeDeliveryOrders.some(
@@ -5642,8 +5756,43 @@ export class GameCore {
     this.todayRuns++;
     this.showReceiptPoster = false;
 
-    if (this.todayEarnings >= 2360) {
-      this.showNotice('🎉 恭喜！你已登顶【今日老街单王榜】第 1 名！');
+    if (this.todayEarnings > 2380) {
+      this.showNotice('🎉 你已登顶【本地练习榜】第 1 名！');
+    }
+
+    if (this.levelPassed) {
+      track('level_complete', {
+        level: levelCfg.level,
+        stars: this.runRating,
+        totalRun,
+        delivered: this.runDeliveries,
+        goal: levelCfg.goalDeliveries,
+        towerMax: this.towerMaxLayers,
+      });
+    } else {
+      const missed = Math.max(
+        0,
+        this.runTotalOrders - this.runDeliveries - this.runExpired - this.towerLostCount
+      );
+      const reason =
+        this.runExpired > 0
+          ? 'timeout'
+          : this.towerLostCount > 0
+            ? 'tower_drop'
+            : this.runDeliveries < levelCfg.goalDeliveries
+              ? 'not_enough_deliveries'
+              : 'time';
+      track('level_fail', {
+        level: levelCfg.level,
+        reason,
+        delivered: this.runDeliveries,
+        goal: levelCfg.goalDeliveries,
+        expired: this.runExpired,
+        lost: this.towerLostCount,
+        missed,
+        timeLeft: Math.round(this.drivingTime * 10) / 10,
+        towerMax: this.towerMaxLayers,
+      });
     }
 
     this.saveProgress();
@@ -5719,11 +5868,6 @@ export class GameCore {
       if (Math.abs(dx) > 26 && Math.abs(dx) > Math.abs(dy)) {
         const dir: -1 | 1 = dx < 0 ? -1 : 1;
         if (this.switchPlayerLane(dir)) platform.playSound('tap');
-        this.swipeHandled = true;
-      } else if (dy > 32 && Math.abs(dy) > Math.abs(dx)) {
-        this.holdBrakePointer = true;
-        this.holdAccelPointer = false;
-        platform.playSound('brake');
         this.swipeHandled = true;
       }
     }
@@ -5902,6 +6046,7 @@ export class GameCore {
       if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
         const result = this.pickup.toggle(i);
         if (result === 'selected') {
+          this.trackTutorial('pickup_select');
           platform.playSound('pack');
         } else if (result === 'deselected') {
           platform.playSound('remove');
@@ -6049,27 +6194,23 @@ export class GameCore {
   }
 
   private handleDrivingStart(x: number, y: number): void {
+    // Catch the slipping parcel with a tap anywhere before the context button.
+    if (this.towerDrop) {
+      const catchable = this.towerDrop.timer > TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow;
+      if (catchable) {
+        this.catchFallingParcel();
+        this.swipeHandled = true;
+        return;
+      }
+    }
+
     if (this.departCountdown > 0 || this.pendingPickup.active) return;
-    const mech = this.getActiveLevelConfig().mechanics;
 
-    // Horn button (bottom right)
-    if (mech.horn && Math.hypot(x - 318, y - 565) <= 40) {
-      this.triggerHorn();
+    // L4+: one context-sensitive action button (horn / brake / boost).
+    const levelCfg = this.getActiveLevelConfig();
+    if (!levelCfg.isTutorial && Math.hypot(x - 318, y - 555) <= 46) {
+      this.triggerContextAction();
       this.swipeHandled = true;
-      return;
-    }
-
-    // Brake button (bottom left)
-    if (mech.pedals && Math.hypot(x - 56, y - 575) <= 38) {
-      this.holdBrakePointer = true;
-      platform.playSound('brake');
-      this.swipeHandled = true;
-      return;
-    }
-
-    // Hold acceleration bar or center road
-    if (mech.pedals && (y >= 605 || (y >= 160 && y <= 460 && x >= 95 && x <= 280))) {
-      this.holdAccelPointer = true;
     }
   }
 
@@ -6181,7 +6322,7 @@ export class GameCore {
         this.startPicking();
         return;
       }
-      // Symmetrical 3-column bottom dock: 车库升级 / 街坊图鉴 / 今日单王
+      // Symmetrical 3-column bottom dock: 车库升级 / 街坊图鉴 / 练习榜
       if (metaUnlocked && y >= 570 && y <= 648) {
         if (x >= 20 && x <= 128) {
           this.state = 'GARAGE';
@@ -6365,21 +6506,31 @@ export class GameCore {
         return;
       }
 
-      // Bonus tip button: 🎁 领额外顺路加倍小费 (+60%)
-      if (!this.adBonusClaimed && x >= 44 && x <= 331 && y >= 498 && y <= 542) {
-        const bonus = Math.max(30, Math.round(this.runTipEarned * 0.6));
-        this.runTipEarned += bonus;
-        this.coins += bonus;
-        if (this.getRunTotal() > this.bestReward) {
-          this.bestReward = this.getRunTotal();
-        }
-        this.adBonusClaimed = true;
-        this.saveProgress();
-        platform.playSound('upgrade');
+      // Optional rewarded video: no ad unit => no button, no free bonus.
+      const adEnabled = REWARDED_AD_UNIT_ID.length > 0;
+      if (adEnabled && !this.adBonusClaimed && !this.adPending && x >= 44 && x <= 331 && y >= 498 && y <= 542) {
+        this.adPending = true;
+        track('ad_request', { placement: 'double_tip', level: this.currentLevel });
+        platform.showRewardedAd(REWARDED_AD_UNIT_ID, (ok) => {
+          this.adPending = false;
+          track('ad_result', { placement: 'double_tip', ok });
+          if (!ok) {
+            this.showNotice('广告未完成，没有小费加成');
+            return;
+          }
+          const bonus = Math.max(30, Math.round(this.runTipEarned * 0.6));
+          this.runTipEarned += bonus;
+          this.coins += bonus;
+          if (this.getRunTotal() > this.bestReward) this.bestReward = this.getRunTotal();
+          this.adBonusClaimed = true;
+          this.saveProgress();
+          platform.playSound('upgrade');
+          this.showNotice(`🎬 小费 +¥${bonus}！`);
+        });
         return;
       }
 
-      const actionY = !this.adBonusClaimed ? 548 : 504;
+      const actionY = adEnabled && !this.adBonusClaimed ? 548 : 504;
       // Next Level / Replay Level
       if (x >= 44 && x <= 202 && y >= actionY && y <= actionY + 54) {
         if (this.levelPassed) {
@@ -6405,6 +6556,7 @@ export class GameCore {
   }
 
   private handleGarageItemClick(tab: GarageTab, id: string, price: number): void {
+    let bought = false;
     if (tab === 'box') {
       if (this.unlockedBoxes.includes(id)) {
         this.currentBoxId = id;
@@ -6413,6 +6565,7 @@ export class GameCore {
         this.coins -= price;
         this.unlockedBoxes.push(id);
         this.currentBoxId = id;
+        bought = true;
         platform.playSound('upgrade');
       } else {
         this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
@@ -6426,6 +6579,7 @@ export class GameCore {
         this.coins -= price;
         this.unlockedVehicles.push(id);
         this.currentVehicleId = id;
+        bought = true;
         platform.playSound('upgrade');
       } else {
         this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
@@ -6439,11 +6593,15 @@ export class GameCore {
         this.coins -= price;
         this.unlockedAccessories.push(id);
         this.currentAccessoryId = id;
+        bought = true;
         platform.playSound('upgrade');
       } else {
         this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
         return;
       }
+    }
+    if (bought) {
+      track('upgrade_buy', { tab, id, price, coins: this.coins });
     }
     this.saveProgress();
   }
@@ -6669,7 +6827,7 @@ export class GameCore {
         '#DB2777',
         `${unlockedCount}/${this.neighbors.length}`
       );
-      this.drawLobbyDockButton(ctx, 250, 574, 101, 68, 'leaderboard', '今日单王', '#FEF08A', '#D97706');
+      this.drawLobbyDockButton(ctx, 250, 574, 101, 68, 'leaderboard', '练习榜', '#FEF08A', '#D97706');
     }
   }
 
@@ -7210,6 +7368,7 @@ export class GameCore {
     if (result.fits) {
       platform.playSound('pack');
       platform.playSound('tape');
+      this.trackTutorial('packing_place');
       return true;
     }
     if (notifyFailure) {
@@ -7924,96 +8083,64 @@ export class GameCore {
       );
     }
 
-    // --- Bottom Controls matching Reference Image 5 ---
-    if (driveMech.pedals) {
-    // Bottom-left: Tactile Brake button ("刹车")
-    ctx.fillStyle = this.driving.isBraking ? '#F87171' : '#FFFDF5';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(56, 575, 31, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = INK;
-    ctx.font = 'bold 13px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('刹车', 56, 575);
+    // Auto-cruise + one context-sensitive action (L4+).
+    const showContext = !levelCfg.isTutorial;
+    if (showContext) {
+      const cx = 318;
+      const cy = 555;
+      const r = 40;
+      const action = this.getContextAction();
+      const actionColor = action === 'horn' ? '#FACC15' : action === 'brake' ? '#F87171' : '#4ADE80';
+      ctx.fillStyle = 'rgba(74, 44, 24, 0.3)';
+      ctx.beginPath();
+      ctx.arc(cx, cy + 4, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#FFFDF5';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = actionColor;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r - 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(74, 44, 24, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      if (this.contextCooldown > 0) {
+        const ready = 1 - Math.min(1, this.contextCooldown / 1.1);
+        ctx.strokeStyle = '#FFFDF5';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r - 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ready);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = INK;
+      ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(this.getContextActionLabel(), cx, cy - 2);
+      ctx.font = 'bold 7.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText('情境键', cx, cy + 19);
     }
 
-    // Bottom-right: Big Circular Horn Button ("喇叭") with radial cooldown arc!
-    if (driveMech.horn) {
-    const hx = 318;
-    const hy = 565;
-    ctx.fillStyle = 'rgba(74, 44, 24, 0.35)';
-    ctx.beginPath();
-    ctx.arc(hx, hy + 4, 38, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = this.hornCooldown > 0 ? '#94A3B8' : '#ECE2D0';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(hx, hy, 38, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Inner tactile ring
-    ctx.fillStyle = this.hornCooldown > 0 ? '#CBD5E1' : '#FFFDF7';
-    ctx.beginPath();
-    ctx.arc(hx, hy, 28, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Cooldown / Ready yellow arc around horn
-    const readyRatio = this.hornCooldown > 0 ? 1 - this.hornCooldown / this.maxHornCooldown : 1;
-    ctx.strokeStyle = '#FACC15';
-    ctx.lineWidth = 5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(hx, hy, 34, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * readyRatio);
-    ctx.stroke();
-
-    ctx.fillStyle = INK;
-    ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('喇叭', hx, hy + 1);
-    }
-
-    // Bottom-center: Acceleration Bar ("加速") or auto-cruise hint
     ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.lineWidth = 3;
     ctx.strokeStyle = INK;
-    const cruiseText = driveMech.pedals
-      ? this.driving.isAccelerating
-        ? '极速俯冲中!'
-        : '长按加速 · 左右划切道'
-      : '自动巡航 · 左右滑切道';
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    const cruiseText = showContext
+      ? '自动巡航 · 左右滑切道 · 点右侧情境键'
+      : '自动巡航 · 左右滑切道';
     ctx.strokeText(cruiseText, 187.5, 613);
     ctx.fillStyle = '#FFFDF5';
     ctx.fillText(cruiseText, 187.5, 613);
-
-    if (driveMech.pedals) {
-    const barW = 166;
-    const barH = 16;
-    const bx = 187.5 - barW / 2;
-    const by = 626;
-    ctx.fillStyle = 'rgba(42, 26, 16, 0.78)';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(bx, by, barW, barH, 8);
-    ctx.fill();
-    ctx.stroke();
-
-    const speedRatio = Math.max(0.15, Math.min(1, (this.driving.speed - 70) / 260));
-    const barGrad = ctx.createLinearGradient(bx, 0, bx + barW, 0);
-    barGrad.addColorStop(0, '#FACC15');
-    barGrad.addColorStop(1, '#FB923C');
-    ctx.fillStyle = barGrad;
-    ctx.beginPath();
-    ctx.roundRect(bx + 2, by + 2, (barW - 4) * speedRatio, barH - 4, 6);
-    ctx.fill();
-    }
 
     // Bullet-time Pickup Popup Modal
     if (this.pendingPickup.active) {
@@ -9497,10 +9624,11 @@ export class GameCore {
     // Bottom Buttons
     ResourceManager.drawCandyButton(ctx, 44, 452, 287, 42, '📜 晒老街快递小票 (长条幽默账单)', 'gold', 14.5, false);
 
-    if (!this.adBonusClaimed) {
-      ResourceManager.drawCandyButton(ctx, 44, 500, 287, 40, '🎁 领额外顺路加倍小费 (+60%)', 'cream', 13.5, false);
+    const adEnabled = REWARDED_AD_UNIT_ID.length > 0;
+    if (adEnabled && !this.adBonusClaimed) {
+      ResourceManager.drawCandyButton(ctx, 44, 500, 287, 40, '🎬 看广告 · 本单小费 +60%', 'cream', 13.5, false);
     }
-    const actionY = !this.adBonusClaimed ? 548 : 504;
+    const actionY = adEnabled && !this.adBonusClaimed ? 548 : 504;
     ResourceManager.drawCandyButton(
       ctx,
       44,
@@ -9625,7 +9753,7 @@ export class GameCore {
     ctx.fillStyle = '#B45309';
     ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('★ 老街速递 · 今日单王幽默账单 ★', 187.5, py + 24);
+    ctx.fillText('★ 老街速递 · 骑手练习账单 ★', 187.5, py + 24);
 
     ctx.fillStyle = '#78553A';
     ctx.font = '10px sans-serif';
@@ -9653,7 +9781,7 @@ export class GameCore {
     ctx.fillStyle = INK;
     ctx.font = '900 15px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`今日单王：阿强 · 累计运送 ${towerLayers} 层货塔`, 187.5, py + 92);
+    ctx.fillText(`当前骑手：${this.getPlayerShareName()} · 货塔 ${towerLayers} 层`, 187.5, py + 92);
 
     ctx.fillStyle = '#D97706';
     ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
@@ -9763,18 +9891,23 @@ export class GameCore {
     if (x >= px + 14 && x <= px + 199 && y >= py + 422 && y <= py + 472) {
       const funny = this.getComedicReceiptTitle();
       const tower = Math.max(this.towerMaxLayers, this.todayMaxTower);
-      const title = `【这单真装不下了】今日单王：阿强 · 累计运送 ${tower} 层货塔（${funny.title}）！`;
+      const title = `【这单真装不下了】${this.getPlayerShareName()} · 货塔 ${tower} 层（${funny.title}）！`;
       const desc = `特别记录：给敷面膜女生送蛋糕 ${this.neighbors.find((n) => n.id === 'mask_girl')?.deliveries || 1} 次，被猫咖胖橘抢走包裹 ${this.catHijackCount} 次！本局收益 ¥${this.getRunTotal()}！`;
-      platform.shareContent(title, desc);
+      const shared = platform.shareContent(title, desc);
+      track('share_click', { level: this.currentLevel, tower, runTotal: this.getRunTotal() });
+      track('share_result', { ok: shared });
       platform.playSound('victory');
-      this.showNotice('🎉 已复制单王账单！快去微信朋友圈或群聊晒一波！');
+      this.showNotice('🎉 已复制练习账单！快去微信朋友圈或群聊晒一波！');
       return;
     }
     // Save Poster Button (x: px+207..px+313, y: py+422..py+472)
     if (x >= px + 207 && x <= px + 313 && y >= py + 422 && y <= py + 472) {
-      platform.saveImagePoster();
       platform.playSound('upgrade');
-      this.showNotice('💾 单王小票海报已就绪！可在微信直接发送给好友！');
+      track('save_poster_click', { level: this.currentLevel, runTotal: this.getRunTotal() });
+      platform.saveImagePoster((ok) => {
+        track('save_poster_result', { ok });
+        this.showNotice(ok ? '💾 海报已保存到相册！' : '保存取消或失败，请检查相册权限');
+      });
       return;
     }
   }
@@ -10277,9 +10410,9 @@ export class GameCore {
     ctx.textAlign = 'center';
     ctx.lineWidth = 4;
     ctx.strokeStyle = INK;
-    ctx.strokeText('👑 今日老街单王榜', 187.5, 30);
+    ctx.strokeText('📋 本地骑手练习榜', 187.5, 30);
     ctx.fillStyle = '#FFFDF5';
-    ctx.fillText('👑 今日老街单王榜', 187.5, 30);
+    ctx.fillText('📋 本地骑手练习榜', 187.5, 30);
     ctx.restore();
 
     // 24:00 reset countdown
@@ -10294,7 +10427,7 @@ export class GameCore {
     ctx.fillStyle = '#FEF08A';
     ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`今日 24:00 自动结算重置 · 冲榜倒计时 ${countdownStr}`, 187.5, 46);
+    ctx.fillText(`NPC 陪练 · 非实时好友排行 · 本地 24:00 重置 ${countdownStr}`, 187.5, 46);
 
     // 3 Switchable Leaderboard Tabs (y: 54..86)
     const tabs: { key: 'earnings' | 'tower' | 'single'; label: string }[] = [
@@ -10465,7 +10598,7 @@ export class GameCore {
     ctx.textAlign = 'center';
     ctx.fillText(isPlayerNo1 ? '👑 NO.1' : `NO.${playerRankNum}`, 309, 121);
     ctx.font = 'bold 9.5px sans-serif';
-    ctx.fillText(isPlayerNo1 ? '今日单王!' : '冲榜中...', 309, 136);
+    ctx.fillText(isPlayerNo1 ? '练习榜第1' : '练习中...', 309, 136);
 
     // Competitor List (Top 6 entries, y: 162 + idx * 71, h: 64)
     sorted.slice(0, 6).forEach((entry, idx) => {
@@ -10575,7 +10708,7 @@ export class GameCore {
     });
 
     // Bottom Action Button: 🛵 立即出车冲榜 · 争夺今日单王 (y: 596..648)
-    ResourceManager.drawCandyButton(ctx, 24, 598, 327, 48, '🛵 立即出车冲榜 · 争夺今日单王', 'gold', 15, false);
+    ResourceManager.drawCandyButton(ctx, 24, 598, 327, 48, '🛵 立即出车 · 刷新练习榜', 'gold', 15, false);
   }
   private renderLevelMap(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#F7F1E3';

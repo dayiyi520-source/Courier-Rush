@@ -908,7 +908,13 @@ export const TOWER_PHYSICS = {
 
 /* ==================== Stage / Level & 3D Difficulty Escalation ==================== */
 
-export type DistrictThemeId = 'starter_zone' | 'old_street' | 'cbd_night' | 'cyber_city';
+export type DistrictThemeId =
+  | 'starter_zone'
+  | 'old_street'
+  | 'cbd_night'
+  | 'cyber_city'
+  | 'river_dock'
+  | 'mountain_station';
 
 export type ObstacleHazardKind = 'pedestrian' | 'dog' | 'speed_bump' | 'puddle' | 'slow_cart' | 'cone';
 
@@ -933,6 +939,8 @@ export interface DistrictThemeConfig {
   colorBonusBoost: number;
   weatherTemplates: WeatherType[][];
   accentColor: string;
+  /** District-specific driving mechanic (cosmetic overlays + physics in GameCore). */
+  specialMechanic?: 'crosswind' | 'slope';
 }
 
 export const DISTRICT_THEMES: Record<DistrictThemeId, DistrictThemeConfig> = {
@@ -991,6 +999,38 @@ export const DISTRICT_THEMES: Record<DistrictThemeId, DistrictThemeConfig> = {
       ['rainy', 'gale', 'sandstorm'],
     ],
     accentColor: '#06B6D4',
+  },
+  river_dock: {
+    id: 'river_dock',
+    name: '江边码头·清晨鱼市',
+    badgeText: '横风·湿滑',
+    ruleSummary: '江风推车 · 木板湿滑 · 鱼车与海鸥抢道',
+    visualPhase: 'phase1',
+    speedScale: 1.04,
+    colorBonusBoost: 0.12,
+    weatherTemplates: [
+      ['sunny', 'gale', 'rainy'],
+      ['gale', 'rainy', 'sunny'],
+      ['dusk', 'gale', 'rainy'],
+    ],
+    accentColor: '#0F766E',
+    specialMechanic: 'crosswind',
+  },
+  mountain_station: {
+    id: 'mountain_station',
+    name: '山城坡道·老火车站',
+    badgeText: '坡道·站台',
+    ruleSummary: '上下坡重心漂移 · 站台人流与列车抢道',
+    visualPhase: 'phase2',
+    speedScale: 1.06,
+    colorBonusBoost: 0.15,
+    weatherTemplates: [
+      ['dusk', 'gale', 'rainy'],
+      ['sunny', 'dusk', 'gale'],
+      ['rainy', 'dusk', 'gale'],
+    ],
+    accentColor: '#B45309',
+    specialMechanic: 'slope',
   },
 };
 
@@ -1206,13 +1246,13 @@ export function getLevelConfig(level: number): LevelConfig {
     return TUTORIAL_LEVELS[lv];
   }
 
-  // 4 Districts, each 9 levels (Total 36 levels):
-  // District 1: Lv 1-9 (Starter Zone)
-  // District 2: Lv 10-18 (Old Street Alley)
-  // District 3: Lv 19-27 (CBD Night Market)
-  // District 4: Lv 28-36 (Cyber City)
+  // 6 Districts, each 9 levels (Total 54 levels):
+  // Lv 1-9 Starter / 10-18 Old Street / 19-27 CBD
+  // Lv 28-36 Cyber / 37-45 River Dock / 46-54 Mountain Station
   let district: DistrictThemeId = 'starter_zone';
-  if (lv >= 28) district = 'cyber_city';
+  if (lv >= 46) district = 'mountain_station';
+  else if (lv >= 37) district = 'river_dock';
+  else if (lv >= 28) district = 'cyber_city';
   else if (lv >= 19) district = 'cbd_night';
   else if (lv >= 10) district = 'old_street';
   else district = 'starter_zone';
@@ -1221,7 +1261,10 @@ export function getLevelConfig(level: number): LevelConfig {
   const blockedCellCount = lv <= 3 ? 0 : lv <= 9 ? 1 : lv <= 18 ? 2 : 3;
   const awkwardParcelRate = Math.min(0.9, 0.3 + tier * 0.07);
   const priorityOdds = Math.min(0.45, 0.2 + tier * 0.03);
-  const expressOdds = Math.min(0.35, district === 'cyber_city' ? 0.25 : 0.1 + tier * 0.02);
+  const expressOdds = Math.min(
+    0.35,
+    district === 'cyber_city' || district === 'mountain_station' ? 0.25 : 0.1 + tier * 0.02
+  );
 
   const spacingMult = Math.max(0.78, 1.2 - tier * 0.04);
   const compositeChance = Math.min(0.65, 0.2 + tier * 0.05);
@@ -1230,6 +1273,10 @@ export function getLevelConfig(level: number): LevelConfig {
   const weights: Record<ObstacleHazardKind, number> =
     district === 'cyber_city'
       ? { pedestrian: 0.1, dog: 0.1, speed_bump: 0.18, puddle: 0.18, slow_cart: 0.22, cone: 0.22 }
+      : district === 'river_dock'
+      ? { pedestrian: 0.14, dog: 0.08, speed_bump: 0.12, puddle: 0.3, slow_cart: 0.18, cone: 0.18 }
+      : district === 'mountain_station'
+      ? { pedestrian: 0.2, dog: 0.1, speed_bump: 0.2, puddle: 0.2, slow_cart: 0.18, cone: 0.12 }
       : district === 'cbd_night'
       ? { pedestrian: 0.15, dog: 0.12, speed_bump: 0.15, puddle: 0.14, slow_cart: 0.23, cone: 0.21 }
       : district === 'old_street'

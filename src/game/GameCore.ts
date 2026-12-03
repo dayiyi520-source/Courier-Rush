@@ -3839,6 +3839,18 @@ export class GameCore {
     return DISTRICT_THEMES[this.getActiveLevelConfig().district];
   }
 
+  /** Dock crosswind: steady push plus a faster gust, counter-steer with lanes. */
+  private getDistrictWindBonus(): number {
+    if (this.getActiveDistrict().specialMechanic !== 'crosswind') return 0;
+    return Math.sin(this.animTime * 0.85) * 18 + Math.sin(this.animTime * 2.1) * 5;
+  }
+
+  /** Mountain slope: slow lateral lean that raises tower risk on top of lane inertia. */
+  private getDistrictSlope(): number {
+    if (this.getActiveDistrict().specialMechanic !== 'slope') return 0;
+    return Math.sin(this.animTime * 0.4 + this.driving.trackScrollY * 0.0008) * 0.1;
+  }
+
   private syncPhaseWithLevel(): void {
     this.phase = this.getActiveDistrict().visualPhase;
   }
@@ -4748,7 +4760,7 @@ export class GameCore {
     const tractionGrip = 0.36 + 0.64 * this.roadTraction;
 
     // Crosswind interaction: steering against strong gale/sandstorm winds adds heavy resistance
-    const windForce = this.weatherLayer.getWindForce(this.phase, this.weather);
+    const windForce = this.weatherLayer.getWindForce(this.phase, this.weather) + this.getDistrictWindBonus();
     let windFactor = 1.0;
     if (Math.abs(windForce) > 15) {
       const againstWind = Math.sign(dir) !== Math.sign(windForce);
@@ -4783,7 +4795,7 @@ export class GameCore {
   private updatePlayerLaneInterpolation(dt: number): void {
     const prevX = this.playerPos.interpolatedX;
     const prevVel = this.playerPos.velocityX;
-    const windForce = this.weatherLayer.getWindForce(this.phase, this.weather);
+    const windForce = this.weatherLayer.getWindForce(this.phase, this.weather) + this.getDistrictWindBonus();
     const lowGrip = Math.max(0, 1 - this.roadTraction);
 
     if (this.playerPos.transitionProgress < 1) {
@@ -4928,7 +4940,8 @@ export class GameCore {
     }
     const comNorm = weightSum > 0 ? moment / weightSum / Math.max(0.5, this.packing.towerWidth / 2) : 0;
     const comLean = comNorm * 6.5 * (this.strapBound ? 0.5 : 1);
-    this.towerSway = this.cargoSpring.offset * swayAmp + comLean;
+    const slopeLean = this.getDistrictSlope() * (layers + 3) * 1.2;
+    this.towerSway = this.cargoSpring.offset * swayAmp + comLean + slopeLean;
 
     const speedFactor = Math.max(0, Math.min(1.35, (this.driving.speed - 95) / 150));
     const strapMult = this.strapBound ? TOWER_PHYSICS.strapThresholdMult : 1;
@@ -5314,6 +5327,9 @@ export class GameCore {
       this.wetSlipTimer = Math.max(0, this.wetSlipTimer - simDt);
     }
     this.roadTraction = this.weatherLayer.getRoadTraction(this.phase, this.weather, this.wetSlipTimer);
+    if (this.getActiveDistrict().specialMechanic === 'crosswind') {
+      this.roadTraction = Math.max(0.36, this.roadTraction - 0.08);
+    }
 
     // Smoothly interpolate player position across lanes (x: -1, 0, 1)
     this.updatePlayerLaneInterpolation(simDt);
@@ -5321,8 +5337,11 @@ export class GameCore {
     const veh = this.getCurrentVehicle();
     const levelCfg = this.getActiveLevelConfig();
     const district = this.getActiveDistrict();
+    const slopeSpeed =
+      this.getActiveDistrict().specialMechanic === 'slope' ? 1 + this.getDistrictSlope() * 0.6 : 1;
     const effectiveSpeedMult =
       veh.speedMult *
+      slopeSpeed *
       this.getTowerDragMult() *
       (this.collisionPenalty.active ? this.collisionPenalty.speedMultiplier : 1.0);
 
@@ -7976,6 +7995,7 @@ export class GameCore {
     if (bg) ctx.drawImage(bg, 0, 0, 375, 667);
     ctx.fillStyle = 'rgba(74, 44, 24, 0.36)';
     ctx.fillRect(0, 0, 375, 667);
+    this.renderDistrictAtmosphere(ctx, 375, 667);
 
     ResourceManager.drawBackButton(ctx, 14, 14, 38);
     if (this.getActiveLevelConfig().mechanics.strap) {
@@ -8310,6 +8330,128 @@ export class GameCore {
     this.roadRenderer.render(ctx, width, height, scrollY, phase, weather, this.animTime);
   }
 
+  /** Lightweight district identity layer: dock water/cranes or mountain station/hills. */
+  private renderDistrictAtmosphere(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number
+  ): void {
+    const district = this.getActiveDistrict();
+    if (!district.specialMechanic) return;
+    ctx.save();
+    if (district.specialMechanic === 'crosswind') {
+      const tint = ctx.createLinearGradient(0, 0, 0, h);
+      tint.addColorStop(0, 'rgba(14, 116, 144, 0.18)');
+      tint.addColorStop(0.55, 'rgba(14, 116, 144, 0.04)');
+      tint.addColorStop(1, 'rgba(8, 47, 73, 0.18)');
+      ctx.fillStyle = tint;
+      ctx.fillRect(0, 0, w, h);
+
+      // Water strips along the road edges
+      for (const [wx, dir] of [
+        [0, 1],
+        [w - 34, -1],
+      ] as const) {
+        ctx.fillStyle = 'rgba(14, 116, 144, 0.2)';
+        ctx.fillRect(wx, 300, 34, h - 300);
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.38)';
+        ctx.lineWidth = 1.4;
+        for (let i = 0; i < 7; i++) {
+          const yy = 330 + i * 44 + Math.sin(this.animTime * 1.8 + i) * 3;
+          ctx.beginPath();
+          ctx.moveTo(wx + 5, yy);
+          ctx.quadraticCurveTo(wx + 17 * dir, yy - 3, wx + 29, yy);
+          ctx.stroke();
+        }
+      }
+
+      // Simple container cranes in the upper corners
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+      ctx.lineWidth = 3;
+      for (const [cx, dir] of [
+        [44, 1],
+        [w - 44, -1],
+      ] as const) {
+        ctx.beginPath();
+        ctx.moveTo(cx, 168);
+        ctx.lineTo(cx, 262);
+        ctx.moveTo(cx - 20 * dir, 262);
+        ctx.lineTo(cx + 20 * dir, 262);
+        ctx.moveTo(cx, 178);
+        ctx.lineTo(cx + 36 * dir, 178);
+        ctx.lineTo(cx + 36 * dir, 196);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.55)';
+        ctx.fillRect(cx + 18 * dir, 196, 18 * dir, 10);
+      }
+
+      // Gulls
+      ctx.strokeStyle = 'rgba(255, 253, 245, 0.75)';
+      ctx.lineWidth = 1.6;
+      for (let i = 0; i < 3; i++) {
+        const gx = 80 + i * 86 + Math.sin(this.animTime * 0.6 + i) * 8;
+        const gy = 214 + i * 14 + Math.cos(this.animTime * 0.8 + i) * 3;
+        ctx.beginPath();
+        ctx.arc(gx, gy, 5, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.arc(gx + 10, gy, 5, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
+      ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('江边码头', 10, 292);
+    } else {
+      const tint = ctx.createLinearGradient(0, 0, 0, h);
+      tint.addColorStop(0, 'rgba(120, 63, 4, 0.2)');
+      tint.addColorStop(0.55, 'rgba(120, 63, 4, 0.04)');
+      tint.addColorStop(1, 'rgba(41, 37, 36, 0.18)');
+      ctx.fillStyle = tint;
+      ctx.fillRect(0, 0, w, h);
+
+      // Distant mountain ridges
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.32)';
+      ctx.beginPath();
+      ctx.moveTo(0, 250);
+      ctx.lineTo(48, 196);
+      ctx.lineTo(98, 232);
+      ctx.lineTo(148, 178);
+      ctx.lineTo(206, 232);
+      ctx.lineTo(262, 186);
+      ctx.lineTo(322, 230);
+      ctx.lineTo(375, 198);
+      ctx.lineTo(375, 300);
+      ctx.lineTo(0, 300);
+      ctx.closePath();
+      ctx.fill();
+
+      // Station roof and platform sign on the right edge
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
+      ctx.fillRect(w - 46, 262, 46, 8);
+      ctx.fillRect(w - 42, 270, 5, 52);
+      ctx.fillRect(w - 14, 270, 5, 52);
+      ctx.fillStyle = 'rgba(253, 230, 138, 0.85)';
+      ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText('山城站', w - 10, 258);
+
+      // Slope chevrons on both road edges
+      ctx.strokeStyle = 'rgba(253, 230, 138, 0.55)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        const yy = 338 + i * 54 + Math.sin(this.animTime * 1.2 + i) * 2;
+        for (const xx of [42, w - 42]) {
+          ctx.beginPath();
+          ctx.moveTo(xx - 7, yy + 7);
+          ctx.lineTo(xx, yy);
+          ctx.lineTo(xx + 7, yy + 7);
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   private renderDriving(ctx: CanvasRenderingContext2D): void {
     this.tutorialSkipHit = null;
     const veh = this.getCurrentVehicle();
@@ -8379,6 +8521,7 @@ export class GameCore {
       this.driving.isAccelerating,
       this.roadTraction
     );
+    this.renderDistrictAtmosphere(ctx, logicalW, logicalH);
 
     // Lightweight Particle System (braking dust clouds, collision sparks, delivery success confetti)
     this.particleSystem.render(ctx);
@@ -8663,6 +8806,23 @@ export class GameCore {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`🎉 ${festivalRun.name} · 目标 5 单`, 187.5, 106, 200);
+    } else {
+      const special = this.getActiveDistrict();
+      if (special.specialMechanic && this.departCountdown <= 0) {
+        spriteManager.drawCelPanel(ctx, 82, 96, 211, 20, 10, '#ECFEFF', special.accentColor, 1.8);
+        ctx.fillStyle = special.accentColor;
+        ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          special.specialMechanic === 'crosswind'
+            ? '🌊 码头横风 · 路面湿滑'
+            : '⛰ 山城坡道 · 重心漂移',
+          187.5,
+          106,
+          200
+        );
+      }
     }
 
     // Queued orders: patience is frozen until their gate appears.
@@ -11550,34 +11710,36 @@ export class GameCore {
     ctx.fillStyle = INK;
     ctx.font = 'bold 18px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('🗺 街区关卡地图 (共36关)', 187.5, 34);
+    ctx.fillText('🗺 街区关卡地图 (共54关)', 187.5, 34);
 
     const districts = [
-      { id: 'starter_zone', name: '示范街区', range: [1, 9], badge: '宽敞友好' },
-      { id: 'old_street', name: '清风老街', range: [10, 18], badge: '窄道行人多' },
-      { id: 'cbd_night', name: 'CBD商圈', range: [19, 27], badge: '节奏快·订单杂' },
-      { id: 'cyber_city', name: '赛博未来城', range: [28, 36], badge: '极速高压' },
+      { id: 'starter_zone', name: '示范', range: [1, 9], badge: '宽敞友好' },
+      { id: 'old_street', name: '老街', range: [10, 18], badge: '窄道行人多' },
+      { id: 'cbd_night', name: 'CBD', range: [19, 27], badge: '节奏快·订单杂' },
+      { id: 'cyber_city', name: '赛博', range: [28, 36], badge: '极速高压' },
+      { id: 'river_dock', name: '码头', range: [37, 45], badge: '横风·湿滑' },
+      { id: 'mountain_station', name: '山城', range: [46, 54], badge: '坡道·站台' },
     ];
 
-    // District Tab Bar (y: 56..92)
-    const tabW = 82;
+    // Six compact district tabs (y: 56..90)
+    const tabW = 54;
     const tabH = 34;
-    const tabStartX = 18;
+    const tabStartX = 14;
     districts.forEach((d, idx) => {
-      const tx = tabStartX + idx * 87;
+      const tx = tabStartX + idx * 56;
       const ty = 56;
       const isActive = idx === this.mapActiveDistrictIdx;
 
       ctx.fillStyle = isActive ? '#FEF08A' : '#FFFDF5';
       ctx.strokeStyle = isActive ? '#D97706' : INK;
-      ctx.lineWidth = isActive ? 2.2 : 1.5;
+      ctx.lineWidth = isActive ? 2.2 : 1.4;
       ctx.beginPath();
       ctx.roundRect(tx, ty, tabW, tabH, 8);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = isActive ? '#92400E' : INK;
-      ctx.font = 'bold 11px sans-serif';
+      ctx.font = 'bold 9.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(d.name, tx + tabW / 2, ty + tabH / 2);
@@ -11620,7 +11782,21 @@ export class GameCore {
         ctx.fillStyle = '#8C6239';
         ctx.font = '10.5px sans-serif';
         ctx.fillText(`目标: ${lvlCfg.goalDeliveries} 单`, lx + 55, ly + 46);
-        ctx.fillText(lvlCfg.district === 'starter_zone' ? '新手示范' : lvlCfg.district === 'old_street' ? '市井老街' : lvlCfg.district === 'cbd_night' ? 'CBD夜市' : '赛博高架', lx + 55, ly + 64);
+        ctx.fillText(
+          lvlCfg.district === 'starter_zone'
+            ? '新手示范'
+            : lvlCfg.district === 'old_street'
+              ? '市井老街'
+              : lvlCfg.district === 'cbd_night'
+                ? 'CBD夜市'
+                : lvlCfg.district === 'cyber_city'
+                  ? '赛博高架'
+                  : lvlCfg.district === 'river_dock'
+                    ? '江边码头'
+                    : '山城站台',
+          lx + 55,
+          ly + 64
+        );
         ctx.fillText(`箱体加固: ${lvlCfg.blockedCellCount}格`, lx + 55, ly + 82);
 
         if (unlocked) {
@@ -11650,9 +11826,9 @@ export class GameCore {
     }
     // District tabs (y: 56..90, x: 18..370)
     if (y >= 56 && y <= 90) {
-      for (let i = 0; i < 4; i++) {
-        const tx = 18 + i * 87;
-        if (x >= tx && x <= tx + 82) {
+      for (let i = 0; i < 6; i++) {
+        const tx = 14 + i * 56;
+        if (x >= tx && x <= tx + 54) {
           this.mapActiveDistrictIdx = i;
           platform.playSound('tap');
           return;

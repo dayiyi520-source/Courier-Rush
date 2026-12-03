@@ -18,12 +18,18 @@ export interface RemoteConfig {
   expressPatienceFloor: number;
   /** Kill switch for the L1-3 guided hints. */
   tutorialEnabled: boolean;
+  /** Global multiplier for collision time penalties (0.5-1.5). */
+  collisionTimeScale: number;
+  /** Global multiplier for collision tower-risk gain (0.5-1.5). */
+  collisionRiskScale: number;
 }
 
 const DEFAULT_REMOTE_CONFIG: RemoteConfig = {
   packingTime: 25,
   expressPatienceFloor: 9,
   tutorialEnabled: true,
+  collisionTimeScale: 1,
+  collisionRiskScale: 1,
 };
 
 let currentConfig: RemoteConfig = {
@@ -45,6 +51,12 @@ export async function refreshRemoteConfig(): Promise<void> {
     next.expressPatienceFloor = Math.max(5, Math.min(20, data.expressPatienceFloor));
   }
   if (typeof data.tutorialEnabled === 'boolean') next.tutorialEnabled = data.tutorialEnabled;
+  if (typeof data.collisionTimeScale === 'number') {
+    next.collisionTimeScale = Math.max(0.5, Math.min(1.5, data.collisionTimeScale));
+  }
+  if (typeof data.collisionRiskScale === 'number') {
+    next.collisionRiskScale = Math.max(0.5, Math.min(1.5, data.collisionRiskScale));
+  }
   currentConfig = next;
   platform.saveData('remoteConfig', currentConfig);
 }

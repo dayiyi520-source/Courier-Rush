@@ -112,6 +112,10 @@ export interface DeliveryOrder {
   plannedLane?: 0 | 2;
   /** Wave group (0 = front ~120m, 1 = mid ~260m, 2 = far ~400m). */
   waveIndex?: number;
+  /** P1 cargo damage accumulated on this parcel (0-3). */
+  damage?: number;
+  broken?: boolean;
+  compensation?: number;
 }
 
 export interface PackingFitResult {
@@ -3574,8 +3578,10 @@ export class GameCore {
   public todayBestRun: number = 0;
   public todayMaxTower: number = 0;
   public todayRuns: number = 0;
+  public todayCleanRuns: number = 0;
+  public todayIntactRuns: number = 0;
   public catHijackCount: number = 1;
-  public leaderboardTab: 'earnings' | 'tower' | 'single' = 'earnings';
+  public leaderboardTab: 'earnings' | 'tower' | 'single' | 'clean' | 'intact' = 'earnings';
   public showReceiptPoster: boolean = false;
 
   // Subsystems
@@ -3612,6 +3618,11 @@ export class GameCore {
   private crashInvulnTimer: number = 0;
   private runCollisions: number = 0;
   private runCleanBonus: number = 0;
+  private runCargoLoss: number = 0;
+  private lastCollisionHint: number = -99;
+  private repairAdUsed: boolean = false;
+  private repairOfferTimer: number = 0;
+  private adShowing: boolean = false;
 
   // Collision Penalty State (triggered on obstacle bounding-box overlap)
   public collisionPenalty: CollisionPenaltyState = {
@@ -3841,12 +3852,16 @@ export class GameCore {
       this.todayBestRun = 0;
       this.todayMaxTower = 0;
       this.todayRuns = 0;
+      this.todayCleanRuns = 0;
+      this.todayIntactRuns = 0;
       platform.saveData('todayDate', todayStr);
       platform.saveData('todayEarnings', 0);
       platform.saveData('todayDeliveries', 0);
       platform.saveData('todayBestRun', 0);
       platform.saveData('todayMaxTower', 0);
       platform.saveData('todayRuns', 0);
+      platform.saveData('todayCleanRuns', 0);
+      platform.saveData('todayIntactRuns', 0);
     } else {
       this.todayDate = todayStr;
       this.todayEarnings = platform.loadData('todayEarnings', 0);
@@ -3854,6 +3869,8 @@ export class GameCore {
       this.todayBestRun = platform.loadData('todayBestRun', 0);
       this.todayMaxTower = platform.loadData('todayMaxTower', 0);
       this.todayRuns = platform.loadData('todayRuns', 0);
+      this.todayCleanRuns = platform.loadData('todayCleanRuns', 0);
+      this.todayIntactRuns = platform.loadData('todayIntactRuns', 0);
     }
 
     const savedNeighbors = platform.loadData<NeighborProfile[] | null>('neighbors', null);
@@ -3886,6 +3903,8 @@ export class GameCore {
     platform.saveData('todayBestRun', this.todayBestRun);
     platform.saveData('todayMaxTower', this.todayMaxTower);
     platform.saveData('todayRuns', this.todayRuns);
+    platform.saveData('todayCleanRuns', this.todayCleanRuns);
+    platform.saveData('todayIntactRuns', this.todayIntactRuns);
     platform.saveData('neighbors', this.neighbors);
     platform.saveData('tutorialSkipLevels', this.tutorialSkipLevels);
   }
@@ -4359,6 +4378,10 @@ export class GameCore {
     this.crashInvulnTimer = 0;
     this.runCollisions = 0;
     this.runCleanBonus = 0;
+    this.runCargoLoss = 0;
+    this.repairAdUsed = false;
+    this.repairOfferTimer = 0;
+    this.adShowing = false;
 
     // Cargo-tower prototype run state
     this.towerRisk = 0;
@@ -4426,6 +4449,9 @@ export class GameCore {
         patienceStarted: false,
         urgency,
         timeoutPenalty: item.parcel.timeoutPenalty ?? 0,
+        damage: 0,
+        broken: false,
+        compensation: 0,
         delivered: false,
       };
     });
@@ -4596,7 +4622,7 @@ export class GameCore {
    * and triggers Ease-out interpolation + initial inertial impulse on cargo spring.
    */
   public switchPlayerLane(dir: -1 | 1): boolean {
-    if (this.crashTimer > 0) return false;
+    if (this.crashTimer > 0 || this.adShowing) return false;
     const nextX = Math.max(-1, Math.min(1, this.playerPos.x + dir)) as LanePosition;
     if (nextX === this.playerPos.x) return false;
 
@@ -4959,6 +4985,49 @@ export class GameCore {
     return action === 'horn' ? '喇叭' : action === 'brake' ? '刹车' : '冲刺';
   }
 
+  /** P2: optional rewarded video after a crash; repairs the scooter and one damaged order. */
+  private showRepairAd(): void {
+    if (!REWARDED_AD_UNIT_ID || this.repairAdUsed || this.adShowing) return;
+    this.adShowing = true;
+    this.repairOfferTimer = 0;
+    track('ad_request', { placement: 'repair', level: this.getActiveLevelConfig().level });
+    platform.showRewardedAd(REWARDED_AD_UNIT_ID, (ok) => {
+      this.adShowing = false;
+      track('ad_result', { placement: 'repair', ok });
+      if (!ok) {
+        this.repairOfferTimer = 3;
+        this.showNotice('广告未完成，未修车');
+        return;
+      }
+      this.repairAdUsed = true;
+      this.crashTimer = 0;
+      this.crashInvulnTimer = 1.2;
+      this.collisionPenalty.active = false;
+      this.collisionPenalty.timer = 0;
+      this.collisionPenalty.speedMultiplier = 1;
+      this.towerRisk = 0;
+      this.drivingTime = Math.min(this.maxDrivingTime + 15, this.drivingTime + 2);
+      const damaged = this.activeDeliveryOrders.find(
+        (o) => !o.delivered && (o.broken || (o.damage ?? 0) > 0)
+      );
+      let repairedText = '修车 +2s';
+      if (damaged) {
+        damaged.damage = 0;
+        damaged.broken = false;
+        damaged.compensation = 0;
+        if (damaged.parcelType === 'fragile') {
+          this.fragileIntact = !this.activeDeliveryOrders.some(
+            (o) => o.parcelType === 'fragile' && !o.delivered && (o.broken ?? false)
+          );
+        }
+        repairedText = `修车 + 保住「${damaged.parcelName}」`;
+      }
+      this.driving.spawnText(`🔧 ${repairedText}`, 187.5, 390, '#4ADE80', 1.1);
+      platform.playSound('upgrade');
+      platform.vibrateShort();
+    });
+  }
+
   /** The only driving action button for L4+: contextually horn, brake or a short boost. */
   private triggerContextAction(): void {
     if (this.state !== 'DRIVING' || this.contextCooldown > 0 || this.crashTimer > 0) return;
@@ -5035,7 +5104,7 @@ export class GameCore {
   }
 
   private updateDrivingState(dt: number): void {
-    if (this.stateManager.isState('PAUSED')) return;
+    if (this.stateManager.isState('PAUSED') || this.adShowing) return;
 
     // Pre-departure 5-second countdown with route overview
     if (this.departCountdown > 0) {
@@ -5081,6 +5150,7 @@ export class GameCore {
     this.contextCooldown = Math.max(0, this.contextCooldown - dt);
     this.crashTimer = Math.max(0, this.crashTimer - simDt);
     this.crashInvulnTimer = Math.max(0, this.crashInvulnTimer - simDt);
+    if (this.repairOfferTimer > 0) this.repairOfferTimer = Math.max(0, this.repairOfferTimer - simDt);
     this.driving.isAccelerating =
       this.crashTimer <= 0 &&
       (this.contextBoostTimer > 0 || this.heldKeys.has('w') || this.heldKeys.has('W') || this.heldKeys.has('ArrowUp'));
@@ -5568,11 +5638,25 @@ export class GameCore {
     if (this.isFestivalChallenge && this.activeFestival === 'spring_festival') {
       festivalTip = 80;
     }
-    const totalDrop = Math.round((basePayout + freshBonus + urgencyTipBonus + festivalTip) * (1 + weatherTip) * mult);
+    const preDamageTotal = Math.round(
+      (basePayout + freshBonus + urgencyTipBonus + festivalTip) * (1 + weatherTip) * mult
+    );
+    const damageMult = targetOrder?.broken
+      ? 0.35
+      : Math.max(0.4, 1 - (targetOrder?.damage ?? 0) * 0.2);
+    const totalDrop = Math.round(preDamageTotal * damageMult);
+    const damageLoss = Math.max(0, preDamageTotal - totalDrop) + (targetOrder?.compensation ?? 0);
+    if (damageLoss > 0) {
+      this.runCargoLoss += damageLoss;
+      this.driving.spawnText(`货损 -¥${damageLoss}`, 187.5, 472, '#FCA5A5', 0.96);
+    }
 
     this.runFreightEarned += basePayout;
     this.runTipEarned += freshBonus + urgencyTipBonus + festivalTip;
-    this.runComboBonus += Math.max(0, totalDrop - basePayout - freshBonus - urgencyTipBonus - festivalTip);
+    this.runComboBonus += Math.max(
+      0,
+      preDamageTotal - basePayout - freshBonus - urgencyTipBonus - festivalTip
+    );
 
     const nb = this.neighbors.find((n) => n.id === customerId);
     if (nb) {
@@ -5641,6 +5725,75 @@ export class GameCore {
     }
   }
 
+  /** P1: medium/heavy hits damage one cargo order; damage reduces payout and can break it. */
+  private applyCargoDamage(tier: 'light' | 'medium' | 'heavy'): void {
+    if (tier === 'light') return;
+    const level = this.getActiveLevelConfig().level;
+    if (level < 3) return;
+    const candidates = this.activeDeliveryOrders.filter(
+      (o) => !o.delivered && !o.atRisk && !o.broken
+    );
+    if (candidates.length === 0) return;
+    const order =
+      candidates.find((o) => o.parcelType === 'fragile') ??
+      candidates.find((o) => o.parcelType === 'fresh') ??
+      candidates[0];
+    const amount = tier === 'heavy' ? 2 : 1;
+    const damage = Math.min(3, (order.damage ?? 0) + amount);
+    order.damage = damage;
+    if (order.parcelType === 'fragile') this.fragileIntact = false;
+    if (order.parcelType === 'fresh') {
+      this.freshTimer = Math.max(0, this.freshTimer - 3);
+    }
+
+    let msg = '';
+    if (damage >= 3) {
+      order.broken = true;
+      order.compensation =
+        order.parcelType === 'fragile' ? 40 : order.parcelType === 'fresh' ? 25 : 10;
+      msg =
+        order.parcelType === 'fragile'
+          ? `蛋糕摔碎了! 赔偿 ¥${order.compensation}`
+          : order.parcelType === 'fresh'
+            ? `奶茶全洒了! 赔偿 ¥${order.compensation}`
+            : `包裹压坏了! 赔偿 ¥${order.compensation}`;
+    } else {
+      if (order.parcelType !== 'fragile' && order.parcelType !== 'fresh' && damage >= 2) {
+        order.compensation = Math.max(order.compensation ?? 0, 10);
+      }
+      msg =
+        order.parcelType === 'fragile'
+          ? '蛋糕裂了! 小费要扣'
+          : order.parcelType === 'fresh'
+            ? '奶茶晃洒了! 小费要扣'
+            : '包裹压皱了! 小费要扣';
+    }
+    this.driving.spawnText(msg, 187.5, 470, '#FCA5A5', 0.96);
+    platform.playSound('remove');
+    track('cargo_damage', {
+      level,
+      type: order.parcelType,
+      damage,
+      broken: !!order.broken,
+      tier,
+    });
+  }
+
+  private maybeShowCollisionTutorialHint(): void {
+    if (!this.tutorialActive()) return;
+    const lv = this.getActiveLevelConfig().level;
+    if (lv > 3) return;
+    if (this.animTime - this.lastCollisionHint < 3) return;
+    this.lastCollisionHint = this.animTime;
+    const tip =
+      lv === 1
+        ? '撞到障碍会扣时间！先左右滑动提前躲开'
+        : lv === 2
+          ? '碰撞会让货塔晃动！提前绕开，别硬撞'
+          : '重碰会晃塔掉件！提前切道更稳';
+    this.driving.spawnText(tip, 187.5, 402, '#FDE68A', 0.9);
+  }
+
   private collisionTier(type: HazardType): 'light' | 'medium' | 'heavy' {
     if (type === 'pedestrian' || type === 'dog') return 'light';
     if (type === 'cone' || type === 'slow_cart') return 'heavy';
@@ -5668,6 +5821,8 @@ export class GameCore {
 
     const levelCfg = this.getActiveLevelConfig();
     const tier = this.collisionTier(type);
+    const timeScale = getRemoteConfig().collisionTimeScale;
+    const riskScale = getRemoteConfig().collisionRiskScale;
     const crash = tier === 'heavy' && !levelCfg.isTutorial;
     // Tutorial levels feel the tower hit but do not crash; crash starts at L4.
     const effectiveTier: 'light' | 'medium' | 'heavy' = tier === 'heavy' && !crash ? 'medium' : tier;
@@ -5694,7 +5849,8 @@ export class GameCore {
     if (levelCfg.mechanics.towerPhysics) {
       this.towerRisk = Math.min(
         1,
-        this.towerRisk + (effectiveTier === 'light' ? 0.07 : effectiveTier === 'medium' ? 0.17 : 0.3)
+        this.towerRisk +
+          (effectiveTier === 'light' ? 0.07 : effectiveTier === 'medium' ? 0.17 : 0.3) * riskScale
       );
     }
 
@@ -5704,8 +5860,10 @@ export class GameCore {
       this.driving.speed = Math.min(this.driving.speed, 80);
       this.driving.shakeMag = Math.max(this.driving.shakeMag, 13);
       platform.vibrateHeavy();
+      this.particleSystem.emitDust(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 30, 12);
       this.driving.spawnText('💥 摔车!', 187.5, 390, '#F87171', 1.2);
       track('crash', { level: levelCfg.level, type, tier });
+      if (REWARDED_AD_UNIT_ID) this.repairOfferTimer = 6;
     }
 
     const penalty =
@@ -5726,7 +5884,9 @@ export class GameCore {
       }
     }
 
-    this.drivingTime = Math.max(0, this.drivingTime - penalty);
+    this.drivingTime = Math.max(0, this.drivingTime - penalty * timeScale);
+    this.applyCargoDamage(effectiveTier);
+    this.maybeShowCollisionTutorialHint();
     if (tier === 'light') {
       this.driving.spawnText(
         `${type === 'dog' ? '小狗' : '行人'}擦碰! 货塔一晃 -${penalty.toFixed(1)}s`,
@@ -5763,6 +5923,8 @@ export class GameCore {
 
   private triggerSuddenEventPenalty(kind: SuddenEventKind, hitX: number, hitY: number): void {
     const levelCfg = this.getActiveLevelConfig();
+    const timeScale = getRemoteConfig().collisionTimeScale;
+    const riskScale = getRemoteConfig().collisionRiskScale;
     const tier: 'light' | 'medium' | 'heavy' = kind === 'darting_pet' ? 'medium' : 'heavy';
     const crash = tier === 'heavy' && !levelCfg.isTutorial;
     this.runCollisions++;
@@ -5780,7 +5942,10 @@ export class GameCore {
     const impulse = tier === 'heavy' ? 300 : 200;
     this.cargoSpring.velocity += (Math.random() < 0.5 ? -1 : 1) * impulse;
     if (levelCfg.mechanics.towerPhysics) {
-      this.towerRisk = Math.min(1, this.towerRisk + (tier === 'heavy' ? 0.3 : 0.17));
+      this.towerRisk = Math.min(
+        1,
+        this.towerRisk + (tier === 'heavy' ? 0.3 : 0.17) * riskScale
+      );
     }
 
     if (crash) {
@@ -5790,6 +5955,7 @@ export class GameCore {
       this.driving.shakeMag = Math.max(this.driving.shakeMag, 13);
       this.driving.spawnText('💥 摔车!', 187.5, 390, '#F87171', 1.2);
       track('crash', { level: levelCfg.level, type: kind, tier });
+      if (REWARDED_AD_UNIT_ID) this.repairOfferTimer = 6;
     }
 
     const penalty = kind === 'temp_control' ? 3.5 : kind === 'dropped_box' ? 3.2 : 3.0;
@@ -5801,7 +5967,8 @@ export class GameCore {
       }
     }
 
-    this.drivingTime = Math.max(0, this.drivingTime - penalty);
+    this.drivingTime = Math.max(0, this.drivingTime - penalty * timeScale);
+    this.applyCargoDamage(tier);
     const msg =
       kind === 'dropped_box'
         ? `砸中掉落货箱! 连击清零 -${penalty.toFixed(1)}s`
@@ -5856,6 +6023,10 @@ export class GameCore {
     this.todayBestRun = Math.max(this.todayBestRun, totalRun);
     this.todayMaxTower = Math.max(this.todayMaxTower, this.towerMaxLayers);
     this.todayRuns++;
+    if (this.runDeliveries > 0) {
+      if (this.runCollisions === 0) this.todayCleanRuns++;
+      if (this.towerLostCount === 0) this.todayIntactRuns++;
+    }
     this.showReceiptPoster = false;
 
     if (this.todayEarnings > 2380) {
@@ -5897,6 +6068,18 @@ export class GameCore {
       });
     }
 
+    track('run_summary', {
+      level: levelCfg.level,
+      collisions: this.runCollisions,
+      clean: this.runCollisions === 0,
+      intact: this.towerLostCount === 0,
+      cargoLoss: this.runCargoLoss,
+      towerLost: this.towerLostCount,
+      expired: this.runExpired,
+      delivered: this.runDeliveries,
+      goal: levelCfg.goalDeliveries,
+    });
+
     this.saveProgress();
     this.stateManager.transitionTo('GAMEOVER');
   }
@@ -5911,7 +6094,8 @@ export class GameCore {
         this.runRatingBonus +
         this.runCleanBonus -
         this.towerLostPenalty -
-        this.runTimeoutPenalty
+        this.runTimeoutPenalty -
+        this.runCargoLoss
     );
   }
 
@@ -6297,6 +6481,7 @@ export class GameCore {
   }
 
   private handleDrivingStart(x: number, y: number): void {
+    if (this.adShowing) return;
     // Catch the slipping parcel with a tap anywhere before the context button.
     if (this.towerDrop) {
       const catchable = this.towerDrop.timer > TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow;
@@ -6309,6 +6494,21 @@ export class GameCore {
 
     if (this.departCountdown > 0 || this.pendingPickup.active) return;
 
+    // P2: optional rewarded-video repair prompt after a crash.
+    if (
+      this.repairOfferTimer > 0 &&
+      REWARDED_AD_UNIT_ID &&
+      !this.repairAdUsed &&
+      x >= 190 &&
+      x <= 340 &&
+      y >= 484 &&
+      y <= 512
+    ) {
+      this.showRepairAd();
+      this.swipeHandled = true;
+      return;
+    }
+
     // L4+: one context-sensitive action button (horn / brake / boost).
     const levelCfg = this.getActiveLevelConfig();
     if (!levelCfg.isTutorial && Math.hypot(x - 318, y - 555) <= 46) {
@@ -6318,6 +6518,7 @@ export class GameCore {
   }
 
   private handleDrivingTap(x: number, y: number): void {
+    if (this.adShowing) return;
     if (this.checkTutorialSkip(x, y)) return;
     // Pause button (top-right, above the earnings ticket)
     if (x >= 296 && x <= 368 && y >= 2 && y <= 40) {
@@ -6526,20 +6727,18 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Leaderboard Tabs (y: 54..88)
+      // Leaderboard Tabs (y: 54..88, five 63px tabs)
       if (y >= 54 && y <= 88) {
-        if (x >= 18 && x <= 130) {
-          this.leaderboardTab = 'earnings';
-          platform.playSound('tap');
-          return;
-        }
-        if (x >= 132 && x <= 244) {
-          this.leaderboardTab = 'tower';
-          platform.playSound('tap');
-          return;
-        }
-        if (x >= 246 && x <= 358) {
-          this.leaderboardTab = 'single';
+        const tabKeys: ('earnings' | 'tower' | 'single' | 'clean' | 'intact')[] = [
+          'earnings',
+          'tower',
+          'single',
+          'clean',
+          'intact',
+        ];
+        const idx = Math.floor((x - 18) / 67);
+        if (idx >= 0 && idx < tabKeys.length && x <= 18 + idx * 67 + 63) {
+          this.leaderboardTab = tabKeys[idx];
           platform.playSound('tap');
           return;
         }
@@ -8186,6 +8385,10 @@ export class GameCore {
       );
     }
 
+    if (this.repairOfferTimer > 0 && REWARDED_AD_UNIT_ID && !this.repairAdUsed) {
+      ResourceManager.drawCandyButton(ctx, 190, 484, 150, 28, '🎬 修车保货', 'green', 10.5, false);
+    }
+
     // Auto-cruise + one context-sensitive action (L4+).
     const showContext = !levelCfg.isTutorial;
     if (showContext) {
@@ -8520,6 +8723,13 @@ export class GameCore {
     ctx.translate(x, y);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
+    if (this.crashTimer > 0) {
+      const fallT = 1 - Math.min(1, this.crashTimer / 0.8);
+      const fall = Math.sin(fallT * Math.PI * 0.9);
+      ctx.translate(0, fall * 12);
+      ctx.rotate(-fall * 0.72);
+      ctx.scale(1 + fall * 0.05, 1 - fall * 0.06);
+    }
     if (this.collisionPenalty.active && Math.floor(time * 18) % 2 === 0) {
       ctx.globalAlpha = 0.62;
     }
@@ -9649,12 +9859,18 @@ export class GameCore {
       rows.push(['零碰撞奖励', `+¥${this.runCleanBonus}`]);
     }
     rows.push(['装车填满率', `${Math.round(this.packingStats.fillRatio * 100)}%`]);
-    if (this.towerLostCount > 0 || this.runExpired > 0 || this.runTimeoutPenalty > 0) {
+    if (
+      this.runCargoLoss > 0 ||
+      this.towerLostCount > 0 ||
+      this.runExpired > 0 ||
+      this.runTimeoutPenalty > 0
+    ) {
       const bits: string[] = [];
+      if (this.runCargoLoss > 0) bits.push(`货损 -¥${this.runCargoLoss}`);
       if (this.towerLostCount > 0) bits.push(`丢件 -¥${this.towerLostPenalty}`);
       if (this.runTimeoutPenalty > 0) bits.push(`加急超时 -¥${this.runTimeoutPenalty}`);
       else if (this.runExpired > 0) bits.push(`超时 ${this.runExpired} 单`);
-      rows.push(['扣款 / 超时', bits.join(' · ')]);
+      rows.push(['扣款 / 超时 / 货损', bits.join(' · ')]);
     }
     rows.push([`准时评价 ${this.runRatingLabel} 级`, `+¥${this.runRatingBonus}`]);
 
@@ -10536,16 +10752,18 @@ export class GameCore {
     ctx.textAlign = 'center';
     ctx.fillText(`NPC 陪练 · 非实时好友排行 · 本地 24:00 重置 ${countdownStr}`, 187.5, 46);
 
-    // 3 Switchable Leaderboard Tabs (y: 54..86)
-    const tabs: { key: 'earnings' | 'tower' | 'single'; label: string }[] = [
-      { key: 'earnings', label: '今日累计营收' },
-      { key: 'tower', label: '极限货塔榜' },
-      { key: 'single', label: '单局巅峰榜' },
+    // 5 Switchable Leaderboard Tabs (y: 54..86)
+    const tabs: { key: 'earnings' | 'tower' | 'single' | 'clean' | 'intact'; label: string }[] = [
+      { key: 'earnings', label: '营收' },
+      { key: 'tower', label: '货塔' },
+      { key: 'single', label: '单局' },
+      { key: 'clean', label: '零碰撞' },
+      { key: 'intact', label: '完整' },
     ];
     tabs.forEach((t, i) => {
-      const tx = 18 + i * 115;
+      const tx = 18 + i * 67;
       const ty = 54;
-      const tw = 109;
+      const tw = 63;
       const th = 32;
       const active = this.leaderboardTab === t.key;
 
@@ -10558,10 +10776,10 @@ export class GameCore {
       ctx.stroke();
 
       ctx.fillStyle = active ? INK : '#78553A';
-      ctx.font = active ? 'bold 12px sans-serif' : '11px sans-serif';
+      ctx.font = active ? 'bold 10.5px sans-serif' : '10px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(active ? `● ${t.label}` : t.label, tx + tw / 2, ty + th / 2);
+      ctx.fillText(t.label, tx + tw / 2, ty + th / 2);
     });
 
     const { current: rank } = getRiderRank(this.totalDeliveries);
@@ -10575,6 +10793,8 @@ export class GameCore {
       earnings: number;
       tower: number;
       single: number;
+      clean: number;
+      intact: number;
       isPlayer?: boolean;
     }
 
@@ -10587,6 +10807,8 @@ export class GameCore {
         earnings: 2380,
         tower: 12,
         single: 860,
+        clean: 8,
+        intact: 9,
       },
       {
         id: 'baishitong',
@@ -10596,6 +10818,8 @@ export class GameCore {
         earnings: 1850,
         tower: 10,
         single: 680,
+        clean: 6,
+        intact: 8,
       },
       {
         id: 'xiaomei',
@@ -10605,6 +10829,8 @@ export class GameCore {
         earnings: 1480,
         tower: 8,
         single: 560,
+        clean: 5,
+        intact: 7,
       },
       {
         id: 'laozhou',
@@ -10614,6 +10840,8 @@ export class GameCore {
         earnings: 1180,
         tower: 9,
         single: 490,
+        clean: 7,
+        intact: 6,
       },
       {
         id: 'player',
@@ -10623,6 +10851,8 @@ export class GameCore {
         earnings: this.todayEarnings,
         tower: this.todayMaxTower,
         single: this.todayBestRun,
+        clean: this.todayCleanRuns,
+        intact: this.todayIntactRuns,
         isPlayer: true,
       },
       {
@@ -10633,6 +10863,8 @@ export class GameCore {
         earnings: 420,
         tower: 5,
         single: 240,
+        clean: 2,
+        intact: 2,
       },
     ];
 
@@ -10640,6 +10872,8 @@ export class GameCore {
     const sorted = [...competitors].sort((a, b) => {
       if (this.leaderboardTab === 'earnings') return b.earnings - a.earnings;
       if (this.leaderboardTab === 'tower') return b.tower - a.tower;
+      if (this.leaderboardTab === 'clean') return b.clean - a.clean;
+      if (this.leaderboardTab === 'intact') return b.intact - a.intact;
       return b.single - a.single;
     });
 
@@ -10682,8 +10916,12 @@ export class GameCore {
       this.leaderboardTab === 'earnings'
         ? `今日总营收: ¥${this.todayEarnings} · ${this.todayDeliveries}单`
         : this.leaderboardTab === 'tower'
-        ? `极限货塔: ${this.todayMaxTower} 层 (危楼挑战)`
-        : `单局峰值: ¥${this.todayBestRun} (历史最佳)`;
+          ? `极限货塔: ${this.todayMaxTower} 层 (危楼挑战)`
+          : this.leaderboardTab === 'single'
+            ? `单局峰值: ¥${this.todayBestRun} (历史最佳)`
+            : this.leaderboardTab === 'clean'
+              ? `今日零碰撞: ${this.todayCleanRuns} 局`
+              : `今日货塔完整: ${this.todayIntactRuns} 局`;
     ctx.fillText(playerStatTxt, 74, 131);
 
     ctx.fillStyle = '#92400E';
@@ -10806,8 +11044,12 @@ export class GameCore {
         this.leaderboardTab === 'earnings'
           ? `¥${entry.earnings}`
           : this.leaderboardTab === 'tower'
-          ? `${entry.tower} 层`
-          : `¥${entry.single}`;
+            ? `${entry.tower} 层`
+            : this.leaderboardTab === 'clean'
+              ? `${entry.clean} 局`
+              : this.leaderboardTab === 'intact'
+                ? `${entry.intact} 局`
+                : `¥${entry.single}`;
 
       ctx.fillStyle = isMe ? '#D97706' : rankNum <= 3 ? '#15803D' : '#374151';
       ctx.font = '900 16px sans-serif';

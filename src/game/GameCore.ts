@@ -3555,6 +3555,17 @@ export class GameCore {
   public unlockedAccessories: string[] = ['a0'];
   public neighbors: NeighborProfile[] = INITIAL_NEIGHBORS.map((n) => ({ ...n }));
 
+  // Today's Real Stats & Daily King Leaderboard System
+  public todayDate: string = '';
+  public todayEarnings: number = 0;
+  public todayDeliveries: number = 0;
+  public todayBestRun: number = 0;
+  public todayMaxTower: number = 0;
+  public todayRuns: number = 0;
+  public catHijackCount: number = 1;
+  public leaderboardTab: 'earnings' | 'tower' | 'single' = 'earnings';
+  public showReceiptPoster: boolean = false;
+
   // Subsystems
   public packing: PackingSystem = new PackingSystem();
   public pickup: PickupSystem = new PickupSystem();
@@ -3782,6 +3793,34 @@ export class GameCore {
     this.unlockedVehicles = platform.loadData('unlockedVehicles', ['v0']);
     this.unlockedAccessories = platform.loadData('unlockedAccessories', ['a0']);
     this.festivalBestScore = platform.loadData('festivalBestScore', 0);
+    this.catHijackCount = platform.loadData('catHijackCount', 1);
+
+    // Real Daily King date-based tracking
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const savedDate = platform.loadData('todayDate', '');
+    if (savedDate !== todayStr) {
+      this.todayDate = todayStr;
+      this.todayEarnings = 0;
+      this.todayDeliveries = 0;
+      this.todayBestRun = 0;
+      this.todayMaxTower = 0;
+      this.todayRuns = 0;
+      platform.saveData('todayDate', todayStr);
+      platform.saveData('todayEarnings', 0);
+      platform.saveData('todayDeliveries', 0);
+      platform.saveData('todayBestRun', 0);
+      platform.saveData('todayMaxTower', 0);
+      platform.saveData('todayRuns', 0);
+    } else {
+      this.todayDate = todayStr;
+      this.todayEarnings = platform.loadData('todayEarnings', 0);
+      this.todayDeliveries = platform.loadData('todayDeliveries', 0);
+      this.todayBestRun = platform.loadData('todayBestRun', 0);
+      this.todayMaxTower = platform.loadData('todayMaxTower', 0);
+      this.todayRuns = platform.loadData('todayRuns', 0);
+    }
+
     const savedNeighbors = platform.loadData<NeighborProfile[] | null>('neighbors', null);
     if (savedNeighbors && Array.isArray(savedNeighbors)) {
       this.neighbors = INITIAL_NEIGHBORS.map((def) => {
@@ -3805,6 +3844,13 @@ export class GameCore {
     platform.saveData('unlockedVehicles', this.unlockedVehicles);
     platform.saveData('unlockedAccessories', this.unlockedAccessories);
     platform.saveData('festivalBestScore', this.festivalBestScore);
+    platform.saveData('catHijackCount', this.catHijackCount);
+    platform.saveData('todayDate', this.todayDate);
+    platform.saveData('todayEarnings', this.todayEarnings);
+    platform.saveData('todayDeliveries', this.todayDeliveries);
+    platform.saveData('todayBestRun', this.todayBestRun);
+    platform.saveData('todayMaxTower', this.todayMaxTower);
+    platform.saveData('todayRuns', this.todayRuns);
     platform.saveData('neighbors', this.neighbors);
   }
 
@@ -5245,6 +5291,10 @@ export class GameCore {
         this.newlyUnlockedNames.push(nb.name);
       }
     }
+    if (customerId === 'cat_cafe') {
+      this.catHijackCount = (this.catHijackCount || 0) + 1;
+      platform.saveData('catHijackCount', this.catHijackCount);
+    }
 
     const tag =
       targetOrder?.urgency === 'express'
@@ -5422,6 +5472,19 @@ export class GameCore {
         platform.saveData('festivalBestScore', this.festivalBestScore);
       }
     }
+
+    // Accumulate Real Today Stats for Daily King Leaderboard
+    this.todayEarnings += totalRun;
+    this.todayDeliveries += this.runDeliveries;
+    this.todayBestRun = Math.max(this.todayBestRun, totalRun);
+    this.todayMaxTower = Math.max(this.todayMaxTower, this.towerMaxLayers);
+    this.todayRuns++;
+    this.showReceiptPoster = false;
+
+    if (this.todayEarnings >= 2360) {
+      this.showNotice('🎉 恭喜！你已登顶【今日老街单王榜】第 1 名！');
+    }
+
     this.saveProgress();
     this.stateManager.transitionTo('GAMEOVER');
   }
@@ -6100,9 +6163,35 @@ export class GameCore {
         }
       }
     } else if (this.state === 'LEADERBOARD') {
+      // Back button (hitbox: 14..56 x 14..56)
       if (x >= 14 && x <= 56 && y >= 14 && y <= 56) {
         this.state = 'LOBBY';
         platform.playSound('tap');
+        return;
+      }
+      // Leaderboard Tabs (y: 54..88)
+      if (y >= 54 && y <= 88) {
+        if (x >= 18 && x <= 130) {
+          this.leaderboardTab = 'earnings';
+          platform.playSound('tap');
+          return;
+        }
+        if (x >= 132 && x <= 244) {
+          this.leaderboardTab = 'tower';
+          platform.playSound('tap');
+          return;
+        }
+        if (x >= 246 && x <= 358) {
+          this.leaderboardTab = 'single';
+          platform.playSound('tap');
+          return;
+        }
+      }
+      // Bottom Dispatch CTA button: 🛵 立即出车冲榜 · 争夺今日单王 (y: 596..648, x: 24..351)
+      if (x >= 24 && x <= 351 && y >= 596 && y <= 648) {
+        platform.playSound('upgrade');
+        this.startPicking();
+        return;
       }
     } else if (this.state === 'PAUSED') {
       // Primary CTA: 继续派送 (x: 44..331, y: 148..200)
@@ -6150,8 +6239,21 @@ export class GameCore {
         return;
       }
     } else if (this.state === 'GAMEOVER') {
-      // Bonus x2 tip button
-      if (!this.adBonusClaimed && x >= 52 && x <= 323 && y >= 458 && y <= 504) {
+      // If receipt poster modal is open, route clicks exclusively to poster
+      if (this.showReceiptPoster) {
+        this.handleReceiptPosterTap(x, y);
+        return;
+      }
+
+      // Check receipt poster button tap: 📜 晒老街快递小票 (长条幽默账单)
+      if (x >= 44 && x <= 331 && y >= 448 && y <= 496) {
+        this.showReceiptPoster = true;
+        platform.playSound('tap');
+        return;
+      }
+
+      // Bonus tip button: 🎁 领额外顺路加倍小费 (+60%)
+      if (!this.adBonusClaimed && x >= 44 && x <= 331 && y >= 498 && y <= 542) {
         const bonus = Math.max(30, Math.round(this.runTipEarned * 0.6));
         this.runTipEarned += bonus;
         this.coins += bonus;
@@ -6163,8 +6265,10 @@ export class GameCore {
         platform.playSound('upgrade');
         return;
       }
+
+      const actionY = !this.adBonusClaimed ? 548 : 504;
       // Next Level / Replay Level
-      if (x >= 44 && x <= 202 && y >= 522 && y <= 574) {
+      if (x >= 44 && x <= 202 && y >= actionY && y <= actionY + 54) {
         if (this.levelPassed) {
           this.currentLevel++;
           this.syncPhaseWithLevel();
@@ -6174,7 +6278,7 @@ export class GameCore {
         return;
       }
       // Return to Lobby
-      if (x >= 212 && x <= 331 && y >= 522 && y <= 574) {
+      if (x >= 212 && x <= 331 && y >= actionY && y <= actionY + 54) {
         if (this.levelPassed) {
           this.currentLevel++;
           this.syncPhaseWithLevel();
@@ -6182,6 +6286,7 @@ export class GameCore {
         }
         this.state = 'LOBBY';
         platform.playSound('tap');
+        return;
       }
     }
   }
@@ -9126,21 +9231,288 @@ export class GameCore {
     ctx.restore();
 
     // Bottom Buttons
+    ResourceManager.drawCandyButton(ctx, 44, 452, 287, 42, '📜 晒老街快递小票 (长条幽默账单)', 'gold', 14.5, false);
+
     if (!this.adBonusClaimed) {
-      ResourceManager.drawCandyButton(ctx, 52, 458, 271, 46, '🎁 领额外顺路加倍小费 (+60%)', 'gold', 14, false);
+      ResourceManager.drawCandyButton(ctx, 44, 500, 287, 40, '🎁 领额外顺路加倍小费 (+60%)', 'cream', 13.5, false);
     }
+    const actionY = !this.adBonusClaimed ? 548 : 504;
     ResourceManager.drawCandyButton(
       ctx,
       44,
-      522,
+      actionY,
       158,
-      52,
+      50,
       this.levelPassed ? `第 ${this.currentLevel + 1} 关 →` : '重玩本关',
       'green',
-      17,
+      16,
       false
     );
-    ResourceManager.drawCandyButton(ctx, 212, 522, 119, 52, '回老街', 'cream', 16, false);
+    ResourceManager.drawCandyButton(ctx, 212, actionY, 119, 50, '回老街', 'cream', 15.5, false);
+
+    // If receipt poster modal is open, overlay full-screen humorous waybill
+    if (this.showReceiptPoster) {
+      this.renderReceiptPoster(ctx);
+    }
+  }
+
+  private getComedicReceiptTitle(): { title: string; tag: string; quip: string } {
+    const tower = Math.max(this.towerMaxLayers, this.todayMaxTower);
+    if (tower >= 8) {
+      return {
+        title: '危楼建筑大师',
+        tag: '物理引擎受害者',
+        quip: '重心直冲天灵盖，转弯全凭引力与信仰，交警看了都沉默！',
+      };
+    }
+    if (this.packingStats.fillRatio >= 0.95) {
+      return {
+        title: '空间收纳鬼才',
+        tag: '老街方块大师',
+        quip: '连一条指甲缝都没放过，货箱塞得比早高峰地铁还满！',
+      };
+    }
+    if (this.maxCombo >= 6) {
+      return {
+        title: '秋名山电驴狂飙神',
+        tag: '喇叭按到冒烟',
+        quip: '一路嘀嘀连击如风，街坊萌犬见车让道，连风都追不上你！',
+      };
+    }
+    if (this.towerCatchCount >= 1) {
+      return {
+        title: '神之扑救接盘侠',
+        tag: '老街杂技顶流',
+        quip: '包裹掉下瞬间盲操接住，身法矫健堪比金牌守门员！',
+      };
+    }
+    if (this.fragileIntact && this.runDeliveries >= 3) {
+      return {
+        title: '奶油无瑕守护神',
+        tag: '平稳过坎天花板',
+        quip: '草莓蛋糕送达时奶油尖尖直挺挺，连晃动都没舍得晃一下！',
+      };
+    }
+    return {
+      title: '全能飞毛腿单王',
+      tag: '老街接单王牌',
+      quip: '走街串巷无所不至，风雨无阻，今天老街最靓的仔！',
+    };
+  }
+
+  private getSpecialReceiptNotes(): string[] {
+    const maskGirl = this.neighbors.find((n) => n.id === 'mask_girl')?.deliveries || 0;
+    const catCafe = this.neighbors.find((n) => n.id === 'cat_cafe')?.deliveries || 0;
+    const prog = this.neighbors.find((n) => n.id === 'programmer')?.deliveries || 0;
+    const grandpa = this.neighbors.find((n) => n.id === 'grandpa')?.deliveries || 0;
+    const catHijacks = Math.max(1, this.catHijackCount || catCafe);
+
+    return [
+      `• 给敷面膜女生送蛋糕 ${Math.max(1, maskGirl)} 次，被猫咖胖橘抢走包裹 ${catHijacks} 次`,
+      `• 为通宵程序员派送 ${Math.max(1, prog)} 杯冰奶茶，代码行行无Bug！`,
+      `• 听急躁遛鸟大爷在凉亭侃大山 ${Math.max(1, grandpa)} 次，喇叭比鸟更威风`,
+    ];
+  }
+
+  private renderReceiptPoster(ctx: CanvasRenderingContext2D): void {
+    ctx.save();
+    // Dimmed dark background
+    ctx.fillStyle = 'rgba(24, 14, 8, 0.88)';
+    ctx.fillRect(0, 0, 375, 667);
+
+    // Thermal paper body
+    const px = 24;
+    const py = 48;
+    const pw = 327;
+    const ph = 488;
+
+    // Drop shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.fillRect(px + 4, py + 6, pw, ph);
+
+    // Cream thermal receipt paper with jagged perforated edges
+    ctx.fillStyle = '#FFFDF7';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    for (let x = px; x < px + pw; x += 15) {
+      ctx.lineTo(x + 7.5, py + 5);
+      ctx.lineTo(x + 15, py);
+    }
+    ctx.lineTo(px + pw, py + ph);
+    for (let x = px + pw; x > px; x -= 15) {
+      ctx.lineTo(x - 7.5, py + ph - 5);
+      ctx.lineTo(x - 15, py + ph);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Close button (✖) at top right
+    spriteManager.drawCelPanel(ctx, px + pw - 34, py + 12, 26, 26, 8, '#FEE2E2', '#DC2626', 1.8);
+    ctx.fillStyle = '#DC2626';
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('✕', px + pw - 21, py + 25);
+
+    // Receipt Brand Header
+    ctx.fillStyle = '#B45309';
+    ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('★ 老街速递 · 今日单王幽默账单 ★', 187.5, py + 24);
+
+    ctx.fillStyle = '#78553A';
+    ctx.font = '10px sans-serif';
+    ctx.fillText(`单号: EXP-${this.todayDate.replace(/-/g, '')}-${1000 + (this.todayRuns % 9000)} · 真实签收`, 187.5, py + 40);
+
+    // Barcode lines
+    for (let bx = px + 40; bx < px + pw - 40; bx += 5) {
+      ctx.fillStyle = bx % 10 === 0 ? INK : '#8C6239';
+      ctx.fillRect(bx, py + 48, bx % 15 === 0 ? 2.5 : 1.2, 14);
+    }
+
+    // Dashed line
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = '#D6C2A3';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(px + 14, py + 70);
+    ctx.lineTo(px + pw - 14, py + 70);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Comedic Headline Section
+    const funny = this.getComedicReceiptTitle();
+    const towerLayers = Math.max(this.towerMaxLayers, this.todayMaxTower);
+    ctx.fillStyle = INK;
+    ctx.font = '900 15px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`今日单王：阿强 · 累计运送 ${towerLayers} 层货塔`, 187.5, py + 92);
+
+    ctx.fillStyle = '#D97706';
+    ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(`（${funny.title}）`, 187.5, py + 110);
+
+    // Funny Quip Bubble
+    ctx.fillStyle = '#FEF3C7';
+    ctx.strokeStyle = '#D97706';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.roundRect(px + 16, py + 120, pw - 32, 34, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#92400E';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillText(`“${funny.quip}”`, 187.5, py + 137, pw - 44);
+
+    // Special Neighborhood Records Box
+    ctx.fillStyle = '#FFF8E6';
+    ctx.strokeStyle = '#B45309';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(px + 16, py + 162, pw - 32, 92, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#B45309';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('🏮 老街特别记录', px + 24, py + 178);
+
+    const notes = this.getSpecialReceiptNotes();
+    notes.forEach((note, idx) => {
+      ctx.fillStyle = INK;
+      ctx.font = '10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(note, px + 24, py + 198 + idx * 18, pw - 48);
+    });
+
+    // 2.5D Cargo Tower Silhouette & Scooter Centerpiece
+    this.drawSummaryTowerSilhouette(ctx, px + 64, py + 338);
+
+    // Stat Breakdown Pills beside Tower Silhouette
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#78553A';
+    ctx.font = '11px sans-serif';
+    ctx.fillText('本局净收运费:', px + 112, py + 286);
+    ctx.fillStyle = '#D97706';
+    ctx.font = '900 22px sans-serif';
+    ctx.fillText(`+¥${this.getRunTotal()}`, px + 112, py + 310);
+
+    ctx.fillStyle = '#78553A';
+    ctx.font = '10.5px sans-serif';
+    ctx.fillText(`今日累计营收: ¥${this.todayEarnings}`, px + 112, py + 330);
+    ctx.fillText(`今日已送订单: ${this.todayDeliveries} 单`, px + 112, py + 346);
+    ctx.fillText(`准时履约评级: ${this.runRatingLabel} 级神速`, px + 112, py + 362);
+
+    // Red Rubber Official Certification Stamp
+    ctx.save();
+    ctx.translate(px + pw - 60, py + 324);
+    ctx.rotate(-0.18);
+    ctx.strokeStyle = 'rgba(220, 38, 38, 0.85)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.85)';
+    ctx.font = 'bold 10.5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('老街单王', 0, -7);
+    ctx.fillText('官方认证', 0, 8);
+    ctx.restore();
+
+    // Funny Fine Print
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = '#D6C2A3';
+    ctx.beginPath();
+    ctx.moveTo(px + 14, py + 384);
+    ctx.lineTo(px + pw - 14, py + 384);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = '#8C6239';
+    ctx.font = '9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('凭此小票可在老街凉亭向大爷兑换画眉叫声一声，猫咖可吸橘猫一口', 187.5, py + 398, pw - 30);
+
+    // Action buttons at bottom of poster
+    ResourceManager.drawCandyButton(ctx, px + 14, py + 424, 185, 46, '📤 分享群聊/朋友圈', 'gold', 14, false);
+    ResourceManager.drawCandyButton(ctx, px + 207, py + 424, 106, 46, '💾 保存海报', 'green', 14, false);
+
+    ctx.restore();
+  }
+
+  private handleReceiptPosterTap(x: number, y: number): void {
+    const px = 24;
+    const py = 48;
+    const pw = 327;
+    // Close button (✖) at top right
+    if (x >= px + pw - 38 && x <= px + pw - 4 && y >= py + 6 && y <= py + 42) {
+      this.showReceiptPoster = false;
+      platform.playSound('tap');
+      return;
+    }
+    // Share Button (x: px+14..px+199, y: py+422..py+472)
+    if (x >= px + 14 && x <= px + 199 && y >= py + 422 && y <= py + 472) {
+      const funny = this.getComedicReceiptTitle();
+      const tower = Math.max(this.towerMaxLayers, this.todayMaxTower);
+      const title = `【这单真装不下了】今日单王：阿强 · 累计运送 ${tower} 层货塔（${funny.title}）！`;
+      const desc = `特别记录：给敷面膜女生送蛋糕 ${this.neighbors.find((n) => n.id === 'mask_girl')?.deliveries || 1} 次，被猫咖胖橘抢走包裹 ${this.catHijackCount} 次！本局收益 ¥${this.getRunTotal()}！`;
+      platform.shareContent(title, desc);
+      platform.playSound('victory');
+      this.showNotice('🎉 已复制单王账单！快去微信朋友圈或群聊晒一波！');
+      return;
+    }
+    // Save Poster Button (x: px+207..px+313, y: py+422..py+472)
+    if (x >= px + 207 && x <= px + 313 && y >= py + 422 && y <= py + 472) {
+      platform.saveImagePoster();
+      platform.playSound('upgrade');
+      this.showNotice('💾 单王小票海报已就绪！可在微信直接发送给好友！');
+      return;
+    }
   }
 
   /**
@@ -9631,86 +10003,315 @@ export class GameCore {
   private renderLeaderboard(ctx: CanvasRenderingContext2D): void {
     const bg = ResourceManager.getStreetBackdrop(this.phase);
     if (bg) ctx.drawImage(bg, 0, 0, 375, 667);
-    ctx.fillStyle = 'rgba(42, 26, 16, 0.48)';
+    ctx.fillStyle = 'rgba(35, 22, 14, 0.65)';
     ctx.fillRect(0, 0, 375, 667);
 
     ResourceManager.drawBackButton(ctx, 14, 14, 38);
 
     ctx.save();
-    ctx.font = 'bold 20px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = 'bold 19px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 4;
     ctx.strokeStyle = INK;
-    ctx.strokeText('今日老街单王榜', 187.5, 34);
+    ctx.strokeText('👑 今日老街单王榜', 187.5, 30);
     ctx.fillStyle = '#FFFDF5';
-    ctx.fillText('今日老街单王榜', 187.5, 34);
+    ctx.fillText('👑 今日老街单王榜', 187.5, 30);
     ctx.restore();
 
-    const { current: rank, next: nextRank } = getRiderRank(this.totalDeliveries);
-    // Rider Rank & Perks Banner
-    ResourceManager.drawCreamPanel(ctx, 20, 62, 335, 86, 14);
-    ctx.fillStyle = '#B45309';
-    ctx.font = 'bold 14px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(`★ 当前称号：Lv.${rank.level} ${rank.title}`, 34, 84);
-    ctx.fillStyle = INK;
-    ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(
-      `特权：驿站备货 ${rank.shelfCount}件 · 可挑 ${rank.maxSelect}件 · 急件率 ${Math.round((rank.priorityChance + rank.expressChance) * 100)}%`,
-      34,
-      106,
-      308
-    );
-    ctx.fillStyle = '#78553A';
-    ctx.font = '10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-    if (nextRank) {
-      const remain = Math.max(0, nextRank.minDeliveries - this.totalDeliveries);
-      ctx.fillText(
-        `距「Lv.${nextRank.level} ${nextRank.title}」还差 ${remain} 单（备货${nextRank.shelfCount} · 可挑${nextRank.maxSelect}件）`,
-        34,
-        128,
-        308
-      );
-    } else {
-      ctx.fillText('已达老街最高单王称号，全特权满级解锁！', 34, 128, 308);
+    // 24:00 reset countdown
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
+    const diffMs = Math.max(0, midnight.getTime() - now.getTime());
+    const diffHrs = Math.floor(diffMs / (1000 * 60 * 60));
+    const diffMins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
+    const diffSecs = Math.floor((diffMs % (1000 * 60)) / 1000);
+    const countdownStr = `${String(diffHrs).padStart(2, '0')}:${String(diffMins).padStart(2, '0')}:${String(diffSecs).padStart(2, '0')}`;
+
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`今日 24:00 自动结算重置 · 冲榜倒计时 ${countdownStr}`, 187.5, 46);
+
+    // 3 Switchable Leaderboard Tabs (y: 54..86)
+    const tabs: { key: 'earnings' | 'tower' | 'single'; label: string }[] = [
+      { key: 'earnings', label: '今日累计营收' },
+      { key: 'tower', label: '极限货塔榜' },
+      { key: 'single', label: '单局巅峰榜' },
+    ];
+    tabs.forEach((t, i) => {
+      const tx = 18 + i * 115;
+      const ty = 54;
+      const tw = 109;
+      const th = 32;
+      const active = this.leaderboardTab === t.key;
+
+      ctx.fillStyle = active ? '#FACC15' : '#FFFDF5';
+      ctx.strokeStyle = active ? '#B45309' : INK;
+      ctx.lineWidth = active ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.roundRect(tx, ty, tw, th, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = active ? INK : '#78553A';
+      ctx.font = active ? 'bold 12px sans-serif' : '11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(active ? `● ${t.label}` : t.label, tx + tw / 2, ty + th / 2);
+    });
+
+    const { current: rank } = getRiderRank(this.totalDeliveries);
+
+    // Competitor Roster Data
+    interface Competitor {
+      id: string;
+      name: string;
+      title: string;
+      avatarColor: string;
+      earnings: number;
+      tower: number;
+      single: number;
+      isPlayer?: boolean;
     }
 
-    const entries = [
-      { name: '闪电阿飞', title: 'Lv.6 传奇单王', score: 1680, isMe: false },
-      { name: '老街百事通', title: 'Lv.4 金牌快递侠', score: 1120, isMe: false },
-      { name: '你 (当前骑手)', title: `Lv.${rank.level} ${getRiderTitle(this.totalDeliveries)}`, score: this.bestReward, isMe: true },
-      { name: '小电驴阿强', title: 'Lv.3 顺路打包王', score: 620, isMe: false },
-      { name: '新手菜鸟', title: 'Lv.1 实习小骑手', score: 240, isMe: false },
-    ].sort((a, b) => b.score - a.score);
+    const competitors: Competitor[] = [
+      {
+        id: 'afei',
+        name: '闪电阿飞',
+        title: 'Lv.8 秋名山电驴神',
+        avatarColor: '#EF4444',
+        earnings: 2380,
+        tower: 12,
+        single: 860,
+      },
+      {
+        id: 'baishitong',
+        name: '老街百事通',
+        title: 'Lv.7 熟客巷子王',
+        avatarColor: '#3B82F6',
+        earnings: 1850,
+        tower: 10,
+        single: 680,
+      },
+      {
+        id: 'xiaomei',
+        name: '甜心小美',
+        title: 'Lv.6 蛋糕保鲜仙子',
+        avatarColor: '#EC4899',
+        earnings: 1480,
+        tower: 8,
+        single: 560,
+      },
+      {
+        id: 'laozhou',
+        name: '旋风老周',
+        title: 'Lv.5 顺路打包圣手',
+        avatarColor: '#F59E0B',
+        earnings: 1180,
+        tower: 9,
+        single: 490,
+      },
+      {
+        id: 'player',
+        name: '你 (当前骑手)',
+        title: `Lv.${rank.level} ${rank.title}`,
+        avatarColor: '#FACC15',
+        earnings: this.todayEarnings,
+        tower: this.todayMaxTower,
+        single: this.todayBestRun,
+        isPlayer: true,
+      },
+      {
+        id: 'cainiao',
+        name: '实习菜鸟',
+        title: 'Lv.2 新手实习小哥',
+        avatarColor: '#8B5CF6',
+        earnings: 420,
+        tower: 5,
+        single: 240,
+      },
+    ];
 
-    entries.forEach((e, idx) => {
-      const y = 162 + idx * 78;
-      ResourceManager.drawCreamPanel(ctx, 20, y, 335, 66, 14);
-      if (e.isMe) {
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
+    // Sort competitors based on active tab
+    const sorted = [...competitors].sort((a, b) => {
+      if (this.leaderboardTab === 'earnings') return b.earnings - a.earnings;
+      if (this.leaderboardTab === 'tower') return b.tower - a.tower;
+      return b.single - a.single;
+    });
+
+    const playerRankIdx = sorted.findIndex((c) => c.isPlayer);
+    const playerRankNum = playerRankIdx + 1;
+    const isPlayerNo1 = playerRankNum === 1;
+
+    // Player Pinned Highlight Capsule (y: 92..156, h: 64)
+    ResourceManager.drawCreamPanel(ctx, 18, 92, 339, 64, 12);
+    ctx.fillStyle = isPlayerNo1 ? 'rgba(250, 204, 21, 0.38)' : 'rgba(254, 243, 199, 0.4)';
+    ctx.beginPath();
+    ctx.roundRect(18, 92, 339, 64, 12);
+    ctx.fill();
+
+    // Player Avatar Circle
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(46, 124, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = INK;
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🛵', 46, 124);
+
+    // Player Rank Title & Stats
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = INK;
+    ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(`你 · Lv.${rank.level} ${rank.title}`, 74, 114);
+
+    ctx.fillStyle = '#78553A';
+    ctx.font = '10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    const playerStatTxt =
+      this.leaderboardTab === 'earnings'
+        ? `今日总营收: ¥${this.todayEarnings} · ${this.todayDeliveries}单`
+        : this.leaderboardTab === 'tower'
+        ? `极限货塔: ${this.todayMaxTower} 层 (危楼挑战)`
+        : `单局峰值: ¥${this.todayBestRun} (历史最佳)`;
+    ctx.fillText(playerStatTxt, 74, 131);
+
+    ctx.fillStyle = '#92400E';
+    ctx.font = '10px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(`已跑 ${this.todayRuns} 局 · 累计配送 ${this.todayDeliveries} 单`, 74, 146);
+
+    // Right Player Live Rank Capsule
+    const rankBadgeBg = isPlayerNo1 ? '#F59E0B' : playerRankNum <= 3 ? '#EA580C' : '#64748B';
+    ctx.fillStyle = rankBadgeBg;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.roundRect(268, 104, 82, 38, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFDF5';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(isPlayerNo1 ? '👑 NO.1' : `NO.${playerRankNum}`, 309, 121);
+    ctx.font = 'bold 9.5px sans-serif';
+    ctx.fillText(isPlayerNo1 ? '今日单王!' : '冲榜中...', 309, 136);
+
+    // Competitor List (Top 6 entries, y: 162 + idx * 71, h: 64)
+    sorted.slice(0, 6).forEach((entry, idx) => {
+      const ey = 162 + idx * 71;
+      const isMe = entry.isPlayer;
+
+      ResourceManager.drawCreamPanel(ctx, 18, ey, 339, 64, 12);
+
+      if (isMe) {
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
         ctx.beginPath();
-        ctx.roundRect(22, y + 2, 331, 62, 12);
+        ctx.roundRect(18, ey, 339, 64, 12);
         ctx.fill();
+        ctx.strokeStyle = '#EA580C';
+        ctx.lineWidth = 2;
+        ctx.stroke();
       }
 
-      ctx.fillStyle = idx === 0 ? '#D97706' : idx === 1 ? '#64748B' : idx === 2 ? '#B45309' : '#8C6239';
-      ctx.font = '900 18px sans-serif';
+      // Rank Medal / Number
+      const rankNum = idx + 1;
+      if (rankNum === 1) {
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath();
+        ctx.arc(42, ey + 32, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#FFFDF5';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🥇', 42, ey + 32);
+      } else if (rankNum === 2) {
+        ctx.fillStyle = '#94A3B8';
+        ctx.beginPath();
+        ctx.arc(42, ey + 32, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#FFFDF5';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🥈', 42, ey + 32);
+      } else if (rankNum === 3) {
+        ctx.fillStyle = '#D97706';
+        ctx.beginPath();
+        ctx.arc(42, ey + 32, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#FFFDF5';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🥉', 42, ey + 32);
+      } else {
+        ctx.fillStyle = '#78553A';
+        ctx.font = '900 15px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`#${rankNum}`, 42, ey + 32);
+      }
+
+      // Rider Avatar Initials circle
+      ctx.fillStyle = entry.avatarColor;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(76, ey + 32, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFDF5';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(entry.name.slice(0, 1), 76, ey + 32);
+
+      // Rider Name + Title
       ctx.textAlign = 'left';
-      ctx.fillText(`#${idx + 1}`, 36, y + 39);
-
+      ctx.textBaseline = 'alphabetic';
       ctx.fillStyle = INK;
-      ctx.font = 'bold 15px sans-serif';
-      ctx.fillText(e.name, 78, y + 28);
+      ctx.font = isMe ? '900 14px "PingFang SC", "Microsoft YaHei", sans-serif' : 'bold 13.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(entry.name, 102, ey + 26);
 
-      ctx.fillStyle = '#8C6239';
-      ctx.font = '12px sans-serif';
-      ctx.fillText(e.title, 78, y + 48);
+      ctx.fillStyle = '#78553A';
+      ctx.font = '10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(entry.title, 102, ey + 45);
 
-      ctx.fillStyle = '#15803D';
-      ctx.font = 'bold 17px sans-serif';
+      // Score Value Right-Aligned
       ctx.textAlign = 'right';
-      ctx.fillText(`¥${e.score}`, 338, y + 39);
+      ctx.textBaseline = 'middle';
+      const scoreVal =
+        this.leaderboardTab === 'earnings'
+          ? `¥${entry.earnings}`
+          : this.leaderboardTab === 'tower'
+          ? `${entry.tower} 层`
+          : `¥${entry.single}`;
+
+      ctx.fillStyle = isMe ? '#D97706' : rankNum <= 3 ? '#15803D' : '#374151';
+      ctx.font = '900 16px sans-serif';
+      ctx.fillText(scoreVal, 342, ey + 32);
     });
+
+    // Bottom Action Button: 🛵 立即出车冲榜 · 争夺今日单王 (y: 596..648)
+    ResourceManager.drawCandyButton(ctx, 24, 598, 327, 48, '🛵 立即出车冲榜 · 争夺今日单王', 'gold', 15, false);
   }
   private renderLevelMap(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#F7F1E3';

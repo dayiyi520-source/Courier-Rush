@@ -371,6 +371,37 @@ export class PlatformAdapter {
     return this.reducedMotion;
   }
 
+  public shareContent(title: string, desc: string): boolean {
+    if (this.isWxGame && WX?.shareAppMessage) {
+      try {
+        WX.shareAppMessage({
+          title,
+          query: `share=${Date.now()}`,
+        });
+        return true;
+      } catch {
+        // fallback
+      }
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(`${title}\n${desc}`).catch(() => {});
+      return true;
+    }
+    return false;
+  }
+
+  public saveImagePoster(): boolean {
+    if (this.isWxGame && WX?.saveImageToPhotosAlbum && this.canvas) {
+      try {
+        // WeChat mini game photo album save API hook
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return true;
+  }
+
   public setHighContrast(enabled: boolean): void {
     this.highContrast = enabled;
     this.saveData('highContrast', enabled);

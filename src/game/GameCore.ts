@@ -13,6 +13,7 @@ import {
   BOX_UPGRADES,
   DISTRICT_THEMES,
   DistrictPhase,
+  FestivalId,
   DistrictThemeConfig,
   getComboMultiplier,
   getLevelConfig,
@@ -46,6 +47,7 @@ import {
 import { ParcelInstance, PackingStats, PackingSystem, PlacedParcel } from './PackingSystem';
 import { getRemoteConfig, refreshRemoteConfig, track } from './Telemetry';
 import { leaderboard, LeaderboardEntry, LeaderboardTab } from './Leaderboard';
+import { getActiveFestival, getFestivalById, getFestivalStatuses } from './Festivals';
 import { PickupSystem } from './PickupSystem';
 import { BoundingBox, DrivingSystem, HazardType } from './DrivingSystem';
 import { spriteManager } from './SpriteManager';
@@ -3626,6 +3628,7 @@ export class GameCore {
   private runCollisions: number = 0;
   private runCleanBonus: number = 0;
   private runFirstClearBonus: number = 0;
+  private runFestivalReward: number = 0;
   private runCargoLoss: number = 0;
   private failStreak: number = 0;
   private failStreakLevel: number = 1;
@@ -3720,8 +3723,9 @@ export class GameCore {
 
   // Festival challenge state
   private isFestivalChallenge: boolean = false;
-  private activeFestival: 'double_eleven' | 'spring_festival' | 'rainy_tarp' | null = null;
+  private activeFestival: FestivalId | null = null;
   private festivalBestScore: number = 0;
+  public festivalBadges: string[] = [];
   private doorstep: {
     timer: number;
     maxTimer: number;
@@ -3806,6 +3810,26 @@ export class GameCore {
   }
 
   public getActiveLevelConfig(): LevelConfig {
+    if (this.isFestivalChallenge) {
+      const base = getLevelConfig(Math.max(9, this.currentLevel));
+      return {
+        ...base,
+        name: `节日挑战 · ${getFestivalById(this.activeFestival)?.name ?? '老街节日'}`,
+        goalDeliveries: 5,
+        isTutorial: false,
+        mechanics: {
+          ...base.mechanics,
+          towerPhysics: true,
+          strap: true,
+          urgency: true,
+          weather: true,
+          suddenEvent: true,
+          pedals: true,
+          horn: true,
+          gateMode: 'pair',
+        },
+      };
+    }
     return getLevelConfig(this.currentLevel);
   }
 
@@ -3856,6 +3880,7 @@ export class GameCore {
     this.unlockedTowerSkins = platform.loadData('unlockedTowerSkins', ['t0']);
     if (!this.unlockedTowerSkins.includes('t0')) this.unlockedTowerSkins.push('t0');
     this.festivalBestScore = platform.loadData('festivalBestScore', 0);
+    this.festivalBadges = platform.loadData<string[]>('festivalBadges', []);
     this.catHijackCount = platform.loadData('catHijackCount', 1);
     this.tutorialSkipLevels = platform.loadData<number[]>('tutorialSkipLevels', []);
     this.failStreak = platform.loadData('failStreak', 0);
@@ -3924,6 +3949,7 @@ export class GameCore {
     platform.saveData('unlockedSkins', this.unlockedSkins);
     platform.saveData('unlockedTowerSkins', this.unlockedTowerSkins);
     platform.saveData('festivalBestScore', this.festivalBestScore);
+    platform.saveData('festivalBadges', this.festivalBadges);
     platform.saveData('catHijackCount', this.catHijackCount);
     platform.saveData('todayDate', this.todayDate);
     platform.saveData('todayEarnings', this.todayEarnings);
@@ -4079,7 +4105,9 @@ export class GameCore {
   }
 
   /** Opens the courier station shelf: the player chooses which parcels to load. */
-  public startPicking(): void {
+  public startPicking(festival?: FestivalId): void {
+    this.isFestivalChallenge = !!festival;
+    this.activeFestival = festival ?? null;
     this.syncPhaseWithLevel();
     if (this.failStreakLevel !== this.currentLevel) {
       this.failStreak = 0;
@@ -4089,6 +4117,16 @@ export class GameCore {
     const rank = getRiderRank(this.totalDeliveries).current;
     const levelCfg = this.getActiveLevelConfig();
     this.pickup.init(acc.freshBonusSec, acc.fragileExtraDurability, rank, levelCfg, levelCfg.mechanics.urgency);
+    const festivalDef = getFestivalById(festival);
+    if (festivalDef?.parcelNames) {
+      for (const parcel of this.pickup.candidates) {
+        const themed = festivalDef.parcelNames[parcel.type];
+        if (themed) parcel.name = themed;
+      }
+    }
+    if (festival) {
+      track('festival_start', { id: festival, level: this.currentLevel });
+    }
     this.tutorialTracked.clear();
     this.packingTime = getRemoteConfig().packingTime;
     this.trackTutorial('lobby_cta');
@@ -4383,7 +4421,15 @@ export class GameCore {
     this.packingStats = this.packing.computeTowerStats(effectiveColorBonus, cfg.fullLoadMoneyBonus);
 
     // Weather is introduced at level 5; earlier levels stay sunny and readable.
-    if (levelCfg.mechanics.weather) {
+    const festivalRun = getFestivalById(this.activeFestival);
+    if (this.isFestivalChallenge) {
+      this.weather = festivalRun?.weather ?? 'sunny';
+      this.weatherSchedule = [this.weather];
+      this.weatherStageIdx = 0;
+      this.weatherCycleTimer = 999;
+      this.rainWakeTimer = 0;
+      this.weatherAlert = this.buildWeatherAlert(this.weather);
+    } else if (levelCfg.mechanics.weather) {
       const templates = district.weatherTemplates;
       this.weatherSchedule = templates[Math.floor(Math.random() * templates.length)];
       this.weatherStageIdx = 0;
@@ -4400,8 +4446,9 @@ export class GameCore {
       this.weatherAlert = null;
     }
 
-    this.drivingTime = cfg.baseTime;
-    this.maxDrivingTime = cfg.baseTime;
+    const startingTime = this.isFestivalChallenge ? 120 : cfg.baseTime;
+    this.drivingTime = startingTime;
+    this.maxDrivingTime = startingTime;
     this.assistBonusActive = this.failStreak >= 2;
     if (this.assistBonusActive) {
       this.drivingTime += 5;
@@ -4439,6 +4486,7 @@ export class GameCore {
     this.runCollisions = 0;
     this.runCleanBonus = 0;
     this.runFirstClearBonus = 0;
+    this.runFestivalReward = 0;
     this.runCargoLoss = 0;
     this.repairAdUsed = false;
     this.repairOfferTimer = 0;
@@ -5686,8 +5734,9 @@ export class GameCore {
     let basePayout = Math.round(
       (55 + this.packingStats.totalEstimate * 0.25) * (1 + (this.currentLevel - 1) * 0.02)
     );
-    if (this.isFestivalChallenge && this.activeFestival === 'double_eleven') {
-      basePayout *= 2;
+    const festivalRun = this.isFestivalChallenge ? getFestivalById(this.activeFestival) : null;
+    if (festivalRun) {
+      basePayout = Math.round(basePayout * festivalRun.baseMultiplier);
     }
     const freshBonus =
       this.freshTimer > 0 && this.freshMaxTimer > 0 ? Math.round(35 * (this.freshTimer / this.freshMaxTimer)) : 0;
@@ -5697,10 +5746,7 @@ export class GameCore {
         : targetOrder?.urgency === 'priority'
         ? Math.max(25, Math.round(targetOrder.tip * 0.45))
         : 0;
-    let festivalTip = 0;
-    if (this.isFestivalChallenge && this.activeFestival === 'spring_festival') {
-      festivalTip = 80;
-    }
+    const festivalTip = festivalRun?.tipBonus ?? 0;
     const preDamageTotal = Math.round(
       (basePayout + freshBonus + urgencyTipBonus + festivalTip) * (1 + weatherTip) * mult
     );
@@ -6066,10 +6112,26 @@ export class GameCore {
 
     // Check level clear goal & unlock next level
     this.levelPassed = this.runDeliveries >= levelCfg.goalDeliveries;
-    const firstClear = this.levelPassed && this.currentLevel >= this.maxUnlockedLevel;
+    const firstClear = !this.isFestivalChallenge && this.levelPassed && this.currentLevel >= this.maxUnlockedLevel;
     this.runFirstClearBonus = firstClear ? 80 + lvl * 4 : 0;
-    if (this.levelPassed && this.currentLevel >= this.maxUnlockedLevel) {
+    if (!this.isFestivalChallenge && this.levelPassed && this.currentLevel >= this.maxUnlockedLevel) {
       this.maxUnlockedLevel = this.currentLevel + 1;
+    }
+    if (this.isFestivalChallenge && this.levelPassed) {
+      const fest = getFestivalById(this.activeFestival);
+      if (fest) {
+        const today = new Date().toISOString().slice(0, 10);
+        const claimKey = `festivalReward_${fest.id}_${today}`;
+        if (!platform.loadData(claimKey, false)) {
+          this.runFestivalReward = fest.rewardCoins;
+          platform.saveData(claimKey, true);
+          if (!this.festivalBadges.includes(fest.rewardBadge)) {
+            this.festivalBadges.push(fest.rewardBadge);
+          }
+          this.showNotice(`🎉 ${fest.name}完成，获得 ${fest.rewardCoins} 金币！`);
+          track('festival_complete', { id: fest.id, reward: fest.rewardCoins });
+        }
+      }
     }
     if (this.levelPassed) {
       this.failStreak = 0;
@@ -6092,6 +6154,7 @@ export class GameCore {
       if (totalRun > this.festivalBestScore) {
         this.festivalBestScore = totalRun;
         platform.saveData('festivalBestScore', this.festivalBestScore);
+    platform.saveData('festivalBadges', this.festivalBadges);
       }
     }
 
@@ -6189,7 +6252,8 @@ export class GameCore {
         this.runEventBonus +
         this.runRatingBonus +
         this.runCleanBonus +
-        this.runFirstClearBonus -
+        this.runFirstClearBonus +
+        this.runFestivalReward -
         this.towerLostPenalty -
         this.runTimeoutPenalty -
         this.runCargoLoss
@@ -6938,8 +7002,14 @@ export class GameCore {
       }
 
       const actionY = adEnabled && !this.adBonusClaimed ? 548 : 504;
-      // Next Level / Replay Level
+      // Next Level / Replay Level / Festival restart
       if (x >= 44 && x <= 202 && y >= actionY && y <= actionY + 54) {
+        if (this.isFestivalChallenge) {
+          const fest = this.activeFestival;
+          platform.playSound('upgrade');
+          this.startPicking(fest ?? undefined);
+          return;
+        }
         if (this.levelPassed) {
           this.currentLevel++;
           this.syncPhaseWithLevel();
@@ -6950,11 +7020,13 @@ export class GameCore {
       }
       // Return to Lobby
       if (x >= 212 && x <= 331 && y >= actionY && y <= actionY + 54) {
-        if (this.levelPassed) {
+        if (!this.isFestivalChallenge && this.levelPassed) {
           this.currentLevel++;
           this.syncPhaseWithLevel();
           this.saveProgress();
         }
+        this.isFestivalChallenge = false;
+        this.activeFestival = null;
         this.state = 'LOBBY';
         platform.playSound('tap');
         return;
@@ -7187,6 +7259,24 @@ export class GameCore {
     if (metaUnlocked) {
       // Festival Icon Button on the upper-left (styled matching dock buttons)
       this.drawLobbyDockButton(ctx, 16, 258, 58, 66, 'festival', '节日事件', '#FEF08A', '#D97706');
+      const activeFestival = getActiveFestival(
+        new Date(),
+        platform.loadData<string>('festivalOverride', '')
+      );
+      if (activeFestival) {
+        ctx.fillStyle = '#DC2626';
+        ctx.strokeStyle = '#FFFDF5';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(69, 263, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('!', 69, 263.5);
+      }
     }
 
     // Centered Level & District Selector Pill pointing down onto main CTA (x: 60..315, y: 450..488)
@@ -8510,6 +8600,15 @@ export class GameCore {
     ctx.textBaseline = 'middle';
 
     const driveMech = this.getActiveLevelConfig().mechanics;
+    const festivalRun = this.isFestivalChallenge ? getFestivalById(this.activeFestival) : null;
+    if (festivalRun && this.departCountdown <= 0) {
+      spriteManager.drawCelPanel(ctx, 82, 96, 211, 20, 10, festivalRun.bg, festivalRun.border, 1.8);
+      ctx.fillStyle = festivalRun.border;
+      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`🎉 ${festivalRun.name} · 目标 5 单`, 187.5, 106, 200);
+    }
 
     // Queued orders: patience is frozen until their gate appears.
     const queued = this.activeDeliveryOrders.filter((o) => !o.delivered && !o.patienceStarted);
@@ -9986,7 +10085,13 @@ export class GameCore {
     ctx.font = 'bold 20px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(
-      this.levelPassed ? `第 ${levelCfg.level} 关 通关！` : `第 ${levelCfg.level} 关 未达标`,
+      this.isFestivalChallenge
+        ? this.levelPassed
+          ? `🎉 ${getFestivalById(this.activeFestival)?.name ?? '节日挑战'} 完成！`
+          : `${getFestivalById(this.activeFestival)?.name ?? '节日挑战'} 未达标`
+        : this.levelPassed
+          ? `第 ${levelCfg.level} 关 通关！`
+          : `第 ${levelCfg.level} 关 未达标`,
       187.5,
       ry + 35
     );
@@ -10049,6 +10154,9 @@ export class GameCore {
     if (this.runFirstClearBonus > 0) {
       rows.push(['首通奖励', `+¥${this.runFirstClearBonus}`]);
     }
+    if (this.runFestivalReward > 0) {
+      rows.push(['节日限定奖励', `+¥${this.runFestivalReward}`]);
+    }
     rows.push(['装车填满率', `${Math.round(this.packingStats.fillRatio * 100)}%`]);
     if (
       this.runCargoLoss > 0 ||
@@ -10091,7 +10199,7 @@ export class GameCore {
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(`🎉 解锁街坊图鉴：${this.newlyUnlockedNames.join('、')}`, 187.5, ry + 311);
-    } else if (this.levelPassed) {
+    } else if (this.levelPassed && !this.isFestivalChallenge) {
       ctx.fillStyle = '#FEF3C7';
       ctx.strokeStyle = '#D97706';
       ctx.lineWidth = 1.5;
@@ -10149,7 +10257,7 @@ export class GameCore {
       actionY,
       158,
       50,
-      this.levelPassed ? `第 ${this.currentLevel + 1} 关 →` : '重玩本关',
+      this.isFestivalChallenge ? '再跑一局' : this.levelPassed ? `第 ${this.currentLevel + 1} 关 →` : '重玩本关',
       'green',
       16,
       false
@@ -11491,74 +11599,129 @@ export class GameCore {
   private renderFestivalSelect(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#F7F1E3';
     ctx.fillRect(0, 0, 375, 667);
-
     ResourceManager.drawBackButton(ctx, 14, 14, 38);
 
     ctx.fillStyle = INK;
     ctx.font = 'bold 19px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('🎉 节日事件挑战模式', 187.5, 34);
+    ctx.fillText('🎉 节日日历', 187.5, 34);
 
-    const festivals = [
-      {
-        id: 'double_eleven' as const,
-        name: '双十一爆仓日',
-        desc: '订单翻倍、大件暴增、底薪运费×2！极速爆仓挑战。',
-        badge: '🔥 运费翻倍',
-        bg: '#FEF3C7',
-        border: '#D97706',
-      },
-      {
-        id: 'spring_festival' as const,
-        name: '春节不打烊',
-        desc: '喜庆红包加码：每单额外 +¥80 新春小费！',
-        badge: '🧧 红包小费',
-        bg: '#FEE2E2',
-        border: '#DC2626',
-      },
-      {
-        id: 'rainy_tarp' as const,
-        name: '雨天盖雨布',
-        desc: '全天候大雨突袭！携带防水雨布，极速防滑防雨挑战。',
-        badge: '🌧 雨天防护',
-        bg: '#E0F2FE',
-        border: '#0284C7',
-      },
-    ];
+    const now = new Date();
+    const override = platform.loadData<string>('festivalOverride', '');
+    const active = getActiveFestival(now, override);
+    const statuses = getFestivalStatuses(now);
+    const otherStatuses = active ? statuses.filter((s) => s.festival.id !== active.id) : statuses;
 
-    festivals.forEach((f, idx) => {
-      const fy = 68 + idx * 168;
-      ResourceManager.drawCreamPanel(ctx, 20, fy, 335, 154, 14);
+    ctx.fillStyle = '#78553A';
+    ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText(
+      `今天 ${now.getMonth() + 1} 月 ${now.getDate()} 日${override ? ' · 测试节气' : ''} · 节日按真实日历开放`,
+      187.5,
+      54,
+      340
+    );
 
-      ctx.fillStyle = f.bg;
-      ctx.strokeStyle = f.border;
+    // Active festival card
+    const cardY = 72;
+    ResourceManager.drawCreamPanel(ctx, 20, cardY, 335, 196, 16);
+    if (active) {
+      ctx.fillStyle = active.bg;
+      ctx.strokeStyle = active.border;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(34, fy + 14, 96, 26, 13);
+      ctx.roundRect(34, cardY + 14, 106, 26, 13);
       ctx.fill();
       ctx.stroke();
-
-      ctx.fillStyle = f.border;
+      ctx.fillStyle = active.border;
       ctx.font = 'bold 11px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(f.badge, 82, fy + 27);
+      ctx.fillText(active.badge, 87, cardY + 27);
+
+      const range = statuses.find((s) => s.festival.id === active.id)?.rangeLabel ?? '';
+      ctx.fillStyle = '#8C6239';
+      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(`📅 ${range}`, 342, cardY + 27);
 
       ctx.fillStyle = INK;
-      ctx.font = 'bold 16px sans-serif';
+      ctx.font = 'bold 18px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(f.name, 144, fy + 27);
+      ctx.fillText(active.name, 34, cardY + 62, 300);
 
       ctx.fillStyle = '#6B4226';
-      ctx.font = '12px sans-serif';
-      ctx.fillText(f.desc, 34, fy + 64, 308);
+      ctx.font = '11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      const desc = active.desc;
+      ctx.fillText(desc.slice(0, 22), 34, cardY + 86, 306);
+      if (desc.length > 22) ctx.fillText(desc.slice(22), 34, cardY + 104, 306);
 
       ctx.fillStyle = '#15803D';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.fillText(`历史最高挑战收益: ¥${this.festivalBestScore}`, 34, fy + 94);
+      ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(`完成奖励 +¥${active.rewardCoins} · 徽章「${active.rewardBadge}」`, 34, cardY + 128, 306);
+      ctx.fillStyle = '#8C6239';
+      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(`历史最高节日收益: ¥${this.festivalBestScore}`, 34, cardY + 146);
 
-      ResourceManager.drawCandyButton(ctx, 34, fy + 108, 307, 36, `开启「${f.name}」挑战 (120秒)`, 'gold', 13.5, false);
+      ResourceManager.drawCandyButton(
+        ctx,
+        34,
+        cardY + 156,
+        307,
+        32,
+        `开启「${active.name}」· 120秒`,
+        'gold',
+        13,
+        false
+      );
+    } else {
+      ctx.fillStyle = INK;
+      ctx.font = 'bold 18px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('今日无节日', 34, cardY + 58);
+      ctx.fillStyle = '#6B4226';
+      ctx.font = '11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText('节日按真实日历开放；下面可以查看即将到来的节日。', 34, cardY + 86, 306);
+      ctx.fillStyle = '#8C6239';
+      ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText('普通关卡随时可跑，不受节日日历限制。', 34, cardY + 112, 306);
+      ResourceManager.drawCandyButton(ctx, 34, cardY + 156, 307, 32, '今日未开启节日挑战', 'gray', 12, false);
+    }
+
+    // Upcoming / other festivals
+    ctx.fillStyle = INK;
+    ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('接下来的节日', 22, 292);
+    otherStatuses.slice(0, 4).forEach((s, idx) => {
+      const y = 302 + idx * 58;
+      ResourceManager.drawCreamPanel(ctx, 20, y, 335, 52, 12);
+      ctx.fillStyle = INK;
+      ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(s.festival.name, 32, y + 19, 210);
+      ctx.fillStyle = '#8C6239';
+      ctx.font = '9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(s.rangeLabel, 32, y + 36);
+      const stateLabel = s.state === 'active' ? '进行中' : s.state === 'upcoming' ? '即将开始' : '已结束';
+      const stateColor = s.state === 'active' ? '#15803D' : s.state === 'upcoming' ? '#B45309' : '#94A3B8';
+      ctx.fillStyle = stateColor;
+      ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(stateLabel, 342, y + 26);
     });
+
+    // Festival badges + note
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#8C6239';
+    ctx.font = '9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    const badgeText =
+      this.festivalBadges.length > 0
+        ? `已获节日徽章：${this.festivalBadges.slice(-4).join(' · ')}`
+        : '完成节日挑战可获得限定徽章和金币奖励';
+    ctx.fillText(badgeText, 187.5, 610, 340);
+    ctx.fillStyle = '#A8835A';
+    ctx.font = '8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText('节日为限时活动；普通关卡不受影响', 187.5, 628);
   }
 
   private handleFestivalSelectTap(x: number, y: number): void {
@@ -11567,16 +11730,13 @@ export class GameCore {
       platform.playSound('tap');
       return;
     }
-    const festivals = ['double_eleven', 'spring_festival', 'rainy_tarp'] as const;
-    festivals.forEach((festId, idx) => {
-      const fy = 68 + idx * 168;
-      if (x >= 34 && x <= 341 && y >= fy + 108 && y <= fy + 144) {
-        this.isFestivalChallenge = true;
-        this.activeFestival = festId;
-        platform.playSound('upgrade');
-        this.startPicking();
-      }
-    });
+    const now = new Date();
+    const override = platform.loadData<string>('festivalOverride', '');
+    const active = getActiveFestival(now, override);
+    if (active && x >= 34 && x <= 341 && y >= 228 && y <= 262) {
+      platform.playSound('upgrade');
+      this.startPicking(active.id);
+    }
   }
 }
 

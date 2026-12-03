@@ -156,6 +156,114 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   },
 ];
 
+export type FestivalId =
+  | 'spring_festival'
+  | 'mid_autumn'
+  | 'double_eleven'
+  | 'rainy_tarp'
+  | 'winter_warm';
+
+export interface FestivalDef {
+  id: FestivalId;
+  name: string;
+  desc: string;
+  badge: string;
+  /** MM-DD, inclusive. */
+  startMonthDay: string;
+  /** MM-DD, inclusive; may wrap across New Year. */
+  endMonthDay: string;
+  bg: string;
+  border: string;
+  weather: WeatherType;
+  tipBonus: number;
+  baseMultiplier: number;
+  rewardCoins: number;
+  rewardBadge: string;
+  parcelNames?: Partial<Record<ParcelType, string>>;
+}
+
+export const FESTIVALS: FestivalDef[] = [
+  {
+    id: 'spring_festival',
+    name: '春节不打烊',
+    desc: '年货大件与返乡热饮：每单额外新春小费，跑完还有红运奖励。',
+    badge: '🧧 新春红运',
+    startMonthDay: '01-20',
+    endMonthDay: '02-20',
+    bg: '#FEE2E2',
+    border: '#DC2626',
+    weather: 'sunny',
+    tipBonus: 80,
+    baseMultiplier: 1,
+    rewardCoins: 400,
+    rewardBadge: '新春红运',
+    parcelNames: { normal: '年货礼盒', fan: '年货大件', fresh: '返乡热饮' },
+  },
+  {
+    id: 'mid_autumn',
+    name: '中秋团圆夜',
+    desc: '月饼易碎、桂花茶飘香：灯笼夜市里把团圆送到家。',
+    badge: '🌕 月圆单王',
+    startMonthDay: '09-01',
+    endMonthDay: '10-10',
+    bg: '#FEF3C7',
+    border: '#B45309',
+    weather: 'dusk',
+    tipBonus: 60,
+    baseMultiplier: 1,
+    rewardCoins: 400,
+    rewardBadge: '月圆单王',
+    parcelNames: { fragile: '中秋月饼', fresh: '桂花茶' },
+  },
+  {
+    id: 'double_eleven',
+    name: '双十一爆仓日',
+    desc: '订单翻倍、大件暴增：底薪运费×2，极速爆仓挑战。',
+    badge: '🔥 运费翻倍',
+    startMonthDay: '11-01',
+    endMonthDay: '11-15',
+    bg: '#FFEDD5',
+    border: '#EA580C',
+    weather: 'rush_hour',
+    tipBonus: 0,
+    baseMultiplier: 2,
+    rewardCoins: 500,
+    rewardBadge: '爆仓王者',
+  },
+  {
+    id: 'rainy_tarp',
+    name: '雨季盖雨布',
+    desc: '全天候大雨突袭：路滑、货怕湿，防水包裹格外金贵。',
+    badge: '🌧 雨中飞骑',
+    startMonthDay: '06-01',
+    endMonthDay: '08-31',
+    bg: '#E0F2FE',
+    border: '#0284C7',
+    weather: 'rainy',
+    tipBonus: 30,
+    baseMultiplier: 1,
+    rewardCoins: 300,
+    rewardBadge: '雨中飞骑',
+    parcelNames: { normal: '防水包裹' },
+  },
+  {
+    id: 'winter_warm',
+    name: '冬日暖送',
+    desc: '热红酒、新年贺卡与冷风：把温度送到老街每家每户。',
+    badge: '❄️ 冬日暖骑',
+    startMonthDay: '12-01',
+    endMonthDay: '01-15',
+    bg: '#E0F2FE',
+    border: '#0369A1',
+    weather: 'dusk',
+    tipBonus: 50,
+    baseMultiplier: 1,
+    rewardCoins: 400,
+    rewardBadge: '冬日暖骑',
+    parcelNames: { fresh: '热红酒', normal: '新年贺卡' },
+  },
+];
+
 export interface TowerSkin {
   id: string;
   name: string;

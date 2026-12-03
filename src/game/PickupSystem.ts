@@ -39,7 +39,8 @@ export class PickupSystem {
     fragileExtraDurability: number,
     rank: RiderRankTier = RIDER_TITLES[0],
     levelCfg?: LevelConfig,
-    allowUrgency: boolean = true
+    allowUrgency: boolean = true,
+    rng: () => number = Math.random
   ): void {
     this.maxSelect = levelCfg?.level === 1 ? Math.min(rank.maxSelect, 3) : rank.maxSelect;
     const targetShelfCount =
@@ -73,16 +74,16 @@ export class PickupSystem {
     // For Level 4+, upgrade some normal slots to awkward shapes (long/fragile/fresh) based on awkwardParcelRate
     if (levelCfg && !levelCfg.isTutorial) {
       for (let i = 0; i < types.length; i++) {
-        if (types[i] === 'normal' && Math.random() < awkwardRate) {
+        if (types[i] === 'normal' && rng() < awkwardRate) {
           const alts: ParcelType[] = ['fragile', 'fresh', 'long'];
-          types[i] = alts[Math.floor(Math.random() * alts.length)];
+          types[i] = alts[Math.floor(rng() * alts.length)];
         }
       }
     }
 
     // Fisher-Yates shuffle so the shelf never reads the same twice.
     for (let i = types.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(rng() * (i + 1));
       [types[i], types[j]] = [types[j], types[i]];
     }
 
@@ -95,7 +96,7 @@ export class PickupSystem {
       const basePrio = lvPriority !== undefined ? (lvPriority === 0 ? 0 : Math.max(rank.priorityChance, lvPriority)) : rank.priorityChance;
       const expressOdds = type === 'fan' ? baseExpr * 0.35 : baseExpr;
       const priorityOdds = type === 'fan' ? basePrio * 0.5 : basePrio;
-      const roll = Math.random();
+      const roll = rng();
       if (roll < expressOdds) return 'express';
       if (roll < expressOdds + priorityOdds) return 'priority';
       return 'normal';
@@ -107,7 +108,7 @@ export class PickupSystem {
       const candidateIdx = types.findIndex((t) => t !== 'fan');
       const idx = candidateIdx >= 0 ? candidateIdx : 0;
       const allowExpress = !levelCfg || (lvExpress ?? rank.expressChance) > 0;
-      urgencies[idx] = allowExpress && rank.expressChance >= 0.14 && Math.random() < 0.5 ? 'express' : 'priority';
+      urgencies[idx] = allowExpress && rank.expressChance >= 0.14 && rng() < 0.5 ? 'express' : 'priority';
     }
 
     const colors: RouteColor[] = ['red', 'blue', 'yellow'];
@@ -132,10 +133,10 @@ export class PickupSystem {
       const tip = Math.round(tpl.tip * uProf.tipMult) + uProf.tipFlatBonus;
 
       return {
-        id: `pick_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        id: `pick_${idx}_${rng().toString(36).slice(2, 6)}`,
         type,
         name: tpl.name,
-        colorCategory: colors[(idx + Math.floor(Math.random() * 2)) % colors.length],
+        colorCategory: colors[(idx + Math.floor(rng() * 2)) % colors.length],
         w: tpl.w,
         h: tpl.h,
         baseFee: tpl.baseFee,

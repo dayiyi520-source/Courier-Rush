@@ -448,7 +448,8 @@ npm run leaderboard:server
 
 ### 每日挑战种子
 
-- 每日挑战启动时用本地日期生成 **mulberry32 种子**，临时替换 `Math.random`；
+- 每日挑战启动时用本地日期生成 **mulberry32 种子**；
+- 种子只传给取件货架和障碍生成器，**不再全局替换 `Math.random`**（避免 DevTools worker 异常）；
 - 同一天所有玩家的货架、障碍、包裹序列一致；
 - 结算/返回大厅时恢复原 RNG；
 - 无尽模式不锁种子。

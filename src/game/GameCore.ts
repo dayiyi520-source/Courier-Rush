@@ -1242,6 +1242,8 @@ export class ObstacleManager {
   public readonly horizonY = 132;
   public readonly roadHeight = 667;
   public readonly pool: ObjectPool<ObstacleInstance>;
+  /** Optional deterministic RNG for daily challenge obstacle layout. */
+  public rng: () => number = Math.random;
 
   private spawnTimer: number = 0.4;
   private currentDynamicInterval: number = 0.85;
@@ -1404,7 +1406,7 @@ export class ObstacleManager {
         ? allLanes.filter((l) => l !== protectedLane)
         : allLanes;
     const candidates = available.length > 0 ? available : fallback;
-    return candidates[Math.floor(Math.random() * candidates.length)];
+    return candidates[Math.floor(this.rng() * candidates.length)];
   }
 
   private pickWeightedType(
@@ -1420,7 +1422,7 @@ export class ObstacleManager {
       const entries = (Object.keys(w) as ObstacleKind[]).filter((k) => w[k] > 0);
       const total = entries.reduce((sum, k) => sum + w[k], 0);
       if (total > 0) {
-        let roll = Math.random() * total;
+        let roll = this.rng() * total;
         for (const k of entries) {
           roll -= w[k];
           if (roll <= 0) return k;
@@ -1429,7 +1431,7 @@ export class ObstacleManager {
       }
     }
 
-    const r = Math.random();
+    const r = this.rng();
     if (weather === 'rainy') {
       if (r < 0.2) return 'pedestrian';
       if (r < 0.38) return 'dog';
@@ -1472,14 +1474,14 @@ export class ObstacleManager {
     obs.cleared = false;
     obs.grazed = false;
     obs.scaredOffset = 0;
-    obs.animPhase = Math.random() * Math.PI * 2;
-    obs.wanderSign = Math.random() < 0.5 ? -1 : 1;
+    obs.animPhase = this.rng() * Math.PI * 2;
+    obs.wanderSign = this.rng() < 0.5 ? -1 : 1;
     obs.lateralOffset = 0;
     obs.lateralSpeed = 0;
     if (type === 'gull') {
-      const side = Math.random() < 0.5 ? -1.2 : 1.2;
+      const side = this.rng() < 0.5 ? -1.2 : 1.2;
       obs.lateralOffset = side;
-      obs.lateralSpeed = -side * (0.42 + Math.random() * 0.25);
+      obs.lateralSpeed = -side * (0.42 + this.rng() * 0.25);
     }
     return obs;
   }
@@ -1494,7 +1496,7 @@ export class ObstacleManager {
         obs.y < playerY + 12
       ) {
         obs.cleared = true;
-        obs.scaredOffset = obs.lane === -1 ? -1 : obs.lane === 1 ? 1 : Math.random() < 0.5 ? -1 : 1;
+        obs.scaredOffset = obs.lane === -1 ? -1 : obs.lane === 1 ? 1 : this.rng() < 0.5 ? -1 : 1;
         const pos = this.getPerspectiveTransform(obs);
         effects.push({ x: pos.x, y: pos.y, isDog: obs.type === 'dog' });
       }
@@ -1519,11 +1521,11 @@ export class ObstacleManager {
     } else {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
-        const jitter = 0.85 + Math.random() * 0.34;
+        const jitter = 0.85 + this.rng() * 0.34;
         const first = this.spawnObstacle(this.horizonY + 8, undefined, undefined, weather, traffic, protectedLane);
 
         // Composite road formation (Lv4+): pair two hazards across separate lanes while always leaving >=1 free lane!
-        if (traffic && traffic.compositeChance > 0 && Math.random() < traffic.compositeChance) {
+        if (traffic && traffic.compositeChance > 0 && this.rng() < traffic.compositeChance) {
           const allLanes: LanePosition[] = [-1, 0, 1];
           const nearLanes = new Set<LanePosition>([first.lane]);
           this.pool.forEachActive((o) => {
@@ -3955,7 +3957,7 @@ export class GameCore {
   private showFestivalBoard: boolean = false;
   private challengeMode: ChallengeMode | null = null;
   private challengeBoardMode: ChallengeMode | null = null;
-  private dailyRngOriginal: (() => number) | null = null;
+  private dailyRng: (() => number) | null = null;
   public festivalBadges: string[] = [];
   private doorstep: {
     timer: number;
@@ -4092,14 +4094,6 @@ export class GameCore {
     return DISTRICT_THEMES[this.getActiveLevelConfig().district];
   }
 
-  /** Restores the global RNG after a seeded daily run. */
-  private restoreDailyRng(): void {
-    if (this.dailyRngOriginal) {
-      Math.random = this.dailyRngOriginal;
-      this.dailyRngOriginal = null;
-    }
-  }
-
   /** Deterministic 32-bit PRNG so every player gets the same daily shelf/traffic. */
   private mulberry32(seed: number): () => number {
     let a = seed >>> 0;
@@ -4112,13 +4106,11 @@ export class GameCore {
     };
   }
 
-  private installDailyRng(): void {
-    this.restoreDailyRng();
+  private createDailyRng(): () => number {
     const now = new Date();
     const seed =
       ((now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate()) ^ 0x9e3779b9) >>> 0;
-    this.dailyRngOriginal = Math.random;
-    Math.random = this.mulberry32(seed);
+    return this.mulberry32(seed);
   }
 
   /** Dock crosswind: steady push plus a faster gust, counter-steer with lanes. */
@@ -4405,10 +4397,8 @@ export class GameCore {
     if (challenge) {
       track('challenge_start', { mode: challenge, level: this.currentLevel });
     }
-    this.restoreDailyRng();
-    if (challenge === 'daily') {
-      this.installDailyRng();
-    }
+    this.dailyRng = challenge === 'daily' ? this.createDailyRng() : null;
+    this.obstacleManager.rng = this.dailyRng ?? Math.random;
     this.syncPhaseWithLevel();
     if (this.failStreakLevel !== this.currentLevel) {
       this.failStreak = 0;
@@ -4417,7 +4407,14 @@ export class GameCore {
     const acc = this.getCurrentAccessory();
     const rank = getRiderRank(this.totalDeliveries).current;
     const levelCfg = this.getActiveLevelConfig();
-    this.pickup.init(acc.freshBonusSec, acc.fragileExtraDurability, rank, levelCfg, levelCfg.mechanics.urgency);
+    this.pickup.init(
+      acc.freshBonusSec,
+      acc.fragileExtraDurability,
+      rank,
+      levelCfg,
+      levelCfg.mechanics.urgency,
+      this.dailyRng ?? Math.random
+    );
     const festivalDef = getFestivalById(festival);
     if (festivalDef?.parcelNames) {
       for (const parcel of this.pickup.candidates) {
@@ -7468,7 +7465,6 @@ export class GameCore {
         this.isFestivalChallenge = false;
         this.activeFestival = null;
         this.challengeMode = null;
-        this.restoreDailyRng();
         this.state = 'LOBBY';
         platform.playSound('tap');
         return;

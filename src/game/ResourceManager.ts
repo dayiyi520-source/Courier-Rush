@@ -8,10 +8,11 @@ import { platform, OffscreenCanvasSurface } from './PlatformAdapter';
 import { DistrictPhase, NeighborProfile, ParcelType, RouteColor, ROUTE_COLOR_NAMES } from './GameConfig';
 import { ParcelInstance } from './PackingSystem';
 import { spriteManager } from './SpriteManager';
+import { drawNpcWithSkeleton, NpcActionMode } from './NpcRig';
 
 const INK = '#4A2C18';
 
-export type ParcelFaceMood = 'happy' | 'worried' | 'scared' | 'dizzy';
+export type ParcelFaceMood = 'happy' | 'worried' | 'scared' | 'dizzy' | 'cry' | 'cold' | 'sweat';
 
 export class ResourceManager {
   private static bgCache: Partial<Record<DistrictPhase, OffscreenCanvasSurface>> = {};
@@ -2913,7 +2914,8 @@ export class ResourceManager {
     rows: number,
     cellSize: number,
     gap: number,
-    isFull: boolean
+    isFull: boolean,
+    blockedCells: { gx: number; gy: number }[] = []
   ): void {
     const innerW = cols * cellSize + (cols - 1) * gap;
     const innerH = rows * cellSize + (rows - 1) * gap;
@@ -2954,28 +2956,66 @@ export class ResourceManager {
     ctx.fillRect(boxX - 4, boxY - 4, innerW + 8, innerH + 8);
     ctx.strokeRect(boxX - 4, boxY - 4, innerW + 8, innerH + 8);
 
-    // Individual recessed cardboard cells
+    // Individual recessed cardboard cells (plus Level 4+ structural corner braces)
+    const blockedSet = new Set(blockedCells.map((c) => `${c.gx},${c.gy}`));
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const cx = boxX + c * (cellSize + gap);
         const cy = boxY + r * (cellSize + gap);
 
-        // Cell interior
-        ctx.fillStyle = '#B78354';
-        ctx.fillRect(cx, cy, cellSize, cellSize);
+        if (blockedSet.has(`${c},${r}`)) {
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(cx, cy, cellSize, cellSize);
 
-        // Top-edge interior depth shadow
-        ctx.fillStyle = 'rgba(74, 44, 24, 0.22)';
-        ctx.fillRect(cx, cy, cellSize, 8);
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(cx + 2, cy + 2, cellSize - 4, cellSize - 4);
+          ctx.clip();
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.36)';
+          for (let s = -cellSize; s < cellSize * 2; s += 14) {
+            ctx.beginPath();
+            ctx.moveTo(cx + s, cy);
+            ctx.lineTo(cx + s + 6, cy);
+            ctx.lineTo(cx + s - 8, cy + cellSize);
+            ctx.lineTo(cx + s - 14, cy + cellSize);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
 
-        // Corrugated divider trim
-        ctx.strokeStyle = '#E5BD8C';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(cx, cy, cellSize, cellSize);
+          ctx.strokeStyle = '#1E293B';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(cx, cy, cellSize, cellSize);
 
-        ctx.strokeStyle = 'rgba(74, 44, 24, 0.45)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(cx + 1, cy + 1, cellSize - 2, cellSize - 2);
+          ctx.fillStyle = '#FACC15';
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 2.4;
+          ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.strokeText('加固', cx + cellSize * 0.5, cy + cellSize * 0.43);
+          ctx.fillText('加固', cx + cellSize * 0.5, cy + cellSize * 0.43);
+          ctx.fillStyle = '#F1F5F9';
+          ctx.font = 'bold 9px sans-serif';
+          ctx.fillText('禁放', cx + cellSize * 0.5, cy + cellSize * 0.67);
+        } else {
+          // Cell interior
+          ctx.fillStyle = '#B78354';
+          ctx.fillRect(cx, cy, cellSize, cellSize);
+
+          // Top-edge interior depth shadow
+          ctx.fillStyle = 'rgba(74, 44, 24, 0.22)';
+          ctx.fillRect(cx, cy, cellSize, 8);
+
+          // Corrugated divider trim
+          ctx.strokeStyle = '#E5BD8C';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(cx, cy, cellSize, cellSize);
+
+          ctx.strokeStyle = 'rgba(74, 44, 24, 0.45)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(cx + 1, cy + 1, cellSize - 2, cellSize - 2);
+        }
       }
     }
 
@@ -3296,6 +3336,26 @@ export class ResourceManager {
     ctx.fillStyle = ink;
     ctx.lineWidth = Math.max(1, size * 0.1);
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Darkened gloom forehead ("倒置黑脸")
+    if (mood === 'dizzy') {
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - size * 0.22, size * 0.44, size * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = ink;
+    }
+
+    // Icy cold rosy-blue cheeks + frost tint ("冷链冒冷气")
+    if (mood === 'cold') {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.42)';
+      ctx.beginPath();
+      ctx.arc(cx - eyeDx * 1.25, cy + size * 0.08, size * 0.11, 0, Math.PI * 2);
+      ctx.arc(cx + eyeDx * 1.25, cy + size * 0.08, size * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = ink;
+    }
 
     if (mood === 'dizzy') {
       // × × eyes
@@ -3307,6 +3367,29 @@ export class ResourceManager {
         ctx.moveTo(ex + eyeR, eyeY - eyeR);
         ctx.lineTo(ex - eyeR, eyeY + eyeR);
         ctx.stroke();
+      }
+    } else if (mood === 'cry') {
+      // Squeezed > < crying eyes + blue tear streams
+      for (const sx of [-1, 1]) {
+        const ex = cx + sx * eyeDx;
+        ctx.beginPath();
+        if (sx < 0) {
+          ctx.moveTo(ex - eyeR, eyeY - eyeR * 0.7);
+          ctx.lineTo(ex + eyeR * 0.7, eyeY);
+          ctx.lineTo(ex - eyeR, eyeY + eyeR * 0.7);
+        } else {
+          ctx.moveTo(ex + eyeR, eyeY - eyeR * 0.7);
+          ctx.lineTo(ex - eyeR * 0.7, eyeY);
+          ctx.lineTo(ex + eyeR, eyeY + eyeR * 0.7);
+        }
+        ctx.stroke();
+
+        // Streaming tears
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.roundRect(ex - eyeR * 0.45, eyeY + eyeR * 0.6, eyeR * 0.9, size * 0.28, eyeR * 0.4);
+        ctx.fill();
+        ctx.fillStyle = ink;
       }
     } else {
       // Round eyes with a tiny highlight
@@ -3333,12 +3416,62 @@ export class ResourceManager {
       ctx.moveTo(cx - size * 0.16, mouthY);
       ctx.lineTo(cx + size * 0.16, mouthY);
       ctx.stroke();
-      // Slanted brows
       ctx.beginPath();
       ctx.moveTo(cx - eyeDx - eyeR, eyeY - eyeR * 2.4);
       ctx.lineTo(cx - eyeDx + eyeR, eyeY - eyeR * 1.6);
       ctx.moveTo(cx + eyeDx + eyeR, eyeY - eyeR * 2.4);
       ctx.lineTo(cx + eyeDx - eyeR, eyeY - eyeR * 1.6);
+      ctx.stroke();
+    } else if (mood === 'dizzy') {
+      // Wavy dizzy mouth
+      ctx.beginPath();
+      ctx.moveTo(cx - size * 0.18, mouthY);
+      ctx.quadraticCurveTo(cx - size * 0.06, mouthY - size * 0.09, cx, mouthY);
+      ctx.quadraticCurveTo(cx + size * 0.06, mouthY + size * 0.09, cx + size * 0.18, mouthY);
+      ctx.stroke();
+    } else if (mood === 'cry') {
+      // Wailing mouth
+      ctx.fillStyle = '#E11D48';
+      ctx.beginPath();
+      ctx.ellipse(cx, mouthY + size * 0.02, size * 0.14, size * 0.11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (mood === 'cold') {
+      // Shivering wavy grin + tiny frost puffs
+      ctx.beginPath();
+      ctx.moveTo(cx - size * 0.16, mouthY - size * 0.03);
+      ctx.lineTo(cx - size * 0.05, mouthY + size * 0.04);
+      ctx.lineTo(cx + size * 0.05, mouthY - size * 0.03);
+      ctx.lineTo(cx + size * 0.16, mouthY + size * 0.04);
+      ctx.stroke();
+
+      // Tiny frost mist puffs above cheeks
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.92)';
+      ctx.beginPath();
+      ctx.arc(cx + size * 0.34, cy - size * 0.22, size * 0.08, 0, Math.PI * 2);
+      ctx.arc(cx + size * 0.42, cy - size * 0.31, size * 0.06, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (mood === 'sweat') {
+      // Tense grimace + big dripping sweat drop on temple
+      ctx.beginPath();
+      ctx.arc(cx, mouthY + size * 0.08, size * 0.15, 1.15 * Math.PI, 1.85 * Math.PI);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - eyeDx - eyeR, eyeY - eyeR * 2.5);
+      ctx.lineTo(cx - eyeDx + eyeR, eyeY - eyeR * 1.7);
+      ctx.moveTo(cx + eyeDx + eyeR, eyeY - eyeR * 2.5);
+      ctx.lineTo(cx + eyeDx - eyeR, eyeY - eyeR * 1.7);
+      ctx.stroke();
+
+      // Glossy blue sweat drop
+      ctx.fillStyle = '#38BDF8';
+      ctx.strokeStyle = '#0284C7';
+      ctx.lineWidth = Math.max(0.8, size * 0.06);
+      ctx.beginPath();
+      ctx.moveTo(cx + size * 0.36, cy - size * 0.34);
+      ctx.quadraticCurveTo(cx + size * 0.46, cy - size * 0.16, cx + size * 0.36, cy - size * 0.12);
+      ctx.quadraticCurveTo(cx + size * 0.26, cy - size * 0.16, cx + size * 0.36, cy - size * 0.34);
+      ctx.fill();
       ctx.stroke();
     } else {
       // Scared: open "o" mouth + raised brows
@@ -3376,8 +3509,8 @@ export class ResourceManager {
   }
 
   /**
-   * Draws remastered cel-shaded 2.5D Guochao street neighbor sprites matching Reference Image 3 & 5.
-   * Covers: mask_girl (敷面膜女生), programmer (程序员), grandpa (急躁大爷), coach (健身教练).
+   * Draws remastered cel-shaded 2.5D Guochao street neighbor sprites driven by
+   * the hierarchical skeletal animation rig (NpcRig.ts).
    */
   public static drawNeighborCharacter(
     ctx: CanvasRenderingContext2D,
@@ -3386,724 +3519,11 @@ export class ResourceManager {
     id: NeighborProfile['id'],
     scale: number = 1,
     waving: boolean = false,
-    time: number = 0
+    time: number = 0,
+    actionMode?: NpcActionMode,
+    phaseSeed: number = 0
   ): void {
-    const outline = '#3A2111';
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(scale, scale);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-
-    // Ground contact shadow
-    ctx.fillStyle = 'rgba(58, 33, 17, 0.24)';
-    ctx.beginPath();
-    ctx.ellipse(0, 24, 15, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    const waveAngle = waving ? Math.sin(time * 9) * 0.35 - 0.55 : 0;
-    const bob = Math.sin(time * 4.5) * 1.0;
-
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 2.2;
-
-    if (id === 'mask_girl') {
-      ctx.translate(0, bob * 0.6);
-
-      // Pink pajama pants + fluffy green bunny slippers
-      ctx.fillStyle = '#F472B6';
-      ctx.beginPath();
-      ctx.roundRect(-9, 7, 7.5, 14, 3);
-      ctx.roundRect(1.5, 7, 7.5, 14, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#86EFAC';
-      ctx.beginPath();
-      ctx.ellipse(-6, 22, 5.5, 3.5, 0, 0, Math.PI * 2);
-      ctx.ellipse(6, 22, 5.5, 3.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Pink polka-dot pajama top with cel bottom shadow
-      ctx.fillStyle = '#F9A8D4';
-      ctx.beginPath();
-      ctx.roundRect(-11.5, -18, 23, 27, 6);
-      ctx.fill();
-      ctx.save();
-      ctx.clip();
-      ctx.fillStyle = 'rgba(190, 24, 93, 0.14)';
-      ctx.fillRect(-12, 1, 24, 10);
-      ctx.fillStyle = '#FFFDF7';
-      ctx.beginPath();
-      ctx.arc(-6, -11, 2, 0, Math.PI * 2);
-      ctx.arc(6, -5, 2, 0, Math.PI * 2);
-      ctx.arc(-4, -1, 1.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      ctx.beginPath();
-      ctx.roundRect(-11.5, -18, 23, 27, 6);
-      ctx.stroke();
-
-      // BOTH Arms: Left and Right clearly visible!
-      if (waving) {
-        // Left arm waving up high
-        ctx.save();
-        ctx.translate(-11, -13);
-        ctx.rotate(waveAngle);
-        ctx.fillStyle = '#F9A8D4';
-        ctx.beginPath();
-        ctx.roundRect(-15, -3.5, 15, 7, 3.5);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#FAD1B2';
-        ctx.beginPath();
-        ctx.arc(-15, 0, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-
-        // Right arm bent at side holding her phone with pink rabbit ears case!
-        ctx.fillStyle = '#F9A8D4';
-        ctx.beginPath();
-        ctx.roundRect(9, -15, 7, 13, 3.5);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#FAD1B2';
-        ctx.beginPath();
-        ctx.arc(12.5, -2, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        // Cute pink rabbit-ear phone
-        ctx.fillStyle = '#EC4899';
-        ctx.beginPath();
-        ctx.roundRect(14, -7, 7, 11, 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#FDF2F8';
-        ctx.fillRect(15, -5, 5, 7);
-      } else {
-        // Holding pink dessert box with BOTH arms wrapped around it!
-        // Cake box in front
-        ctx.fillStyle = '#FFF1F2';
-        ctx.strokeStyle = outline;
-        ctx.lineWidth = 1.8;
-        ctx.beginPath();
-        ctx.roundRect(-8, -12, 16, 14, 3);
-        ctx.fill();
-        ctx.stroke();
-        // Red ribbon
-        ctx.fillStyle = '#FB7185';
-        ctx.fillRect(-2, -12, 4, 14);
-        ctx.fillRect(-8, -6, 16, 3);
-        // Strawberry on top of cake box
-        ctx.fillStyle = '#E11D48';
-        ctx.beginPath();
-        ctx.arc(0, -14, 3, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Left arm wrapped in
-        ctx.fillStyle = '#F9A8D4';
-        ctx.beginPath();
-        ctx.roundRect(-15, -14, 8, 12, 3.5);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#FAD1B2';
-        ctx.beginPath();
-        ctx.arc(-8, -5, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        // Right arm wrapped in
-        ctx.fillStyle = '#F9A8D4';
-        ctx.beginPath();
-        ctx.roundRect(7, -14, 8, 12, 3.5);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#FAD1B2';
-        ctx.beginPath();
-        ctx.arc(8, -5, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // Chestnut hair bun + pink bow headband
-      ctx.fillStyle = '#6B4423';
-      ctx.beginPath();
-      ctx.arc(0, -37, 6.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Head
-      ctx.fillStyle = '#FAD1B2';
-      ctx.beginPath();
-      ctx.arc(0, -25, 11.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Mint-green hydrating sheet mask
-      ctx.fillStyle = '#86EFAC';
-      ctx.beginPath();
-      ctx.arc(0, -24.5, 9.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#22C55E';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-
-      // Pink headband bow
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 1.8;
-      ctx.fillStyle = '#F472B6';
-      ctx.beginPath();
-      ctx.ellipse(-4, -33.5, 4, 2.5, -0.25, 0, Math.PI * 2);
-      ctx.ellipse(4, -33.5, 4, 2.5, 0.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Expressive eyes peeking through mask
-      ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.arc(-4, -25.5, 1.8, 0, Math.PI * 2);
-      ctx.arc(4, -25.5, 1.8, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (id === 'programmer') {
-      // Dark hoodie + tousled hair + square glasses + glowing silver laptop
-      ctx.fillStyle = '#334155';
-      ctx.beginPath();
-      ctx.roundRect(-9, 8, 7.5, 13, 3);
-      ctx.roundRect(1.5, 8, 7.5, 13, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      // Sneakers
-      ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.roundRect(-10, 19, 8.5, 4.5, 2);
-      ctx.roundRect(1.5, 19, 8.5, 4.5, 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Charcoal hoodie with cel fold shadow
-      ctx.fillStyle = '#475569';
-      ctx.beginPath();
-      ctx.roundRect(-12, -18, 24, 27, 6);
-      ctx.fill();
-      ctx.save();
-      ctx.clip();
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.26)';
-      ctx.fillRect(-12, 0, 24, 10);
-      ctx.restore();
-      ctx.beginPath();
-      ctx.roundRect(-12, -18, 24, 27, 6);
-      ctx.stroke();
-
-      // Hoodie strings
-      ctx.strokeStyle = '#E2E8F0';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(-4, -14);
-      ctx.lineTo(-4, -6);
-      ctx.moveTo(4, -14);
-      ctx.lineTo(4, -6);
-      ctx.stroke();
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 2.2;
-
-      // Head + dark eye bags + round-square glasses
-      ctx.fillStyle = '#FAD1B2';
-      ctx.beginPath();
-      ctx.arc(0, -25, 11.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Messy spiky hair
-      ctx.fillStyle = '#3B2516';
-      ctx.beginPath();
-      ctx.moveTo(-12, -26);
-      ctx.lineTo(-10, -37);
-      ctx.lineTo(-4, -34);
-      ctx.lineTo(0, -39);
-      ctx.lineTo(6, -34);
-      ctx.lineTo(11, -36);
-      ctx.lineTo(12, -26);
-      ctx.quadraticCurveTo(0, -31, -12, -26);
-      ctx.fill();
-      ctx.stroke();
-
-      // Glasses & tired eyes
-      ctx.strokeStyle = '#1E293B';
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(-7.5, -27.5, 6, 4.5);
-      ctx.strokeRect(1.5, -27.5, 6, 4.5);
-      ctx.beginPath();
-      ctx.moveTo(-1.5, -25.5);
-      ctx.lineTo(1.5, -25.5);
-      ctx.stroke();
-
-      ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.arc(-4.5, -25.2, 1.3, 0, Math.PI * 2);
-      ctx.arc(4.5, -25.2, 1.3, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Open glowing silver laptop
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 2;
-      ctx.fillStyle = '#CBD5E1';
-      ctx.beginPath();
-      ctx.roundRect(-10, -10, 20, 12, 2.5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#38BDF8';
-      ctx.fillRect(-7, -8, 14, 7);
-    } else if (id === 'grandpa') {
-      // Strolling Grandpa with knit sweater vest, red slippers & bamboo birdcage!
-      ctx.fillStyle = '#78716C';
-      ctx.beginPath();
-      ctx.roundRect(-9, 7, 7.5, 13, 3);
-      ctx.roundRect(1.5, 7, 7.5, 13, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      // Cozy terracotta house slippers
-      ctx.fillStyle = '#D96B5C';
-      ctx.beginPath();
-      ctx.roundRect(-10, 19, 8.5, 4.5, 2.5);
-      ctx.roundRect(1.5, 19, 8.5, 4.5, 2.5);
-      ctx.fill();
-      ctx.stroke();
-
-      // White undershirt sleeves
-      ctx.fillStyle = '#FAF5EB';
-      ctx.beginPath();
-      ctx.roundRect(-15, -16, 6, 15, 3);
-      ctx.roundRect(9, -16, 6, 15, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      // Khaki knit sweater vest with V-neck
-      ctx.fillStyle = '#A17C5B';
-      ctx.beginPath();
-      ctx.roundRect(-11.5, -18, 23, 26, 5);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#FAF5EB';
-      ctx.beginPath();
-      ctx.moveTo(-5, -18);
-      ctx.lineTo(0, -10);
-      ctx.lineTo(5, -18);
-      ctx.closePath();
-      ctx.fill();
-
-      // Balding head + fluffy white side tufts + bushy brows
-      ctx.fillStyle = '#FAD1B2';
-      ctx.beginPath();
-      ctx.arc(0, -25, 11.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#E2E8F0';
-      ctx.beginPath();
-      ctx.arc(-10, -26, 4.2, 0, Math.PI * 2);
-      ctx.arc(10, -26, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Grumpy bushy white brows & frown
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(-7, -28.5);
-      ctx.lineTo(-2, -26.5);
-      ctx.moveTo(7, -28.5);
-      ctx.lineTo(2, -26.5);
-      ctx.stroke();
-
-      ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.arc(-4.2, -24.5, 1.4, 0, Math.PI * 2);
-      ctx.arc(4.2, -24.5, 1.4, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(0, -19, 3.5, 1.15 * Math.PI, 1.85 * Math.PI);
-      ctx.stroke();
-
-      // Bamboo Birdcage with tiny yellow bird inside!
-      const cageSwing = Math.sin(time * 5) * 0.08;
-      ctx.save();
-      ctx.translate(16, -6);
-      ctx.rotate(cageSwing);
-      ctx.fillStyle = 'rgba(255, 251, 235, 0.72)';
-      ctx.strokeStyle = '#854D0E';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.roundRect(-6, 0, 12, 16, 5);
-      ctx.fill();
-      ctx.stroke();
-      // Cage bars
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(-2, 0);
-      ctx.lineTo(-2, 16);
-      ctx.moveTo(2, 0);
-      ctx.lineTo(2, 16);
-      ctx.stroke();
-      // Tiny canary inside
-      ctx.fillStyle = '#FACC15';
-      ctx.beginPath();
-      ctx.arc(0, 9, 2.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    } else if (id === 'coach') {
-      // Muscular Gym Coach in black tank top, tights & protein shaker!
-      ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.roundRect(-9, 7, 7.5, 13, 3);
-      ctx.roundRect(1.5, 7, 7.5, 13, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      // White gym sneakers
-      ctx.fillStyle = '#F8FAFC';
-      ctx.beginPath();
-      ctx.roundRect(-10, 19, 8.5, 4.5, 2);
-      ctx.roundRect(1.5, 19, 8.5, 4.5, 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Broad-shouldered V-taper black tank top
-      ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.moveTo(-14.5, -19);
-      ctx.lineTo(14.5, -19);
-      ctx.lineTo(10.5, 8);
-      ctx.lineTo(-10.5, 8);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Flexing muscular biceps
-      ctx.fillStyle = '#F2B48C';
-      ctx.beginPath();
-      ctx.arc(-16.5, -12, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.roundRect(-21, -22, 6.5, 11, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.arc(16.5, -11, 5.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Protein powder tub in right hand
-      ctx.fillStyle = '#0F172A';
-      ctx.beginPath();
-      ctx.roundRect(13, -7, 9, 11, 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#38BDF8';
-      ctx.fillRect(14, -4, 7, 4);
-
-      // Head + strong jaw + spiky jet-black hair
-      ctx.fillStyle = '#F2B48C';
-      ctx.beginPath();
-      ctx.arc(0, -26, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#1C1917';
-      ctx.beginPath();
-      ctx.moveTo(-11, -30);
-      ctx.lineTo(-9, -39);
-      ctx.lineTo(-3, -36);
-      ctx.lineTo(1, -42);
-      ctx.lineTo(7, -36);
-      ctx.lineTo(11, -39);
-      ctx.lineTo(11, -30);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Confident brows & grin
-      ctx.fillStyle = '#1C1917';
-      ctx.beginPath();
-      ctx.arc(-4, -26, 1.5, 0, Math.PI * 2);
-      ctx.arc(4, -26, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(0, -21.5, 3.8, 0.1 * Math.PI, 0.9 * Math.PI);
-      ctx.stroke();
-    } else if (id === 'auntie_lin') {
-      // Auntie Lin (包子铺林姨): Red floral apron, neat hair bun & steaming bamboo steamer!
-      ctx.fillStyle = '#1E3A8A';
-      ctx.beginPath();
-      ctx.roundRect(-8.5, 7, 7, 13, 3);
-      ctx.roundRect(1.5, 7, 7.5, 13, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      // Red patterned apron over white blouse
-      ctx.fillStyle = '#DC2626';
-      ctx.beginPath();
-      ctx.roundRect(-12, -18, 24, 27, 6);
-      ctx.fill();
-      ctx.save();
-      ctx.clip();
-      ctx.fillStyle = '#FEF08A';
-      for (let f = 0; f < 6; f++) {
-        ctx.beginPath();
-        ctx.arc(-8 + (f % 3) * 8, -10 + Math.floor(f / 3) * 12, 1.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-      ctx.beginPath();
-      ctx.roundRect(-12, -18, 24, 27, 6);
-      ctx.stroke();
-
-      // Sleeves & hands holding round bamboo steamer
-      ctx.fillStyle = '#D97706';
-      ctx.beginPath();
-      ctx.arc(0, -2, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FEF9C3';
-      ctx.beginPath();
-      ctx.arc(0, -3, 9, 0, Math.PI * 2);
-      ctx.fill();
-      // Steamed bun inside
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(0, -3, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Head with neat black bun & silver hairpin
-      ctx.fillStyle = '#FAD1B2';
-      ctx.beginPath();
-      ctx.arc(0, -25, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#1C1917';
-      ctx.beginPath();
-      ctx.arc(0, -35, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(-8, -36);
-      ctx.lineTo(8, -34);
-      ctx.stroke();
-
-      // Smiling eyes & rosy cheeks
-      ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.arc(-4, -25, 1.4, 0, Math.PI * 2);
-      ctx.arc(4, -25, 1.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#FCA5A5';
-      ctx.beginPath();
-      ctx.arc(-7, -22, 2.5, 0, Math.PI * 2);
-      ctx.arc(7, -22, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (id === 'cat_cafe') {
-      // Cat Cafe Manager (猫咖阿喵): Cozy cardigan hugging an adorable fat orange cat!
-      ctx.fillStyle = '#78350F';
-      ctx.beginPath();
-      ctx.roundRect(-8.5, 8, 7, 13, 3);
-      ctx.roundRect(1.5, 8, 7.5, 13, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      // Cream knitted cardigan
-      ctx.fillStyle = '#FEF3C7';
-      ctx.beginPath();
-      ctx.roundRect(-12, -18, 24, 27, 6);
-      ctx.fill();
-      ctx.stroke();
-
-      // Chubby orange cat in arms!
-      ctx.fillStyle = '#F97316';
-      ctx.beginPath();
-      ctx.ellipse(0, -5, 11, 8.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // Cat ears
-      ctx.beginPath();
-      ctx.moveTo(-8, -12);
-      ctx.lineTo(-4, -17);
-      ctx.lineTo(-2, -12);
-      ctx.moveTo(8, -12);
-      ctx.lineTo(4, -17);
-      ctx.lineTo(2, -12);
-      ctx.fill();
-      ctx.stroke();
-      // Cat sleepy face
-      ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.arc(-3, -6, 1, 0, Math.PI * 2);
-      ctx.arc(3, -6, 1, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Head with soft brown wavy hair
-      ctx.fillStyle = '#FAD1B2';
-      ctx.beginPath();
-      ctx.arc(0, -25, 10.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#92400E';
-      ctx.beginPath();
-      ctx.arc(0, -27, 12, Math.PI, 0);
-      ctx.arc(-9, -23, 4, 0, Math.PI * 2);
-      ctx.arc(9, -23, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Gentle smile
-      ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.arc(-3.5, -24.5, 1.4, 0, Math.PI * 2);
-      ctx.arc(3.5, -24.5, 1.4, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (id === 'skater_boy') {
-      // Skater Boy (滑板阿亮): Teal oversized hoodie, backward neon cap, holding vertical skateboard!
-      ctx.fillStyle = '#334155';
-      ctx.beginPath();
-      ctx.roundRect(-9, 8, 7.5, 13, 3);
-      ctx.roundRect(1.5, 8, 7.5, 13, 3);
-      ctx.fill();
-      ctx.stroke();
-
-      // High top skate shoes
-      ctx.fillStyle = '#0284C7';
-      ctx.beginPath();
-      ctx.roundRect(-10, 19, 8.5, 4.5, 2);
-      ctx.roundRect(1.5, 19, 8.5, 4.5, 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Teal streetwear hoodie
-      ctx.fillStyle = '#0D9488';
-      ctx.beginPath();
-      ctx.roundRect(-12, -18, 24, 27, 6);
-      ctx.fill();
-      ctx.stroke();
-
-      // Vertical graffiti skateboard held on right side
-      ctx.fillStyle = '#E11D48';
-      ctx.beginPath();
-      ctx.roundRect(12, -26, 7, 44, 3.5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FACC15';
-      ctx.fillRect(13, -12, 5, 14);
-      // Wheels
-      ctx.fillStyle = '#0F172A';
-      ctx.fillRect(10, -22, 3, 5);
-      ctx.fillRect(10, 11, 3, 5);
-
-      // Head with backward neon yellow snapback cap
-      ctx.fillStyle = '#FAD1B2';
-      ctx.beginPath();
-      ctx.arc(0, -25, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#FACC15';
-      ctx.beginPath();
-      ctx.arc(0, -28, 11.5, Math.PI * 1.05, Math.PI * 2.05);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillRect(-11, -29, 6, 4);
-
-      // Smirk & confident eyes
-      ctx.fillStyle = '#0F172A';
-      ctx.beginPath();
-      ctx.arc(-4, -25, 1.5, 0, Math.PI * 2);
-      ctx.arc(4, -25, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      // Office Lady Vivi: Sleek dark navy blazer, chic bob haircut, holding iced coffee tumbler!
-      ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.roundRect(-8, 7, 6.5, 14, 2.5);
-      ctx.roundRect(1.5, 7, 6.5, 14, 2.5);
-      ctx.fill();
-      ctx.stroke();
-
-      // Deep navy executive blazer with white V-neck silk blouse
-      ctx.fillStyle = '#0F172A';
-      ctx.beginPath();
-      ctx.roundRect(-11.5, -18, 23, 26, 5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FFFDF5';
-      ctx.beginPath();
-      ctx.moveTo(-5, -18);
-      ctx.lineTo(0, -9);
-      ctx.lineTo(5, -18);
-      ctx.closePath();
-      ctx.fill();
-
-      // Gold lapel brooch
-      ctx.fillStyle = '#FACC15';
-      ctx.beginPath();
-      ctx.arc(-6, -12, 1.8, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Holding cold-brew iced coffee cup in hand
-      ctx.fillStyle = '#78350F';
-      ctx.beginPath();
-      ctx.roundRect(10, -11, 7, 13, 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#34D399';
-      ctx.fillRect(13, -17, 1.8, 7);
-
-      // Head with stylish modern dark bob hairstyle
-      ctx.fillStyle = '#FAD1B2';
-      ctx.beginPath();
-      ctx.arc(0, -25, 10.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#18181B';
-      ctx.beginPath();
-      ctx.arc(0, -27, 11.5, Math.PI * 0.9, Math.PI * 2.1);
-      ctx.lineTo(11, -19);
-      ctx.lineTo(7, -19);
-      ctx.lineTo(-7, -19);
-      ctx.lineTo(-11, -19);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Pearl earring
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(9.5, -23, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Refined eyes
-      ctx.fillStyle = '#1E293B';
-      ctx.beginPath();
-      ctx.arc(-3.5, -24.5, 1.4, 0, Math.PI * 2);
-      ctx.arc(3.5, -24.5, 1.4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    ctx.restore();
+    drawNpcWithSkeleton(ctx, x, y, id, scale, waving, time, actionMode, phaseSeed);
   }
 
   /**

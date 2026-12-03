@@ -10,13 +10,19 @@
 
 import {
   INITIAL_NEIGHBORS,
+  LevelConfig,
   NeighborId,
   PARCEL_DEST_PREFS,
+  PARCEL_PATIENCE,
   PARCEL_TEMPLATES,
   PICKUP_CANDIDATE_TYPES,
   PICKUP_MAX_SELECT,
   ParcelType,
+  ParcelUrgency,
+  RIDER_TITLES,
+  RiderRankTier,
   RouteColor,
+  URGENCY_PROFILES,
 } from './GameConfig';
 import { ParcelInstance } from './PackingSystem';
 
@@ -27,24 +33,99 @@ export class PickupSystem {
   public selected: boolean[] = [];
   public maxSelect: number = PICKUP_MAX_SELECT;
 
-  /** Builds a fresh shelf: one oversized parcel, guaranteed variety, random colours & order. */
-  public init(freshBonusSec: number, fragileExtraDurability: number): void {
-    const types: ParcelType[] = [...PICKUP_CANDIDATE_TYPES];
+  /** Builds a fresh shelf scaled by rider rank and active level config (tutorial Lv1-3 & Lv4+ 3D difficulty). */
+  public init(
+    freshBonusSec: number,
+    fragileExtraDurability: number,
+    rank: RiderRankTier = RIDER_TITLES[0],
+    levelCfg?: LevelConfig
+  ): void {
+    this.maxSelect = levelCfg?.level === 1 ? Math.min(rank.maxSelect, 4) : rank.maxSelect;
+    const targetShelfCount = levelCfg?.shelfMix
+      ? Math.max(levelCfg.shelfMix.length, Math.min(12, rank.shelfCount))
+      : Math.max(6, Math.min(12, rank.shelfCount));
+
+    const awkwardPool: ParcelType[] = ['fragile', 'fresh', 'long', 'fragile', 'fresh', 'fan'];
+    const calmPool: ParcelType[] = ['normal', 'fresh', 'fragile', 'normal', 'long', 'fresh'];
+    const awkwardRate = levelCfg?.awkwardParcelRate ?? 0.35;
+
+    let types: ParcelType[];
+    if (levelCfg?.shelfMix) {
+      const extraNeeded = Math.max(0, targetShelfCount - levelCfg.shelfMix.length);
+      const fillPool = levelCfg.level === 1 ? calmPool : awkwardPool;
+      types = [...levelCfg.shelfMix, ...fillPool.slice(0, extraNeeded)];
+    } else if (targetShelfCount <= PICKUP_CANDIDATE_TYPES.length) {
+      const rest = PICKUP_CANDIDATE_TYPES.slice(1, targetShelfCount);
+      types = ['fan', ...rest];
+    } else {
+      const extraPool: ParcelType[] =
+        awkwardRate >= 0.55 ? awkwardPool : ['normal', 'fresh', 'fragile', 'long', 'fresh', 'normal'];
+      types = [
+        ...PICKUP_CANDIDATE_TYPES,
+        ...extraPool.slice(0, targetShelfCount - PICKUP_CANDIDATE_TYPES.length),
+      ];
+    }
+
+    // For Level 4+, upgrade some normal slots to awkward shapes (long/fragile/fresh) based on awkwardParcelRate
+    if (levelCfg && !levelCfg.isTutorial) {
+      for (let i = 0; i < types.length; i++) {
+        if (types[i] === 'normal' && Math.random() < awkwardRate) {
+          const alts: ParcelType[] = ['fragile', 'fresh', 'long'];
+          types[i] = alts[Math.floor(Math.random() * alts.length)];
+        }
+      }
+    }
+
     // Fisher-Yates shuffle so the shelf never reads the same twice.
     for (let i = types.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [types[i], types[j]] = [types[j], types[i]];
     }
 
+    // Roll urgencies combining Rider Rank perks and Level difficulty overrides
+    const lvPriority = levelCfg?.forcedUrgencyOdds?.priority;
+    const lvExpress = levelCfg?.forcedUrgencyOdds?.express;
+    const urgencies: ParcelUrgency[] = types.map((type) => {
+      const baseExpr = lvExpress !== undefined ? (lvExpress === 0 ? 0 : Math.max(rank.expressChance, lvExpress)) : rank.expressChance;
+      const basePrio = lvPriority !== undefined ? (lvPriority === 0 ? 0 : Math.max(rank.priorityChance, lvPriority)) : rank.priorityChance;
+      const expressOdds = type === 'fan' ? baseExpr * 0.35 : baseExpr;
+      const priorityOdds = type === 'fan' ? basePrio * 0.5 : basePrio;
+      const roll = Math.random();
+      if (roll < expressOdds) return 'express';
+      if (roll < expressOdds + priorityOdds) return 'priority';
+      return 'normal';
+    });
+
+    // Guarantee at least one urgent decision parcel on Level 2+ shelves (keep Level 1 pure normal!)
+    const allowForcedUrgent = !levelCfg || levelCfg.level >= 2;
+    if (allowForcedUrgent && !urgencies.some((u) => u !== 'normal') && types.length > 0) {
+      const candidateIdx = types.findIndex((t) => t !== 'fan');
+      const idx = candidateIdx >= 0 ? candidateIdx : 0;
+      const allowExpress = !levelCfg || (lvExpress ?? rank.expressChance) > 0;
+      urgencies[idx] = allowExpress && rank.expressChance >= 0.14 && Math.random() < 0.5 ? 'express' : 'priority';
+    }
+
     const colors: RouteColor[] = ['red', 'blue', 'yellow'];
-    const usedDestinations = new Set<NeighborId>();
+    const destUsage = new Map<NeighborId, number>();
     const allDestinations = INITIAL_NEIGHBORS.map((n) => n.id);
     this.candidates = types.map((type, idx) => {
       const tpl = PARCEL_TEMPLATES[type];
-      const destId = this.pickDestination(type, usedDestinations, allDestinations);
-      usedDestinations.add(destId);
-      const freshMax = tpl.freshTimer ? tpl.freshTimer + freshBonusSec : undefined;
+      const urgency = urgencies[idx];
+      const uProf = URGENCY_PROFILES[urgency];
+      const destId = this.pickDestination(type, destUsage, allDestinations);
+      destUsage.set(destId, (destUsage.get(destId) ?? 0) + 1);
+
+      const basePatience = PARCEL_PATIENCE[type];
+      const customPatience = Math.max(9, Math.round(basePatience * uProf.patienceMult));
+      const freshBase = tpl.freshTimer ? tpl.freshTimer + freshBonusSec : undefined;
+      const freshMax = freshBase
+        ? urgency === 'normal'
+          ? freshBase
+          : Math.max(10, Math.round(freshBase * uProf.patienceMult) + Math.round(freshBonusSec * 0.5))
+        : undefined;
       const fragMax = tpl.durability ? tpl.durability + fragileExtraDurability : undefined;
+      const tip = Math.round(tpl.tip * uProf.tipMult) + uProf.tipFlatBonus;
+
       return {
         id: `pick_${idx}_${Math.random().toString(36).slice(2, 6)}`,
         type,
@@ -53,7 +134,7 @@ export class PickupSystem {
         w: tpl.w,
         h: tpl.h,
         baseFee: tpl.baseFee,
-        tip: tpl.tip,
+        tip,
         freshTimer: freshMax,
         maxFreshTimer: freshMax,
         durability: fragMax,
@@ -61,22 +142,36 @@ export class PickupSystem {
         widthPenalty: tpl.widthPenalty,
         weight: tpl.weight ?? 1,
         destId,
+        urgency,
+        timeoutPenalty: uProf.timeoutPenalty,
+        customPatience,
         rotated: false,
       };
     });
     this.selected = this.candidates.map(() => false);
   }
 
-  /** Prefers a thematically matching neighbour, never reusing one on the same shelf. */
+  /** Prefers a thematically matching neighbour, spreading evenly if shelf exceeds 8 parcels. */
   private pickDestination(
     type: ParcelType,
-    used: Set<NeighborId>,
+    usage: Map<NeighborId, number>,
     allDestinations: NeighborId[]
   ): NeighborId {
-    const preferred = PARCEL_DEST_PREFS[type].find((id) => !used.has(id));
-    if (preferred) return preferred;
-    const fallback = allDestinations.find((id) => !used.has(id));
-    return fallback ?? allDestinations[0];
+    const unusedPref = PARCEL_DEST_PREFS[type].find((id) => (usage.get(id) ?? 0) === 0);
+    if (unusedPref) return unusedPref;
+    const unusedAny = allDestinations.find((id) => (usage.get(id) ?? 0) === 0);
+    if (unusedAny) return unusedAny;
+    // When > 8 parcels exist on shelf, choose least-used destination
+    let best = allDestinations[0];
+    let minCount = usage.get(best) ?? 0;
+    for (const id of allDestinations) {
+      const c = usage.get(id) ?? 0;
+      if (c < minCount) {
+        minCount = c;
+        best = id;
+      }
+    }
+    return best;
   }
 
   public get count(): number {

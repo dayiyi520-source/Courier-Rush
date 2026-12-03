@@ -56,12 +56,48 @@ export class SoundManager {
     this.play('seal');
   }
 
+  public playTimeout(): void {
+    this.play('timeout');
+  }
+
+  public playAlert(): void {
+    this.play('alert');
+  }
+
+  public playTape(): void {
+    this.play('tape');
+  }
+
+  public playDoorbell(): void {
+    this.play('doorbell');
+  }
+
+  public playBark(): void {
+    this.play('bark');
+  }
+
   public setMuted(muted: boolean): void {
     platform.setMuted(muted);
   }
 
   public isMuted(): boolean {
     return platform.getMuted();
+  }
+
+  public setBgmEnabled(enabled: boolean): void {
+    platform.setBgmEnabled(enabled);
+  }
+
+  public isBgmEnabled(): boolean {
+    return platform.getBgmEnabled();
+  }
+
+  public setSfxEnabled(enabled: boolean): void {
+    platform.setSfxEnabled(enabled);
+  }
+
+  public isSfxEnabled(): boolean {
+    return platform.getSfxEnabled();
   }
 }
 

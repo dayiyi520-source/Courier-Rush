@@ -4,7 +4,7 @@
  * 100% full-load detection, and smart auto-packing.
  */
 
-import { NeighborId, PARCEL_TEMPLATES, ParcelType, RouteColor } from './GameConfig';
+import { NeighborId, PARCEL_TEMPLATES, ParcelType, ParcelUrgency, RouteColor } from './GameConfig';
 
 export interface ParcelInstance {
   id: string;
@@ -24,6 +24,12 @@ export interface ParcelInstance {
   weight?: number;
   /** Chosen drop-off neighbour (assigned on the pickup shelf). */
   destId?: NeighborId;
+  /** Urgency tier: normal, priority (★优先), or express (⚡加急). */
+  urgency?: ParcelUrgency;
+  /** Fine deducted if a priority/express customer times out before delivery. */
+  timeoutPenalty?: number;
+  /** Override patience seconds computed for priority/express parcels. */
+  customPatience?: number;
   rotated: boolean;
 }
 
@@ -52,6 +58,7 @@ export class PackingSystem {
   public rows: number = 3;
   public tray: ParcelInstance[] = [];
   public placed: PlacedParcel[] = [];
+  public blockedCells: { gx: number; gy: number }[] = [];
   public selectedTrayIndex: number | null = null;
   public selectedPlacedIndex: number | null = null;
   public lastSynergyFlash: number = 0;
@@ -98,6 +105,8 @@ export class PackingSystem {
         maxDurability: fragMax,
         widthPenalty: tpl.widthPenalty,
         weight: tpl.weight ?? 1,
+        urgency: 'normal',
+        timeoutPenalty: 0,
         rotated: false,
       });
     });
@@ -112,20 +121,45 @@ export class PackingSystem {
    * Loads an explicit list of parcels (chosen on the pickup shelf) into the tray.
    * Unlike init(), it never generates extra parcels: the player owns this decision.
    */
-  public loadParcels(parcels: ParcelInstance[], cols: number, rows: number): void {
+  public loadParcels(
+    parcels: ParcelInstance[],
+    cols: number,
+    rows: number,
+    blockedCells: { gx: number; gy: number }[] = []
+  ): void {
     this.cols = cols;
     this.rows = rows;
     this.placed = [];
     this.tray = parcels.map((p) => ({ ...p }));
+    const seen = new Set<string>();
+    this.blockedCells = [];
+    for (const c of blockedCells) {
+      if (c.gx >= 0 && c.gx < cols && c.gy >= 0 && c.gy < rows) {
+        const key = `${c.gx},${c.gy}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          this.blockedCells.push({ gx: c.gx, gy: c.gy });
+        }
+      }
+    }
     this.selectedTrayIndex = this.tray.length > 0 ? 0 : null;
     this.selectedPlacedIndex = null;
     this.lastSynergyFlash = 0;
+  }
+
+  public isCellBlocked(gx: number, gy: number): boolean {
+    return this.blockedCells.some((c) => c.gx === gx && c.gy === gy);
   }
 
   public getOccupiedGrid(ignorePlacedIndex: number = -1): (number | null)[][] {
     const grid: (number | null)[][] = Array.from({ length: this.rows }, () =>
       Array.from({ length: this.cols }, () => null)
     );
+    for (const cell of this.blockedCells) {
+      if (cell.gy >= 0 && cell.gy < this.rows && cell.gx >= 0 && cell.gx < this.cols) {
+        grid[cell.gy][cell.gx] = -2;
+      }
+    }
     this.placed.forEach((item, idx) => {
       if (idx === ignorePlacedIndex) return;
       for (let dy = 0; dy < item.parcel.h; dy++) {
@@ -298,7 +332,7 @@ export class PackingSystem {
     for (let y = 0; y < this.rows; y++) {
       for (let x = 0; x < this.cols; x++) {
         const idxA = grid[y][x];
-        if (idxA === null) continue;
+        if (idxA === null || idxA < 0) continue;
         const neighbors = [
           [x + 1, y],
           [x, y + 1],
@@ -306,7 +340,7 @@ export class PackingSystem {
         for (const [nx, ny] of neighbors) {
           if (nx < this.cols && ny < this.rows) {
             const idxB = grid[ny][nx];
-            if (idxB !== null && idxB !== idxA) {
+            if (idxB !== null && idxB >= 0 && idxB !== idxA) {
               const pA = this.placed[idxA];
               const pB = this.placed[idxB];
               if (pA.parcel.colorCategory === pB.parcel.colorCategory) {
@@ -335,7 +369,8 @@ export class PackingSystem {
   }
 
   public computeStats(colorBonusRate: number, fullLoadMoneyBonus: number): PackingStats {
-    const totalCells = this.cols * this.rows;
+    const rawCells = this.cols * this.rows;
+    const totalCells = Math.max(1, rawCells - this.blockedCells.length);
     let usedCells = 0;
     let baseFreight = 0;
     let baseTip = 0;
@@ -357,7 +392,7 @@ export class PackingSystem {
     return {
       usedCells,
       totalCells,
-      fillRatio: totalCells > 0 ? usedCells / totalCells : 0,
+      fillRatio: totalCells > 0 ? Math.min(1, usedCells / totalCells) : 0,
       isFull,
       synergyPairs,
       baseFreight,

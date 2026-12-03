@@ -26,7 +26,12 @@ export type SoundName =
   | 'pickup'
   | 'upgrade'
   | 'victory'
-  | 'combo';
+  | 'combo'
+  | 'timeout'
+  | 'alert'
+  | 'tape'
+  | 'doorbell'
+  | 'bark';
 
 export interface OffscreenCanvasSurface {
   canvas: HTMLCanvasElement;
@@ -53,6 +58,15 @@ export class PlatformAdapter {
   private ctx: CanvasRenderingContext2D | null = null;
   private audioCtx: AudioContext | null = null;
   private isMuted: boolean = false;
+  private bgmEnabled: boolean = true;
+  private sfxEnabled: boolean = true;
+  private reducedMotion: boolean = false;
+  private highContrast: boolean = false;
+  private isAppHidden: boolean = false;
+  private bgmTimer: number = 0;
+  private bgmStep: number = 0;
+  private bgmMode: 'off' | 'lobby' | 'driving' = 'off';
+  private humTimer: number = 0;
   private isPointerDown: boolean = false;
 
   private hideListeners: (() => void)[] = [];
@@ -96,14 +110,16 @@ export class PlatformAdapter {
         this.ensureCanvasCompat(this.ctx);
         this.ctx.imageSmoothingEnabled = true;
       }
-      this.isMuted = this.loadData('muted', false);
+      this.loadAudioAndAccessibilitySettings();
       this.setupInputListeners();
       WX.onHide?.(() => {
+        this.isAppHidden = true;
         this.isPointerDown = false;
         this.keyListeners.blur.forEach((cb) => cb());
         this.hideListeners.forEach((cb) => cb());
       });
       WX.onShow?.(() => {
+        this.isAppHidden = false;
         this.showListeners.forEach((cb) => cb());
       });
       return;
@@ -124,8 +140,16 @@ export class PlatformAdapter {
       this.ctx.imageSmoothingEnabled = true;
     }
 
-    this.isMuted = this.loadData('muted', false);
+    this.loadAudioAndAccessibilitySettings();
     this.setupInputListeners();
+  }
+
+  private loadAudioAndAccessibilitySettings(): void {
+    this.isMuted = this.loadData('muted', false);
+    this.bgmEnabled = this.loadData('bgmEnabled', true);
+    this.sfxEnabled = this.loadData('sfxEnabled', true);
+    this.reducedMotion = this.loadData('reducedMotion', false);
+    this.highContrast = this.loadData('highContrast', false);
   }
 
   public getCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; width: number; height: number; dpr: number } | null {
@@ -301,10 +325,59 @@ export class PlatformAdapter {
   public setMuted(muted: boolean): void {
     this.isMuted = muted;
     this.saveData('muted', muted);
+    if (!muted) {
+      this.unlockAudio();
+    }
   }
 
   public getMuted(): boolean {
-    return this.isMuted;
+    return this.isMuted || (!this.bgmEnabled && !this.sfxEnabled);
+  }
+
+  public setBgmEnabled(enabled: boolean): void {
+    this.bgmEnabled = enabled;
+    this.saveData('bgmEnabled', enabled);
+    if (enabled) {
+      this.isMuted = false;
+      this.saveData('muted', false);
+      this.unlockAudio();
+    }
+  }
+
+  public getBgmEnabled(): boolean {
+    return !this.isMuted && this.bgmEnabled;
+  }
+
+  public setSfxEnabled(enabled: boolean): void {
+    this.sfxEnabled = enabled;
+    this.saveData('sfxEnabled', enabled);
+    if (enabled) {
+      this.isMuted = false;
+      this.saveData('muted', false);
+      this.unlockAudio();
+    }
+  }
+
+  public getSfxEnabled(): boolean {
+    return !this.isMuted && this.sfxEnabled;
+  }
+
+  public setReducedMotion(enabled: boolean): void {
+    this.reducedMotion = enabled;
+    this.saveData('reducedMotion', enabled);
+  }
+
+  public getReducedMotion(): boolean {
+    return this.reducedMotion;
+  }
+
+  public setHighContrast(enabled: boolean): void {
+    this.highContrast = enabled;
+    this.saveData('highContrast', enabled);
+  }
+
+  public getHighContrast(): boolean {
+    return this.highContrast;
   }
 
   /**
@@ -347,8 +420,7 @@ export class PlatformAdapter {
     this.vibrate([120, 50, 160]);
   }
 
-  public playSound(name: SoundName): void {
-    if (this.isMuted) return;
+  private ensureAudioContext(): AudioContext | null {
     try {
       if (!this.audioCtx) {
         if (this.isWxGame && WX) {
@@ -364,12 +436,163 @@ export class PlatformAdapter {
           }
         }
       }
-      if (!this.audioCtx) return;
-      if (this.audioCtx.state === 'suspended') {
+      if (this.audioCtx && this.audioCtx.state === 'suspended') {
         void this.audioCtx.resume();
       }
+      return this.audioCtx;
+    } catch {
+      return null;
+    }
+  }
 
-      const ctx = this.audioCtx;
+  public unlockAudio(): void {
+    this.ensureAudioContext();
+  }
+
+  /**
+   * Frame-driven cheerful Guochao pentatonic/pop procedural BGM synthesizer.
+   * Zero external assets — runs cleanly on both Web Audio and WeChat Mini Game.
+   */
+  public tickBgm(dt: number, mode: 'off' | 'lobby' | 'driving'): void {
+    if (mode !== this.bgmMode) {
+      this.bgmMode = mode;
+      if (mode === 'off') {
+        this.bgmTimer = 0;
+        return;
+      }
+    }
+    if (mode === 'off' || this.isMuted || !this.bgmEnabled || this.isAppHidden) {
+      return;
+    }
+    const ctx = this.audioCtx;
+    if (!ctx || ctx.state === 'suspended') return;
+
+    const stepInterval = mode === 'driving' ? 0.145 : 0.215;
+    this.bgmTimer += dt;
+    if (this.bgmTimer < stepInterval) return;
+    this.bgmTimer %= stepInterval;
+
+    try {
+      const now = ctx.currentTime;
+      const step = this.bgmStep % 32;
+      this.bgmStep = (this.bgmStep + 1) % 32;
+
+      // Cheerful C-major pentatonic upbeat melody (Lobby & Driving variations)
+      const lobbyLead: number[] = [
+        523.25, 0, 659.25, 783.99, 659.25, 587.33, 523.25, 0,
+        587.33, 659.25, 783.99, 880.0, 783.99, 0, 659.25, 587.33,
+        523.25, 659.25, 783.99, 1046.5, 880.0, 783.99, 659.25, 0,
+        587.33, 659.25, 523.25, 0, 392.0, 440.0, 523.25, 0,
+      ];
+      const drivingLead: number[] = [
+        523.25, 659.25, 783.99, 1046.5, 880.0, 783.99, 659.25, 783.99,
+        698.46, 880.0, 1046.5, 880.0, 783.99, 659.25, 587.33, 659.25,
+        783.99, 1046.5, 1174.66, 1046.5, 880.0, 783.99, 659.25, 523.25,
+        587.33, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33, 523.25,
+      ];
+      // Bouncy C - Am - F - G bass roots
+      const bassRoots = [130.81, 130.81, 220.0, 220.0, 174.61, 174.61, 196.0, 196.0];
+      const leadFreq = (mode === 'driving' ? drivingLead : lobbyLead)[step];
+
+      const scheduleTone = (
+        type: OscillatorType,
+        freq: number,
+        dur: number,
+        vol: number,
+        endFreq?: number
+      ) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (endFreq && endFreq !== freq) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + dur);
+        }
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(vol, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.01);
+      };
+
+      if (leadFreq > 0) {
+        scheduleTone(
+          'triangle',
+          leadFreq,
+          mode === 'driving' ? 0.12 : 0.17,
+          mode === 'driving' ? 0.044 : 0.036
+        );
+      }
+
+      // Bouncy off-beat / downbeat bassline
+      if (step % 2 === 0) {
+        const root = bassRoots[Math.floor(step / 4) % bassRoots.length];
+        const bassFreq = step % 4 === 2 ? root * 1.5 : root;
+        scheduleTone('sine', bassFreq, mode === 'driving' ? 0.13 : 0.18, 0.042);
+      }
+
+      // Cheerful light woodblock tick on driving offbeats
+      if (mode === 'driving' && step % 2 === 1) {
+        scheduleTone('sine', step % 4 === 3 ? 1320 : 980, 0.025, 0.015, 620);
+      }
+    } catch {
+      // Ignore Web Audio transient errors
+    }
+  }
+
+  /**
+   * Subtle procedural electric scooter motor hum modulated by speed & throttle.
+   */
+  public tickScooterHum(dt: number, active: boolean, speed: number, isAccelerating: boolean): void {
+    if (!active || speed < 25 || this.isMuted || !this.sfxEnabled || this.isAppHidden) {
+      this.humTimer = 0;
+      return;
+    }
+    const ctx = this.audioCtx;
+    if (!ctx || ctx.state === 'suspended') return;
+
+    this.humTimer += dt;
+    if (this.humTimer < 0.095) return;
+    this.humTimer %= 0.095;
+
+    try {
+      const now = ctx.currentTime;
+      const speedNorm = Math.max(0, Math.min(1.5, speed / 240));
+      const baseFreq = 76 + speedNorm * 68 + (isAccelerating ? 26 : 0);
+      const vol = (isAccelerating ? 0.024 : 0.014) * Math.min(1, 0.45 + speedNorm * 0.55);
+
+      const osc = ctx.createOscillator();
+      const overtone = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(baseFreq, now);
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(baseFreq * 2.02, now);
+
+      gain.gain.setValueAtTime(0.0008, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.025);
+      gain.gain.linearRampToValueAtTime(0.0008, now + 0.11);
+
+      osc.connect(gain);
+      overtone.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      overtone.start(now);
+      osc.stop(now + 0.12);
+      overtone.stop(now + 0.12);
+    } catch {
+      // Ignore Web Audio transient errors
+    }
+  }
+
+  public playSound(name: SoundName): void {
+    if (this.isMuted || !this.sfxEnabled) return;
+    try {
+      const ctx = this.ensureAudioContext();
+      if (!ctx) return;
+
       const now = ctx.currentTime;
 
       const tone = (
@@ -429,6 +652,14 @@ export class PlatformAdapter {
         case 'combo':
           tone('sine', 660, 990, now, 0.1, 0.12);
           break;
+        case 'timeout':
+          tone('sawtooth', 392, 261.63, now, 0.14, 0.16);
+          tone('sawtooth', 293.66, 196.0, now + 0.13, 0.2, 0.16);
+          break;
+        case 'alert':
+          tone('square', 880, 960, now, 0.08, 0.11);
+          tone('square', 1174.66, 1240, now + 0.11, 0.12, 0.13);
+          break;
         case 'crash': {
           const bufferSize = Math.floor(ctx.sampleRate * 0.22);
           const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
@@ -468,6 +699,46 @@ export class PlatformAdapter {
             tone('triangle', freq, freq, now + idx * 0.09, 0.28, 0.16);
           });
           break;
+        case 'tape': {
+          // Crisp sticky packing-tape rip & seal snap
+          const bufferSize = Math.floor(ctx.sampleRate * 0.14);
+          const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            const env = i < bufferSize * 0.2 ? i / (bufferSize * 0.2) : 1 - i / bufferSize;
+            data[i] = (Math.random() * 2 - 1) * env;
+          }
+          const noise = ctx.createBufferSource();
+          noise.buffer = buffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(2400, now);
+          filter.frequency.exponentialRampToValueAtTime(4200, now + 0.12);
+          filter.Q.value = 1.8;
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.18, now);
+          gain.gain.exponentialRampToValueAtTime(0.005, now + 0.14);
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          noise.start(now);
+          tone('triangle', 920, 640, now + 0.1, 0.05, 0.1);
+          break;
+        }
+        case 'doorbell':
+          // Warm classic Ding-Dong apartment chime
+          tone('sine', 659.25, 656, now, 0.22, 0.16);
+          tone('triangle', 1318.5, 1310, now, 0.14, 0.05);
+          tone('sine', 523.25, 520, now + 0.16, 0.34, 0.18);
+          tone('triangle', 1046.5, 1040, now + 0.16, 0.2, 0.05);
+          break;
+        case 'bark':
+          // Playful double "Woof! Woof!" street puppy bark
+          tone('sawtooth', 390, 210, now, 0.08, 0.13);
+          tone('triangle', 520, 260, now, 0.07, 0.08);
+          tone('sawtooth', 430, 225, now + 0.12, 0.09, 0.14);
+          tone('triangle', 560, 280, now + 0.12, 0.08, 0.09);
+          break;
       }
     } catch {
       // Audio playback blocked before user gesture
@@ -493,6 +764,7 @@ export class PlatformAdapter {
     if (this.isWxGame && WX) {
       let lastTouchPos: PointerEventData = { x: 0, y: 0, isTouch: true };
       const onTouchStart = (e: any) => {
+        this.unlockAudio();
         const t = e.touches?.[0];
         if (!t) return;
         this.isPointerDown = true;
@@ -528,6 +800,7 @@ export class PlatformAdapter {
     let lastTouchPos: PointerEventData = { x: 0, y: 0, isTouch: true };
 
     const onTouchStart = (e: TouchEvent) => {
+      this.unlockAudio();
       if (e.touches.length > 0) {
         const t = e.touches[0];
         lastTouchPos = this.toLogicalPos(t.clientX, t.clientY, true);
@@ -554,6 +827,7 @@ export class PlatformAdapter {
     };
 
     const onMouseDown = (e: MouseEvent) => {
+      this.unlockAudio();
       this.isPointerDown = true;
       const pos = this.toLogicalPos(e.clientX, e.clientY, false);
       this.pointerListeners.start.forEach((cb) => cb(pos));
@@ -573,6 +847,7 @@ export class PlatformAdapter {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      this.unlockAudio();
       this.keyListeners.down.forEach((cb) => cb(e.key));
     };
 
@@ -583,6 +858,10 @@ export class PlatformAdapter {
     const onBlur = () => {
       this.isPointerDown = false;
       this.keyListeners.blur.forEach((cb) => cb());
+    };
+
+    const onVisibilityChange = () => {
+      this.isAppHidden = typeof document !== 'undefined' && document.hidden;
     };
 
     canvas.addEventListener('touchstart', onTouchStart, { passive: true });
@@ -596,6 +875,7 @@ export class PlatformAdapter {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     this.cleanupFns.push(() => {
       canvas.removeEventListener('touchstart', onTouchStart);
@@ -608,6 +888,7 @@ export class PlatformAdapter {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     });
   }
 

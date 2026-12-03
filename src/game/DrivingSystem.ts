@@ -8,8 +8,11 @@ import { ResourceManager } from './ResourceManager';
 import { spriteManager } from './SpriteManager';
 import {
   DistrictPhase,
+  INITIAL_NEIGHBORS,
+  NeighborId,
   NeighborProfile,
   ParcelType,
+  ParcelUrgency,
   PHASE_CONFIGS,
   RouteColor,
   WEATHER_MODIFIERS,
@@ -40,6 +43,8 @@ export interface RoadEntity {
   reward?: number;
   /** Live seconds of customer patience (updated by GameCore). */
   patienceSec?: number;
+  urgency?: ParcelUrgency;
+  timeoutPenalty?: number;
   cleared: boolean;
   grazed: boolean;
   scaredOffset: number; // for pedestrians scattered by horn
@@ -57,6 +62,9 @@ export interface GateOrderInfo {
   door: string;
   reward: number;
   patience: number;
+  urgency?: ParcelUrgency;
+  timeoutPenalty?: number;
+  plannedLane?: 0 | 2;
 }
 
 /** Screen-space route-choice banner content (left / right gate). */
@@ -68,6 +76,8 @@ export interface GateBannerSide {
   door: string;
   parcelName: string;
   reward: number;
+  urgency?: ParcelUrgency;
+  timeoutPenalty?: number;
 }
 
 export interface GateBanner {
@@ -193,6 +203,8 @@ export class DrivingSystem {
   } | null;
 
   private spawnTimer: number = 0;
+  private pickupSpawnTimer: number = 999;
+  private pickupSpawnInterval: number = 0;
   private zoneCounter: number = 0;
   private elapsedTime: number = 0;
 
@@ -246,7 +258,11 @@ export class DrivingSystem {
     );
   }
 
-  public init(phase: DistrictPhase, isFullLoad: boolean): void {
+  public init(
+    phase: DistrictPhase,
+    isFullLoad: boolean,
+    pickupConfig?: { intervalSec: number; guaranteeFirstAtSec?: number }
+  ): void {
     const cfg = PHASE_CONFIGS[phase];
     this.targetLane = 1;
     this.renderLaneX = 187.5;
@@ -262,6 +278,16 @@ export class DrivingSystem {
     this.hitstopTimer = 0;
     this.hitFlashTimer = 0;
     this.spawnTimer = 0.9;
+    if (pickupConfig && pickupConfig.intervalSec > 0) {
+      this.pickupSpawnInterval = pickupConfig.intervalSec;
+      this.pickupSpawnTimer =
+        pickupConfig.guaranteeFirstAtSec && pickupConfig.guaranteeFirstAtSec > 0
+          ? pickupConfig.guaranteeFirstAtSec
+          : pickupConfig.intervalSec * 0.68;
+    } else {
+      this.pickupSpawnInterval = 0;
+      this.pickupSpawnTimer = 999;
+    }
     this.zoneCounter = 0;
     this.elapsedTime = 0;
     this.gateBanner = null;
@@ -298,6 +324,8 @@ export class DrivingSystem {
     entity.destLabel = undefined;
     entity.door = undefined;
     entity.reward = undefined;
+    entity.urgency = undefined;
+    entity.timeoutPenalty = undefined;
 
     this.zoneCounter++;
     const isZone = forceKind !== undefined ? forceKind === 'zone' : Math.random() < 0.42;
@@ -372,6 +400,8 @@ export class DrivingSystem {
     entity.door = order.door;
     entity.reward = order.reward;
     entity.patienceSec = order.patience;
+    entity.urgency = order.urgency ?? 'normal';
+    entity.timeoutPenalty = order.timeoutPenalty ?? 0;
   }
 
   /**
@@ -401,7 +431,19 @@ export class DrivingSystem {
     }
 
     if (orders.length >= 2) {
-      const [a, b] = Math.random() < 0.5 ? [orders[0], orders[1]] : [orders[1], orders[0]];
+      let leftOrder = orders[0];
+      let rightOrder = orders[1];
+      if (orders[0].plannedLane === 2 && orders[1].plannedLane !== 2) {
+        leftOrder = orders[1];
+        rightOrder = orders[0];
+      } else if (orders[1].plannedLane === 0 && orders[0].plannedLane !== 0) {
+        leftOrder = orders[1];
+        rightOrder = orders[0];
+      } else if (orders[0].plannedLane === undefined && orders[1].plannedLane === undefined && Math.random() < 0.5) {
+        leftOrder = orders[1];
+        rightOrder = orders[0];
+      }
+      const [a, b] = [leftOrder, rightOrder];
       this.spawnGate(0, a);
       this.spawnGate(2, b);
       this.gateBanner = {
@@ -413,6 +455,8 @@ export class DrivingSystem {
           door: a.door,
           parcelName: a.parcelName,
           reward: a.reward,
+          urgency: a.urgency,
+          timeoutPenalty: a.timeoutPenalty,
         },
         right: {
           lane: 2,
@@ -422,14 +466,16 @@ export class DrivingSystem {
           door: b.door,
           parcelName: b.parcelName,
           reward: b.reward,
+          urgency: b.urgency,
+          timeoutPenalty: b.timeoutPenalty,
         },
         timer: 6.0,
       };
     } else {
       const order = orders[0];
-      const lane = Math.random() < 0.5 ? 0 : 2;
+      const lane = order.plannedLane !== undefined ? order.plannedLane : Math.random() < 0.5 ? 0 : 2;
       this.spawnGate(lane, order);
-      const side = {
+      const side: GateBannerSide = {
         lane,
         orderId: order.orderId,
         label: order.destLabel,
@@ -437,6 +483,8 @@ export class DrivingSystem {
         door: order.door,
         parcelName: order.parcelName,
         reward: order.reward,
+        urgency: order.urgency,
+        timeoutPenalty: order.timeoutPenalty,
       };
       this.gateBanner = { left: lane === 0 ? side : null, right: lane === 2 ? side : null, timer: 6.0 };
     }
@@ -632,7 +680,8 @@ export class DrivingSystem {
     weather: WeatherType,
     vehicleSpeedMult: number,
     isFullLoad: boolean,
-    hasLongWidthPenalty: boolean
+    hasLongWidthPenalty: boolean,
+    districtSpeedScale: number = 1.0
   ): DrivingStepEvents {
     const events: DrivingStepEvents = {};
     this.elapsedTime += dt;
@@ -668,12 +717,37 @@ export class DrivingSystem {
     const cfg = PHASE_CONFIGS[phase];
 
     const fullMult = isFullLoad ? cfg.fullLoadSpeedMult : 1.0;
-    let targetSpeed = cfg.cruiseSpeed * vehicleSpeedMult * fullMult;
-    if (this.isAccelerating) targetSpeed = cfg.boostSpeed * vehicleSpeedMult * fullMult;
-    else if (this.isBraking) targetSpeed = cfg.brakeSpeed * vehicleSpeedMult;
+    const gustPulse = Math.max(0, Math.sin(this.elapsedTime * 1.35));
+    const weatherDrag =
+      weather === 'sandstorm'
+        ? 0.84 - gustPulse * 0.04
+        : weather === 'gale'
+        ? 0.89 - gustPulse * 0.025
+        : weather === 'rainy'
+        ? 0.91
+        : weather === 'rush_hour'
+        ? 0.97
+        : 1.0;
+    const boostDrag =
+      weather === 'sandstorm'
+        ? 0.90
+        : weather === 'gale'
+        ? 0.94
+        : weather === 'rainy'
+        ? 0.96
+        : 1.0;
+    const brakeDrag =
+      weather === 'sandstorm' ? 0.92 : weather === 'gale' ? 0.95 : 1.0;
+
+    let targetSpeed = cfg.cruiseSpeed * districtSpeedScale * vehicleSpeedMult * fullMult * weatherDrag;
+    if (this.isAccelerating) {
+      targetSpeed = cfg.boostSpeed * districtSpeedScale * vehicleSpeedMult * fullMult * boostDrag;
+    } else if (this.isBraking) {
+      targetSpeed = cfg.brakeSpeed * districtSpeedScale * vehicleSpeedMult * brakeDrag;
+    }
 
     const traction = WEATHER_MODIFIERS[weather].traction;
-    const gripFactor = 0.45 + 0.55 * traction;
+    const gripFactor = 0.35 + 0.65 * traction;
     this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 8 * gripFactor);
     this.trackScrollY += this.speed * dt * 1.45;
 
@@ -682,6 +756,27 @@ export class DrivingSystem {
     if (this.spawnTimer <= 0) {
       this.spawnTimer = cfg.spawnInterval * (2.1 + Math.random() * 0.75);
       this.spawnGatePair();
+    }
+
+    // Spawn roadside temporary pickup point ('pickup_point') for Level 3+ composite route decisions
+    if (this.pickupSpawnInterval > 0) {
+      this.pickupSpawnTimer -= dt * (this.speed / cfg.cruiseSpeed);
+      if (this.pickupSpawnTimer <= 0) {
+        let hasActivePickup = false;
+        let hasTopGate = false;
+        this.entityPool.forEachActive((ent) => {
+          if (ent.kind === 'zone' && ent.zoneType === 'pickup_point' && !ent.cleared) hasActivePickup = true;
+          if (ent.gate && ent.y < HORIZON_Y + 95) hasTopGate = true;
+        });
+        if (!hasActivePickup && !hasTopGate) {
+          const laneChoices = [0, 1, 2];
+          const lane = laneChoices[Math.floor(Math.random() * laneChoices.length)];
+          this.spawnRoadEntity(HORIZON_Y + 8, 'zone', 'pickup_point', lane);
+          this.pickupSpawnTimer = this.pickupSpawnInterval * (0.9 + Math.random() * 0.3);
+        } else {
+          this.pickupSpawnTimer = 0.9;
+        }
+      }
     }
 
     if (this.gateBanner) {
@@ -950,7 +1045,18 @@ export class DrivingSystem {
       let routeTitleColor = isDelivery ? '#15803D' : '#B45309';
 
       if (isDelivery) {
-        if (ent.targetRouteColor === 'red') {
+        if (ent.urgency === 'express') {
+          const urgentPulse = 0.7 + Math.sin(this.elapsedTime * 12) * 0.3;
+          routeBorder = '#EF4444';
+          routeGlow = `rgba(239, 68, 68, ${0.46 * urgentPulse})`;
+          routeBadge = '[⚡加急]';
+          routeTitleColor = '#DC2626';
+        } else if (ent.urgency === 'priority') {
+          routeBorder = '#F59E0B';
+          routeGlow = `rgba(245, 158, 11, ${0.42 * glowPulse})`;
+          routeBadge = '[★优先]';
+          routeTitleColor = '#D97706';
+        } else if (ent.targetRouteColor === 'red') {
           routeBorder = '#F87171';
           routeGlow = `rgba(239, 68, 68, ${0.35 * glowPulse})`;
           routeBadge = '[红急送]';
@@ -972,7 +1078,7 @@ export class DrivingSystem {
       ctx.save();
       ctx.fillStyle = routeGlow;
       ctx.strokeStyle = routeBorder;
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = ent.urgency === 'express' ? 4.0 : 3.2;
 
       ctx.beginPath();
       ctx.moveTo(-46, -34);
@@ -998,13 +1104,35 @@ export class DrivingSystem {
       ctx.font = 'bold 11px sans-serif';
       ctx.textAlign = 'center';
       if (isDelivery && ent.gate) {
+        if (ent.urgency === 'express' || ent.urgency === 'priority') {
+          // Urgent crown pill above gate landing pad
+          ctx.fillStyle = ent.urgency === 'express' ? '#DC2626' : '#D97706';
+          ctx.strokeStyle = '#FFFDF5';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.roundRect(-38, -48, 76, 17, 8.5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+          const secLeft = ent.patienceSec !== undefined ? `${ent.patienceSec}s` : '';
+          ctx.fillText(
+            `${ent.urgency === 'express' ? '⚡加急' : '★优先'} ${secLeft}`,
+            0,
+            -36.5
+          );
+        }
         // Gate sign: destination + door number (who & where), readable as you approach.
         ctx.fillStyle = '#FFFFFF';
         ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.fillText(`→ ${ent.destLabel || ent.customerName || '终点'}`, 0, -4);
-        ctx.fillStyle = '#FEF08A';
+        ctx.fillStyle = ent.urgency === 'express' ? '#FEE2E2' : '#FEF08A';
         ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.fillText(ent.door || '收件地址', 0, 13);
+        ctx.fillText(
+          ent.reward ? `${ent.door || '送达'} · ¥${ent.reward}` : ent.door || '收件地址',
+          0,
+          13
+        );
       } else if (isDelivery) {
         const pName = ent.targetParcelName || '加急包裹';
         ctx.fillText(`${routeBadge} ${pName}`, 0, -4);
@@ -1109,8 +1237,12 @@ export class DrivingSystem {
       }
       ctx.restore();
 
-      // 3. Waving Neighbor Character Beside Zone with Custom Callout!
-      const sideX = ent.lane === 0 ? -56 : 56;
+      // 3. Street Landmark Prop & Waving Neighbor Character Beside Zone
+      const sideDir = ent.lane === 0 ? -1 : 1;
+      const sideX = sideDir * 56;
+      if (isDelivery && ent.gate && ent.customerId) {
+        this.drawNeighborLandmark25D(ctx, sideDir * 78, ent.customerId, ent.door);
+      }
       ResourceManager.drawNeighborCharacter(
         ctx,
         sideX,
@@ -1249,7 +1381,7 @@ export class DrivingSystem {
         case 'pedestrian': {
           // Strolling neighbor with birdcage! Honk to scatter!
           const walkBob = ent.cleared ? 0 : Math.abs(Math.sin(this.elapsedTime * 7)) * -3;
-          ResourceManager.drawNeighborCharacter(ctx, 0, -6 + walkBob, 'grandpa', 1.05, false, this.elapsedTime);
+          ResourceManager.drawNeighborCharacter(ctx, 0, -6 + walkBob, 'grandpa', 1.05, false, this.elapsedTime, ent.cleared ? 'wave' : 'walk');
           if (!ent.cleared) {
             spriteManager.drawCelPanel(ctx, -22, -56, 44, 18, 9, '#FFFFFF', '#F3E8D6', 2.2);
             ctx.fillStyle = '#DC2626';
@@ -1281,6 +1413,200 @@ export class DrivingSystem {
         }
       }
     }
+
+    ctx.restore();
+  }
+
+  /**
+   * Renders a distinct 2.5D curb landmark & doorplate plaque beside gated delivery doors
+   * so players recognize regular customers' shops/apartments on sight by Run 3.
+   */
+  private drawNeighborLandmark25D(
+    ctx: CanvasRenderingContext2D,
+    lx: number,
+    customerId: NeighborId,
+    door?: string
+  ): void {
+    const nb = INITIAL_NEIGHBORS.find((n) => n.id === customerId);
+    const ink = spriteManager.inkColor;
+    const t = this.elapsedTime;
+    ctx.save();
+    ctx.translate(lx, -10);
+
+    // Base curb post / shop facade frame
+    ctx.fillStyle = 'rgba(42, 26, 16, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(0, 20, 20, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    switch (customerId) {
+      case 'cat_cafe': {
+        // Warm cafe awning + 胖橘猫耳牌
+        spriteManager.drawCelPanel(ctx, -18, -32, 36, 48, 6, '#FDE68A', '#D97706', 2);
+        ctx.fillStyle = '#FB923C';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-12, -34);
+        ctx.lineTo(-14, -44);
+        ctx.lineTo(-4, -36);
+        ctx.lineTo(4, -36);
+        ctx.lineTo(14, -44);
+        ctx.lineTo(12, -34);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, -25, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = ink;
+        ctx.fillRect(-5, -27, 2.2, 2.2);
+        ctx.fillRect(3, -27, 2.2, 2.2);
+        ctx.fillStyle = '#EC4899';
+        ctx.fillRect(-1.5, -23.5, 3, 2);
+        break;
+      }
+      case 'auntie_lin': {
+        // 蒸屉 stack + rising steam puffs
+        spriteManager.drawCelPanel(ctx, -16, -8, 32, 24, 5, '#FEF3C7', '#D6B37C', 2);
+        for (let tier = 0; tier < 3; tier++) {
+          const sy = -12 - tier * 8;
+          ctx.fillStyle = tier === 2 ? '#F59E0B' : '#E5C48D';
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.roundRect(-14, sy, 28, 7.5, 3);
+          ctx.fill();
+          ctx.stroke();
+        }
+        for (let s = 0; s < 3; s++) {
+          const rise = ((t * 1.6 + s * 0.35) % 1);
+          ctx.fillStyle = `rgba(255, 255, 255, ${0.85 * (1 - rise)})`;
+          ctx.beginPath();
+          ctx.arc(-6 + s * 6 + Math.sin(t * 4 + s) * 2, -30 - rise * 14, 3 + rise * 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      }
+      case 'programmer': {
+        // Apartment 204 window + green glowing code screen
+        spriteManager.drawCelPanel(ctx, -17, -34, 34, 50, 5, '#475569', '#1E293B', 2);
+        ctx.fillStyle = '#0F172A';
+        ctx.strokeStyle = '#34D399';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.roundRect(-12, -26, 24, 17, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#4ADE80';
+        ctx.fillRect(-9, -22, 12, 2);
+        ctx.fillRect(-9, -18, 17, 2);
+        ctx.fillRect(-9, -14, 9, 2);
+        break;
+      }
+      case 'mask_girl': {
+        // Balcony railing + lush green potted plant
+        spriteManager.drawCelPanel(ctx, -17, -28, 34, 44, 6, '#FCE7F3', '#F472B6', 2);
+        ctx.fillStyle = '#EA580C';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(-8, -6, 16, 12, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#22C55E';
+        for (let l = -1; l <= 1; l++) {
+          ctx.beginPath();
+          ctx.ellipse(l * 6, -13 - Math.abs(l) * -2, 5, 8, l * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'grandpa': {
+        // 红柱凉亭 pillar + swaying bamboo birdcage
+        ctx.fillStyle = '#DC2626';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2;
+        ctx.fillRect(-15, -36, 7, 52);
+        ctx.strokeRect(-15, -36, 7, 52);
+        ctx.fillStyle = '#B45309';
+        ctx.beginPath();
+        ctx.moveTo(-20, -34);
+        ctx.lineTo(0, -45);
+        ctx.lineTo(20, -34);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        const swing = Math.sin(t * 2.8) * 0.14;
+        ctx.save();
+        ctx.translate(6, -34);
+        ctx.rotate(swing);
+        ctx.fillStyle = '#FDE68A';
+        ctx.beginPath();
+        ctx.roundRect(-8, 6, 16, 17, 7);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+        break;
+      }
+      case 'coach': {
+        // Neon barbell gym sign ("铁馆")
+        spriteManager.drawCelPanel(ctx, -17, -34, 34, 50, 5, '#334155', '#0F172A', 2);
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-12, -16);
+        ctx.lineTo(12, -16);
+        ctx.stroke();
+        ctx.fillStyle = '#FB923C';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.6;
+        ctx.fillRect(-14, -23, 5, 14);
+        ctx.strokeRect(-14, -23, 5, 14);
+        ctx.fillRect(9, -23, 5, 14);
+        ctx.strokeRect(9, -23, 5, 14);
+        break;
+      }
+      case 'skater_boy': {
+        // Graffiti quarter-pipe ramp wedge + star decal
+        ctx.fillStyle = '#38BDF8';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-18, 14);
+        ctx.quadraticCurveTo(-4, 12, 16, -24);
+        ctx.lineTo(18, 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.arc(6, -2, 5, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'office_lady': {
+        // CBD Twin-tower glass entrance
+        spriteManager.drawCelPanel(ctx, -18, -38, 16, 54, 4, '#BAE6FD', '#0284C7', 1.8);
+        spriteManager.drawCelPanel(ctx, 2, -32, 16, 48, 4, '#E0F2FE', '#0369A1', 1.8);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.fillRect(-14, -30, 3, 28);
+        ctx.fillRect(6, -25, 3, 24);
+        break;
+      }
+    }
+
+    // Crisp doorplate / landmark badge above prop
+    const tagText = nb?.landmarkLabel || door || '驿站门口';
+    const pw = Math.max(46, tagText.length * 8.2 + 12);
+    spriteManager.drawCelPanel(ctx, -pw / 2, -55, pw, 15, 6, '#FFFBEB', '#D97706', 1.5);
+    ctx.fillStyle = '#78350F';
+    ctx.font = 'bold 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tagText, 0, -47.2, pw - 6);
 
     ctx.restore();
   }

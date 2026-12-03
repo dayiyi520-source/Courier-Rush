@@ -70,6 +70,28 @@ export class GameParticleSystem {
     }
   }
 
+  public emitWaterSpray(x: number, y: number, count: number = 4): void {
+    let spawned = 0;
+    for (const p of this.particles) {
+      if (p.active) continue;
+      p.active = true;
+      p.x = x + (Math.random() * 14 - 7);
+      p.y = y + (Math.random() * 6 - 3);
+      p.vx = (Math.random() * 2 - 1) * 52;
+      p.vy = -25 - Math.random() * 35;
+      p.size = 2.5 + Math.random() * 2.5;
+      p.color = Math.random() < 0.5 ? '#BAE6FD' : '#E0F2FE';
+      p.maxLife = 0.22 + Math.random() * 0.16;
+      p.life = p.maxLife;
+      p.type = 'spark';
+      p.spin = 0;
+      p.spinSpeed = 0;
+
+      spawned++;
+      if (spawned >= count) break;
+    }
+  }
+
   public emitSparks(x: number, y: number, count: number = 12): void {
     let spawned = 0;
     const sparkColors = ['#FACC15', '#FB923C', '#EF4444', '#FFFFFF'];

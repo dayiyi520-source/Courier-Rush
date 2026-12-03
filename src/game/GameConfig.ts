@@ -4,9 +4,10 @@
  */
 
 export type ParcelType = 'normal' | 'fresh' | 'fragile' | 'long' | 'fan';
+export type ParcelUrgency = 'normal' | 'priority' | 'express';
 export type RouteColor = 'red' | 'blue' | 'yellow';
 export type DistrictPhase = 'phase1' | 'phase2';
-export type WeatherType = 'sunny' | 'rainy' | 'rush_hour';
+export type WeatherType = 'sunny' | 'dusk' | 'rainy' | 'gale' | 'sandstorm' | 'rush_hour';
 
 export interface ParcelTemplate {
   type: ParcelType;
@@ -140,6 +141,14 @@ export type NeighborId =
   | 'skater_boy'
   | 'office_lady';
 
+export interface NeighborStoryChapter {
+  minDeliveries: number;
+  title: string;
+  line: string;
+  unboxLine: string;
+  unboxOutcome: 'delight' | 'cat_hijack' | 'oops';
+}
+
 export interface NeighborProfile {
   id: NeighborId;
   name: string;
@@ -150,6 +159,12 @@ export interface NeighborProfile {
   bio: string;
   favParcel: string;
   deliveries: number;
+  /** Consistent neighborhood side (0 = left curb, 2 = right curb) so players learn the street! */
+  preferredSide: 0 | 2;
+  /** Short architectural landmark tag rendered at the curb sign. */
+  landmarkLabel: string;
+  /** 4-chapter continuous storyline unlocked as delivery count grows. */
+  storyChapters: NeighborStoryChapter[];
 }
 
 export const INITIAL_NEIGHBORS: NeighborProfile[] = [
@@ -162,6 +177,14 @@ export const INITIAL_NEIGHBORS: NeighborProfile[] = [
     bio: '抱着笔记本蹲在巷口改 Bug，没有冰美式和奶茶活不下去。',
     favParcel: '冰爽奶茶',
     deliveries: 0,
+    preferredSide: 0,
+    landmarkLabel: '204室·绿光屏',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·深夜Bug', line: '终于来了！我的续命奶茶！', unboxLine: '插上吸管连改三个 Bug！', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·版本冲刺', line: '再晚 5 分钟服务器就要炸了！', unboxLine: '拆箱冰饮配键盘，稳住了！', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·上线庆功', line: '项目上线啦！给全组点双倍奶茶！', unboxLine: '全组举杯，好评直接拉满！', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·老街独游', line: '我辞职做独立游戏了，主角就照你画的！', unboxLine: '你已经被写进老街彩蛋里啦！', unboxOutcome: 'delight' },
+    ],
   },
   {
     id: 'mask_girl',
@@ -172,6 +195,14 @@ export const INITIAL_NEIGHBORS: NeighborProfile[] = [
     bio: '敷着绿色面膜也要下楼挥手接快递，永远在等草莓小蛋糕。',
     favParcel: '易碎蛋糕',
     deliveries: 0,
+    preferredSide: 0,
+    landmarkLabel: '3号·绿植阳台',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·睡衣签收', line: '我的草莓蛋糕——没压坏吧？', unboxLine: '打开盒子：奶油尖尖都还是立着的！', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·追剧夜宵', line: '面膜都要笑裂了，快给我拆开看看！', unboxLine: '一边敷面膜一边嗦甜品太幸福啦~', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·甜品副业', line: '我也开始烤蛋糕了，这批原料全靠你！', unboxLine: '顺手塞给你一块刚出炉的小酥饼！', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·巷口甜品铺', line: '清风巷 3 号甜品窗口今天开张啦！', unboxLine: '镇店草莓塔永远给小黄驴留一份！', unboxOutcome: 'delight' },
+    ],
   },
   {
     id: 'grandpa',
@@ -182,6 +213,14 @@ export const INITIAL_NEIGHBORS: NeighborProfile[] = [
     bio: '拎着鸟笼踩着拖鞋满街溜达，听到“嘀嘀”喇叭会立刻让路！',
     favParcel: '普通文件',
     deliveries: 0,
+    preferredSide: 2,
+    landmarkLabel: '红柱凉亭·鸟笼',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·凉亭急件', line: '小伙子，你这喇叭比我的画眉还响！', unboxLine: '戴上老花镜拆信：棋社决赛通知到喽！', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·新买鸟食', line: '慢点停！惊着我笼里的八哥啦！', unboxLine: '八哥探头啄开包装：谢谢小哥！', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·棋坛决战', line: '孙子寄的檀木象棋，今天赢定老李头！', unboxLine: '大爷拍箱叫好，棋盘直接摆上石桌！', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·老街名誉站长', line: '以后凉亭给你当歇脚点，水壶管够！', unboxLine: '大爷拎着鸟笼帮你指挥巷口交通！', unboxOutcome: 'delight' },
+    ],
   },
   {
     id: 'coach',
@@ -192,6 +231,14 @@ export const INITIAL_NEIGHBORS: NeighborProfile[] = [
     bio: '经常网购奇葩大件和吉他，每次收货都要秀一波二头肌。',
     favParcel: '奇葩吉他',
     deliveries: 0,
+    preferredSide: 2,
+    landmarkLabel: '铁馆·杠铃灯牌',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·重量测试', line: '这货塔够沉！小哥核心力量不错啊！', unboxLine: '单手举起大箱子做了三组弯举！', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·铁汉柔情', line: '吉他到了？练完卧推给大伙弹一首！', unboxLine: '扫弦一响，铁馆小哥全跟着唱！', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·街头义演', line: '周末老街联欢，就差这箱音响和装备！', unboxLine: '拆箱连线一次点亮，气氛燃爆！', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·终身 VIP', line: '单王以后就是铁馆荣誉教练，蛋白粉管饱！', unboxLine: '铁馆大门口挂上了你的小黄驴海报！', unboxOutcome: 'delight' },
+    ],
   },
   {
     id: 'auntie_lin',
@@ -202,6 +249,14 @@ export const INITIAL_NEIGHBORS: NeighborProfile[] = [
     bio: '清晨蒸屉腾腾热气香飘半条街，天天网购优质冷链生鲜与烘焙调料。',
     favParcel: '生鲜冷链',
     deliveries: 0,
+    preferredSide: 2,
+    landmarkLabel: '101号·热气蒸屉',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·晨光开笼', line: '趁热吃，姨在蒸屉给你留了大肉包！', unboxLine: '掀开保鲜箱：五花馅鲜得直冒冷气！', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·扩灶加笼', line: '这单真装得下！姨没看错人！', unboxLine: '秘制酱料一到位，排队都排到巷尾了！', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·骑手驿站', line: '以后冷风天来姨这儿免费喝热豆浆！', unboxLine: '蒸屉白雾扑面而来，浑身暖烘烘的！', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·老街味道', line: '食客都夸咱老街食材最新鲜，功劳有你一半！', unboxLine: '林姨把招牌鲜肉包命名成“飞毛腿包”！', unboxOutcome: 'delight' },
+    ],
   },
   {
     id: 'cat_cafe',
@@ -212,6 +267,14 @@ export const INITIAL_NEIGHBORS: NeighborProfile[] = [
     bio: '怀抱胖橘猫的温柔店长，隔三差五网购猫爬架、猫罐头和加急文件。',
     favParcel: '普通文件',
     deliveries: 0,
+    preferredSide: 0,
+    landmarkLabel: '8号·胖橘猫耳牌',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·纸箱诱惑', line: '别动！胖橘把你的快递箱占领了！', unboxLine: '刚拆开胶带，胖橘“咻”地钻进箱子里！', unboxOutcome: 'cat_hijack' },
+      { minDeliveries: 2, title: '第2幕·罐头危机', line: '全店猫咪盯着你车斗里的罐头呢！', unboxLine: '六只猫排排坐开箱验货，场面失控！', unboxOutcome: 'cat_hijack' },
+      { minDeliveries: 5, title: '第3幕·新添猫爬架', line: '今天组装新猫爬架，全靠你扛过来了！', unboxLine: '胖橘一跃登顶，顺手给你盖了个爪印！', unboxOutcome: 'cat_hijack' },
+      { minDeliveries: 10, title: '第4幕·老街猫盟', line: '胖橘认准你的喇叭声了，一听就坐门口等！', unboxLine: '猫咖门口立了“金牌御用骑士”立牌！', unboxOutcome: 'cat_hijack' },
+    ],
   },
   {
     id: 'skater_boy',
@@ -222,6 +285,14 @@ export const INITIAL_NEIGHBORS: NeighborProfile[] = [
     bio: '踩着涂鸦滑板在老街与CBD穿梭，最爱下单奇葩吉他与潮玩大件。',
     favParcel: '奇葩吉他',
     deliveries: 0,
+    preferredSide: 0,
+    landmarkLabel: '街角·涂鸦斜坡',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·新板面', line: '谢啦老哥！这箱子里是我的新板面！', unboxLine: '当场踢翻拆箱，踩上滑板炫了一圈！', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·压弯对决', line: '刚看你过弯压得比我滑板还帅！', unboxLine: '拆开潮玩轴承，夜场灯光下闪闪发亮！', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·街头涂鸦赛', line: '兄弟们都等着这箱喷漆和吉他开趴体！', unboxLine: '喷漆上墙！你的小黄驴也被画成潮牌涂鸦！', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·城市传奇', line: '咱俩一个走人行道一个飙车道，老街双绝！', unboxLine: '阿亮踩板给你领航，拉风到爆！', unboxOutcome: 'delight' },
+    ],
   },
   {
     id: 'office_lady',
@@ -232,6 +303,14 @@ export const INITIAL_NEIGHBORS: NeighborProfile[] = [
     bio: '西装干练踩着高跟鞋，每天下午准点号召全组下单冷链下午茶与奶茶续命。',
     favParcel: '冰爽奶茶',
     deliveries: 0,
+    preferredSide: 2,
+    landmarkLabel: '双子塔·28F玻璃门',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·下午茶救命', line: '电梯坏了，还好你准点送到 28 楼！', unboxLine: '拆开冰袋：杨枝甘露还挂着水珠！', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·跨部门拼单', line: '全层都跟你拼单，五星好评先按为敬！', unboxLine: '整箱丝滑签收，同事们瞬间满血复活！', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·季度大项目', line: '签完千万大单全靠你这杯加急续命茶！', unboxLine: 'Vivi 豪气打赏了双倍下午茶小费！', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·CBD 指定骑士', line: '全楼物业给你开绿灯，直达专属停靠区！', unboxLine: '白领们把你评为双子塔年度 MVP 骑手！', unboxOutcome: 'delight' },
+    ],
   },
 ];
 
@@ -269,8 +348,8 @@ export const PHASE_CONFIGS: Record<DistrictPhase, PhaseConfig> = {
     brakeSpeed: 95,
     spawnInterval: 1.05,
     colorBonusRate: 0.15,
-    fullLoadSpeedMult: 1.1,
-    fullLoadMoneyBonus: 0.18,
+    fullLoadSpeedMult: 0.93,
+    fullLoadMoneyBonus: 0.22,
   },
   phase2: {
     id: 'phase2',
@@ -282,8 +361,8 @@ export const PHASE_CONFIGS: Record<DistrictPhase, PhaseConfig> = {
     brakeSpeed: 105,
     spawnInterval: 0.78,
     colorBonusRate: 0.22,
-    fullLoadSpeedMult: 1.16,
-    fullLoadMoneyBonus: 0.25,
+    fullLoadSpeedMult: 0.91,
+    fullLoadMoneyBonus: 0.3,
   },
 };
 
@@ -299,41 +378,136 @@ export const WEATHER_MODIFIERS: Record<
     traction: 1.0,
     gripLabel: '抓地 100%',
   },
+  dusk: {
+    label: '落日黄昏',
+    desc: '逆光眩目，车流渐密 +12%',
+    tipBonus: 0.12,
+    swayMult: 1.12,
+    traction: 0.9,
+    gripLabel: '逆光 90%',
+  },
   rainy: {
-    label: '小雨路滑',
-    desc: '路面湿滑，小费 +15%',
-    tipBonus: 0.15,
-    swayMult: 1.25,
-    traction: 0.62,
-    gripLabel: '湿滑 62%',
+    label: '暴雨积水',
+    desc: '雨幕模糊视线，路面湿滑增阻 +22%',
+    tipBonus: 0.22,
+    swayMult: 1.36,
+    traction: 0.56,
+    gripLabel: '湿滑 56%',
+  },
+  gale: {
+    label: '狂风横扫',
+    desc: '强侧风偏航，货物摇晃 +18%',
+    tipBonus: 0.18,
+    swayMult: 1.48,
+    traction: 0.78,
+    gripLabel: '强风 78%',
+  },
+  sandstorm: {
+    label: '漫天沙尘',
+    desc: '风沙遮目强风阻，变道沉重且晃动 +24%',
+    tipBonus: 0.24,
+    swayMult: 1.56,
+    traction: 0.68,
+    gripLabel: '沙砾 68%',
   },
   rush_hour: {
     label: '晚风人潮',
     desc: '街风急促，小费 +10%',
     tipBonus: 0.1,
-    swayMult: 1.15,
+    swayMult: 1.18,
     traction: 0.84,
     gripLabel: '晚风 84%',
   },
 };
 
-export const RIDER_TITLES = [
-  { minDeliveries: 0, title: '实习小骑手' },
-  { minDeliveries: 5, title: '老街百事通' },
-  { minDeliveries: 15, title: '顺路打包王' },
-  { minDeliveries: 30, title: '金牌快递侠' },
-  { minDeliveries: 60, title: '传奇单王' },
+export interface RiderRankTier {
+  level: number;
+  minDeliveries: number;
+  title: string;
+  maxSelect: number;
+  shelfCount: number;
+  priorityChance: number;
+  expressChance: number;
+}
+
+export const RIDER_TITLES: RiderRankTier[] = [
+  { level: 1, minDeliveries: 0, title: '实习小骑手', maxSelect: 4, shelfCount: 6, priorityChance: 0.14, expressChance: 0.0 },
+  { level: 2, minDeliveries: 5, title: '街巷熟手', maxSelect: 5, shelfCount: 8, priorityChance: 0.22, expressChance: 0.08 },
+  { level: 3, minDeliveries: 15, title: '顺路打包王', maxSelect: 5, shelfCount: 8, priorityChance: 0.26, expressChance: 0.14 },
+  { level: 4, minDeliveries: 30, title: '金牌快递侠', maxSelect: 6, shelfCount: 10, priorityChance: 0.30, expressChance: 0.20 },
+  { level: 5, minDeliveries: 55, title: '极速单王', maxSelect: 6, shelfCount: 10, priorityChance: 0.34, expressChance: 0.26 },
+  { level: 6, minDeliveries: 90, title: '传奇单王', maxSelect: 7, shelfCount: 12, priorityChance: 0.38, expressChance: 0.32 },
+  { level: 7, minDeliveries: 140, title: '老街神级单王', maxSelect: 8, shelfCount: 12, priorityChance: 0.42, expressChance: 0.38 },
 ];
 
-export function getRiderTitle(totalDeliveries: number): string {
-  let result = RIDER_TITLES[0].title;
-  for (const tier of RIDER_TITLES) {
-    if (totalDeliveries >= tier.minDeliveries) {
-      result = tier.title;
+export function getRiderRank(totalDeliveries: number): { current: RiderRankTier; next: RiderRankTier | null } {
+  let idx = 0;
+  for (let i = 0; i < RIDER_TITLES.length; i++) {
+    if (totalDeliveries >= RIDER_TITLES[i].minDeliveries) {
+      idx = i;
     }
   }
-  return result;
+  return {
+    current: RIDER_TITLES[idx],
+    next: idx + 1 < RIDER_TITLES.length ? RIDER_TITLES[idx + 1] : null,
+  };
 }
+
+export function getRiderTitle(totalDeliveries: number): string {
+  return getRiderRank(totalDeliveries).current.title;
+}
+
+export interface UrgencyProfile {
+  urgency: ParcelUrgency;
+  label: string;
+  shortTag: string;
+  tipMult: number;
+  tipFlatBonus: number;
+  patienceMult: number;
+  timeoutPenalty: number;
+  badgeBg: string;
+  badgeBorder: string;
+  badgeText: string;
+}
+
+export const URGENCY_PROFILES: Record<ParcelUrgency, UrgencyProfile> = {
+  normal: {
+    urgency: 'normal',
+    label: '普通件',
+    shortTag: '',
+    tipMult: 1.0,
+    tipFlatBonus: 0,
+    patienceMult: 1.0,
+    timeoutPenalty: 0,
+    badgeBg: '#F3F4F6',
+    badgeBorder: '#94A3B8',
+    badgeText: '#475569',
+  },
+  priority: {
+    urgency: 'priority',
+    label: '优先件',
+    shortTag: '★优先',
+    tipMult: 1.65,
+    tipFlatBonus: 25,
+    patienceMult: 0.62,
+    timeoutPenalty: 40,
+    badgeBg: '#FEF3C7',
+    badgeBorder: '#D97706',
+    badgeText: '#B45309',
+  },
+  express: {
+    urgency: 'express',
+    label: '加急件',
+    shortTag: '⚡加急',
+    tipMult: 2.35,
+    tipFlatBonus: 55,
+    patienceMult: 0.44,
+    timeoutPenalty: 75,
+    badgeBg: '#FEE2E2',
+    badgeBorder: '#DC2626',
+    badgeText: '#B91C1C',
+  },
+};
 
 export function getComboMultiplier(combo: number): number {
   if (combo >= 10) return 2.0;
@@ -365,10 +539,47 @@ export const PICKUP_CANDIDATE_TYPES: ParcelType[] = [
 /** Short, readable "what this parcel needs" tag used on pickup cards and tower faces. */
 export const PARCEL_NEEDS: Record<ParcelType, string> = {
   normal: '随便放',
-  fresh: '怕热',
-  fragile: '怕压',
-  long: '要立着',
-  fan: '超占地',
+  fresh: '要冰爽',
+  fragile: '别倒我!',
+  long: '要立着!',
+  fan: '……沉',
+};
+
+/** Personality speech quips spoken directly by anthropomorphic parcels! */
+export const PARCEL_QUIPS: Record<
+  ParcelType,
+  { normal: string; stress: string; drop: string; upside: string }
+> = {
+  normal: {
+    normal: '贴好条码啦',
+    stress: '别把我压皱!',
+    drop: '啊要飞出去了!',
+    upside: '头晕转向中...',
+  },
+  fresh: {
+    normal: '冰冰凉好舒服',
+    stress: '要洒要化啦!',
+    drop: '我的珍珠撒了!',
+    upside: '吸管倒插了!',
+  },
+  fragile: {
+    normal: '轻点轻点！',
+    stress: '别倒我！救命',
+    drop: '蛋糕要摔碎啦😭',
+    upside: '被压扁要哭了!',
+  },
+  long: {
+    normal: '我要立着！',
+    stress: '琴弦都在抖!',
+    drop: '吉他要磕断了!',
+    upside: '横着卡死啦😵',
+  },
+  fan: {
+    normal: '……',
+    stress: '……有点歪',
+    drop: '……救一下',
+    upside: '……占地方怪我咯',
+  },
 };
 
 /** One-line doorstep reactions. Short enough to read in 2 seconds while driving. */
@@ -386,7 +597,6 @@ export const NEIGHBOR_LINES: Record<NeighborId, string[]> = {
 /** Seconds shaved off the packing timer when the player straps the cargo tower. */
 export const STRAP_TIME_COST = 4;
 
-/** Tower physics tuning knob set (kept together so feel can be tuned quickly). */
 /** How many seconds each customer is willing to wait once the run starts. */
 export const PARCEL_PATIENCE: Record<ParcelType, number> = {
   normal: 30,
@@ -398,27 +608,345 @@ export const PARCEL_PATIENCE: Record<ParcelType, number> = {
 
 export const TOWER_PHYSICS = {
   /** Base safe lean window (px) before the tower starts to wobble dangerously. */
-  leanBase: 13,
+  leanBase: 13.5,
   /** Every extra parcel lowers the safe lean window (taller = easier to tip). */
-  leanPerLayer: 0.8,
+  leanPerLayer: 0.85,
   /** Visual/risk amplification of the rear spring sway per stacked parcel. */
-  swayPerLayer: 0.28,
+  swayPerLayer: 0.3,
   /** Strap raises the safe lean window by this multiplier (and calms the sway). */
-  strapThresholdMult: 1.9,
+  strapThresholdMult: 2.05,
+  /** Wind drag speed multiplier when strapped (safer tower, slightly slower due to drag). */
+  strapSpeedPenalty: 0.93,
+  /** Speed penalty per extra layer beyond 2 parcels ("满载悖论": fuller = richer, slower, wobblier). */
+  loadSpeedPenaltyPerLayer: 0.025,
   /** Instability burst added the moment a lean first crosses the safe window. */
-  burstBase: 0.3,
+  burstBase: 0.28,
   /** Extra burst proportional to how far the lean exceeded the window. */
-  burstPerSeverity: 0.45,
+  burstPerSeverity: 0.44,
   /** Minimum time (s) between two instability bursts. */
   burstCooldown: 0.35,
   /** Instability recovery per second while the tower is calm. */
-  decay: 0.3,
+  decay: 0.32,
   /** Continuous instability while the tower is held in the danger zone (per second). */
-  holdGain: 0.35,
-  /** Time (s) the player has to tap and catch a slipping parcel. */
-  catchWindow: 0.62,
+  holdGain: 0.34,
+  /** Time (s) the player has to tap and catch a slipping parcel ("扑救" rescue window). */
+  catchWindow: 0.88,
   /** Total duration (s) of the slip animation before the parcel is lost. */
-  slipDuration: 1.05,
+  slipDuration: 1.28,
+  /** Speed penalty multiplier upon executing a successful diving catch. */
+  catchSpeedMult: 0.78,
   /** Insurance/customer-compensation cost of a lost parcel. */
   lostParcelFine: 50,
 };
+
+/* ==================== Stage / Level & 3D Difficulty Escalation ==================== */
+
+export type DistrictThemeId = 'starter_zone' | 'old_street' | 'cbd_night' | 'cyber_city';
+
+export type ObstacleHazardKind = 'pedestrian' | 'dog' | 'speed_bump' | 'puddle' | 'slow_cart' | 'cone';
+
+export type SuddenEventKind = 'dropped_box' | 'darting_pet' | 'temp_control';
+
+export interface SuddenEventProfile {
+  enabled: boolean;
+  firstDelaySec: number;
+  intervalSec: number;
+  warningSec: number;
+  baseReward: number;
+  allowedKinds: SuddenEventKind[];
+}
+
+export interface DistrictThemeConfig {
+  id: DistrictThemeId;
+  name: string;
+  badgeText: string;
+  ruleSummary: string;
+  visualPhase: DistrictPhase;
+  speedScale: number;
+  colorBonusBoost: number;
+  weatherTemplates: WeatherType[][];
+  accentColor: string;
+}
+
+export const DISTRICT_THEMES: Record<DistrictThemeId, DistrictThemeConfig> = {
+  starter_zone: {
+    id: 'starter_zone',
+    name: '新手示范街区',
+    badgeText: '宽敞友好',
+    ruleSummary: '车道宽敞 · 车速柔和 · 顺路教学',
+    visualPhase: 'phase1',
+    speedScale: 0.88,
+    colorBonusBoost: 0,
+    weatherTemplates: [['sunny', 'sunny', 'dusk']],
+    accentColor: '#16A34A',
+  },
+  old_street: {
+    id: 'old_street',
+    name: '清风老街巷',
+    badgeText: '窄道行人多',
+    ruleSummary: '街坊与萌犬频繁出没 · 多用喇叭清道',
+    visualPhase: 'phase1',
+    speedScale: 0.96,
+    colorBonusBoost: 0.05,
+    weatherTemplates: [
+      ['sunny', 'dusk', 'rainy'],
+      ['sunny', 'gale', 'dusk'],
+      ['dusk', 'rainy', 'gale'],
+    ],
+    accentColor: '#D97706',
+  },
+  cbd_night: {
+    id: 'cbd_night',
+    name: 'CBD·夜市商圈',
+    badgeText: '节奏快·订单杂',
+    ruleSummary: '慢车围挡交错 · 加急件密集 · 小费丰厚',
+    visualPhase: 'phase2',
+    speedScale: 1.03,
+    colorBonusBoost: 0.1,
+    weatherTemplates: [
+      ['dusk', 'rush_hour', 'rainy'],
+      ['rush_hour', 'sandstorm', 'rainy'],
+      ['dusk', 'sandstorm', 'gale'],
+    ],
+    accentColor: '#7C3AED',
+  },
+  cyber_city: {
+    id: 'cyber_city',
+    name: '未来赛博城',
+    badgeText: '极速高压',
+    ruleSummary: '霓虹高架 · 极端沙尘狂风 · 复合障碍全开',
+    visualPhase: 'phase2',
+    speedScale: 1.12,
+    colorBonusBoost: 0.18,
+    weatherTemplates: [
+      ['sandstorm', 'gale', 'rainy'],
+      ['gale', 'sandstorm', 'rush_hour'],
+      ['rainy', 'gale', 'sandstorm'],
+    ],
+    accentColor: '#06B6D4',
+  },
+};
+
+export interface LevelTrafficProfile {
+  /** >1 means wider/calmer gaps; <1 tightens composite density gently without unfair speed spikes. */
+  spacingMult: number;
+  /** Probability [0..0.6] of spawning a 2-lane composite hazard cluster (never blocks all 3 lanes). */
+  compositeChance: number;
+  /** Relative spawn weights across all 6 street hazards. */
+  weights: Record<ObstacleHazardKind, number>;
+  /** Seconds between roadside temporary pickup points (0 = disabled). */
+  pickupIntervalSec: number;
+  /** Guarantee first roadside temporary pickup at N seconds into driving (0 = none). */
+  guaranteeFirstPickupSec: number;
+}
+
+export interface LevelConfig {
+  level: number;
+  name: string;
+  subtitle: string;
+  isTutorial: boolean;
+  district: DistrictThemeId;
+  goalDeliveries: number;
+  requireRoadPickup?: boolean;
+  blockedCellCount: number;
+  shelfMix?: ParcelType[];
+  /** Extra weight factor [0..1] raising fragile/fresh/long/fan parcel ratio for Lv4+. */
+  awkwardParcelRate: number;
+  forcedUrgencyOdds?: { priority: number; express: number };
+  traffic: LevelTrafficProfile;
+  suddenEvent: SuddenEventProfile;
+  tutorialSteps?: {
+    pickup: string;
+    packing: string;
+    driving: string;
+  };
+}
+
+const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
+  1: {
+    level: 1,
+    name: '第 1 关 · 驿站首单',
+    subtitle: '挑货装箱 · 拿第一桶金',
+    isTutorial: true,
+    district: 'starter_zone',
+    goalDeliveries: 2,
+    blockedCellCount: 0,
+    shelfMix: ['normal', 'normal', 'fresh', 'normal', 'fragile', 'normal'],
+    awkwardParcelRate: 0,
+    forcedUrgencyOdds: { priority: 0, express: 0 },
+    traffic: {
+      spacingMult: 1.55,
+      compositeChance: 0,
+      weights: {
+        pedestrian: 0.3,
+        dog: 0.12,
+        speed_bump: 0.44,
+        puddle: 0.14,
+        slow_cart: 0,
+        cone: 0,
+      },
+      pickupIntervalSec: 0,
+      guaranteeFirstPickupSec: 0,
+    },
+    suddenEvent: {
+      enabled: true,
+      firstDelaySec: 8.5,
+      intervalSec: 17.5,
+      warningSec: 1.35,
+      baseReward: 40,
+      allowedKinds: ['dropped_box', 'darting_pet'],
+    },
+    tutorialSteps: {
+      pickup: '新手第1关：点选 2~3 件小包裹拿第一桶金 → 点「扫码装车」',
+      packing: '新手第1关：点选或拖拽包裹放进货箱，尽量装满 → 出发派送',
+      driving: '第1关教学：左右划切换车道，驶入绿色门面送达 2 单即通关！',
+    },
+  },
+  2: {
+    level: 2,
+    name: '第 2 关 · 选货与顺路',
+    subtitle: '特性取舍 · 双门面规划',
+    isTutorial: true,
+    district: 'starter_zone',
+    goalDeliveries: 3,
+    blockedCellCount: 0,
+    shelfMix: ['fragile', 'fresh', 'long', 'normal', 'normal', 'fresh', 'fragile'],
+    awkwardParcelRate: 0.25,
+    forcedUrgencyOdds: { priority: 0.36, express: 0 },
+    traffic: {
+      spacingMult: 1.3,
+      compositeChance: 0.1,
+      weights: {
+        pedestrian: 0.26,
+        dog: 0.2,
+        speed_bump: 0.22,
+        puddle: 0.16,
+        slow_cart: 0,
+        cone: 0.16,
+      },
+      pickupIntervalSec: 0,
+      guaranteeFirstPickupSec: 0,
+    },
+    suddenEvent: {
+      enabled: true,
+      firstDelaySec: 7.5,
+      intervalSec: 14.0,
+      warningSec: 1.2,
+      baseReward: 45,
+      allowedKinds: ['dropped_box', 'darting_pet', 'temp_control'],
+    },
+    tutorialSteps: {
+      pickup: '新手第2关：★优先件小费高但限时长，挑顺路件搭配收益更高！',
+      packing: '新手第2关：同色包裹相邻触发「顺路加成」，长件记得旋转摆放',
+      driving: '第2关教学：留意顶部双门面提示，先切道送★优先件拿高额小费！',
+    },
+  },
+  3: {
+    level: 3,
+    name: '第 3 关 · 路边临时单',
+    subtitle: '异形大件 · 路上随手揽收',
+    isTutorial: true,
+    district: 'old_street',
+    goalDeliveries: 3,
+    requireRoadPickup: true,
+    blockedCellCount: 0,
+    shelfMix: ['normal', 'fresh', 'fragile', 'long', 'fan', 'normal', 'fresh'],
+    awkwardParcelRate: 0.4,
+    forcedUrgencyOdds: { priority: 0.3, express: 0.14 },
+    traffic: {
+      spacingMult: 1.2,
+      compositeChance: 0.18,
+      weights: {
+        pedestrian: 0.26,
+        dog: 0.2,
+        speed_bump: 0.16,
+        puddle: 0.14,
+        slow_cart: 0.1,
+        cone: 0.14,
+      },
+      pickupIntervalSec: 8.5,
+      guaranteeFirstPickupSec: 3.4,
+    },
+    suddenEvent: {
+      enabled: true,
+      firstDelaySec: 6.8,
+      intervalSec: 12.2,
+      warningSec: 1.12,
+      baseReward: 50,
+      allowedKinds: ['dropped_box', 'darting_pet', 'temp_control'],
+    },
+    tutorialSteps: {
+      pickup: '新手第3关：奇葩大件超占地！合理留空准备迎接路上临时单',
+      packing: '新手第3关：异形件注意占位，若货塔高可用右上角「绑带」稳货',
+      driving: '第3关教学：压过路边黄色【顺路揽件】接下新单并顺路送达！',
+    },
+  },
+};
+
+export function getLevelConfig(level: number): LevelConfig {
+  const lv = Math.max(1, Math.floor(level));
+  if (lv <= 3 && TUTORIAL_LEVELS[lv]) {
+    return TUTORIAL_LEVELS[lv];
+  }
+
+  // 4 Districts, each 9 levels (Total 36 levels):
+  // District 1: Lv 1-9 (Starter Zone)
+  // District 2: Lv 10-18 (Old Street Alley)
+  // District 3: Lv 19-27 (CBD Night Market)
+  // District 4: Lv 28-36 (Cyber City)
+  let district: DistrictThemeId = 'starter_zone';
+  if (lv >= 28) district = 'cyber_city';
+  else if (lv >= 19) district = 'cbd_night';
+  else if (lv >= 10) district = 'old_street';
+  else district = 'starter_zone';
+
+  const tier = (lv - 1) % 9; // 0..8 difficulty tier within district
+  const blockedCellCount = lv <= 3 ? 0 : lv <= 9 ? 1 : lv <= 18 ? 2 : 3;
+  const awkwardParcelRate = Math.min(0.9, 0.3 + tier * 0.07);
+  const priorityOdds = Math.min(0.45, 0.2 + tier * 0.03);
+  const expressOdds = Math.min(0.35, district === 'cyber_city' ? 0.25 : 0.1 + tier * 0.02);
+
+  const spacingMult = Math.max(0.78, 1.2 - tier * 0.04);
+  const compositeChance = Math.min(0.65, 0.2 + tier * 0.05);
+  const pickupIntervalSec = Math.max(5.8, 9.5 - tier * 0.4);
+
+  const weights: Record<ObstacleHazardKind, number> =
+    district === 'cyber_city'
+      ? { pedestrian: 0.1, dog: 0.1, speed_bump: 0.18, puddle: 0.18, slow_cart: 0.22, cone: 0.22 }
+      : district === 'cbd_night'
+      ? { pedestrian: 0.15, dog: 0.12, speed_bump: 0.15, puddle: 0.14, slow_cart: 0.23, cone: 0.21 }
+      : district === 'old_street'
+      ? { pedestrian: 0.27, dog: 0.21, speed_bump: 0.14, puddle: 0.14, slow_cart: 0.12, cone: 0.12 }
+      : { pedestrian: 0.3, dog: 0.15, speed_bump: 0.25, puddle: 0.15, slow_cart: 0.05, cone: 0.1 };
+
+  const goalDeliveries = Math.min(8, 3 + Math.floor((lv - 1) / 4));
+  const districtNames = DISTRICT_THEMES[district].name;
+
+  return {
+    level: lv,
+    name: `第 ${lv} 关 · ${districtNames}挑战`,
+    subtitle: `${DISTRICT_THEMES[district].badgeText} · 目标 ${goalDeliveries} 单`,
+    isTutorial: lv <= 3,
+    district,
+    goalDeliveries,
+    blockedCellCount,
+    awkwardParcelRate,
+    forcedUrgencyOdds: { priority: priorityOdds, express: expressOdds },
+    traffic: {
+      spacingMult,
+      compositeChance,
+      weights,
+      pickupIntervalSec,
+      guaranteeFirstPickupSec: 4.5,
+    },
+    suddenEvent: {
+      enabled: true,
+      firstDelaySec: Math.max(4.0, 6.5 - tier * 0.3),
+      intervalSec: Math.max(6.5, 11.0 - tier * 0.5),
+      warningSec: Math.max(0.8, 1.1 - tier * 0.03),
+      baseReward: 40 + lv * 5,
+      allowedKinds: ['dropped_box', 'darting_pet', 'temp_control'],
+    },
+  };
+}
+

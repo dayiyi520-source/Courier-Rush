@@ -47,7 +47,12 @@ import {
 import { ParcelInstance, PackingStats, PackingSystem, PlacedParcel } from './PackingSystem';
 import { getRemoteConfig, refreshRemoteConfig, track } from './Telemetry';
 import { ChallengeMode, leaderboard, LeaderboardEntry, LeaderboardTab } from './Leaderboard';
-import { getActiveFestival, getFestivalById, getFestivalStatuses } from './Festivals';
+import {
+  getActiveFestival,
+  getFestivalById,
+  getFestivalRotationKey,
+  getFestivalStatuses,
+} from './Festivals';
 import { PickupSystem } from './PickupSystem';
 import { BoundingBox, DrivingSystem, HazardType } from './DrivingSystem';
 import { spriteManager } from './SpriteManager';
@@ -6485,8 +6490,7 @@ export class GameCore {
     if (this.isFestivalChallenge && this.levelPassed) {
       const fest = getFestivalById(this.activeFestival);
       if (fest) {
-        const today = new Date().toISOString().slice(0, 10);
-        const claimKey = `festivalReward_${fest.id}_${today}`;
+        const claimKey = `festivalReward_${fest.id}_${getFestivalRotationKey(new Date())}`;
         if (!platform.loadData(claimKey, false)) {
           this.runFestivalReward = fest.rewardCoins;
           platform.saveData(claimKey, true);
@@ -12482,13 +12486,13 @@ export class GameCore {
     const now = new Date();
     const override = platform.loadData<string>('festivalOverride', '');
     const active = getActiveFestival(now, override);
-    const statuses = getFestivalStatuses(now);
+    const statuses = getFestivalStatuses(now, override);
     const otherStatuses = active ? statuses.filter((s) => s.festival.id !== active.id) : statuses;
 
     ctx.fillStyle = '#78553A';
     ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.fillText(
-      `今天 ${now.getMonth() + 1} 月 ${now.getDate()} 日${override ? ' · 测试节气' : ''} · 节日按真实日历开放`,
+      `今天 ${now.getMonth() + 1} 月 ${now.getDate()} 日${override ? ' · 测试轮换' : ''} · 每 3 天轮换一个节日`,
       187.5,
       54,
       340
@@ -12586,8 +12590,8 @@ export class GameCore {
       ctx.fillStyle = '#8C6239';
       ctx.font = '9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.fillText(s.rangeLabel, 32, y + 36);
-      const stateLabel = s.state === 'active' ? '进行中' : s.state === 'upcoming' ? '即将开始' : '已结束';
-      const stateColor = s.state === 'active' ? '#15803D' : s.state === 'upcoming' ? '#B45309' : '#94A3B8';
+      const stateLabel = s.state === 'active' ? '进行中' : `${s.daysUntilStart} 天后`;
+      const stateColor = s.state === 'active' ? '#15803D' : '#B45309';
       ctx.fillStyle = stateColor;
       ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'right';
@@ -12605,7 +12609,7 @@ export class GameCore {
     ctx.fillText(badgeText, 187.5, 610, 340);
     ctx.fillStyle = '#A8835A';
     ctx.font = '8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('节日为限时活动；普通关卡不受影响', 187.5, 628);
+    ctx.fillText('每 3 天轮换 · 5 个节日循环 · 普通关卡不受影响', 187.5, 628);
     if (this.showFestivalBoard) this.renderFestivalBoard(ctx);
   }
 

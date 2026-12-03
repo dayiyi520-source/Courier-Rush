@@ -7,7 +7,6 @@
  * - Remote config defaults can be overridden locally or by a real endpoint.
  */
 import { platform } from './PlatformAdapter';
-import type { FestivalId } from './GameConfig';
 
 /** Set this to your HTTPS remote-config endpoint after adding it to the request domain whitelist. */
 export const REMOTE_CONFIG_URL = '';
@@ -23,10 +22,6 @@ export interface RemoteConfig {
   collisionTimeScale: number;
   /** Global multiplier for collision tower-risk gain (0.5-1.5). */
   collisionRiskScale: number;
-  /** Remote festival date windows; missing entries keep the code defaults. */
-  festivalWindows: Partial<
-    Record<FestivalId, { startMonthDay: string; endMonthDay: string; enabled?: boolean }>
-  >;
 }
 
 const DEFAULT_REMOTE_CONFIG: RemoteConfig = {
@@ -35,7 +30,6 @@ const DEFAULT_REMOTE_CONFIG: RemoteConfig = {
   tutorialEnabled: true,
   collisionTimeScale: 1,
   collisionRiskScale: 1,
-  festivalWindows: {},
 };
 
 let currentConfig: RemoteConfig = {
@@ -62,22 +56,6 @@ export async function refreshRemoteConfig(): Promise<void> {
   }
   if (typeof data.collisionRiskScale === 'number') {
     next.collisionRiskScale = Math.max(0.5, Math.min(1.5, data.collisionRiskScale));
-  }
-  if (data.festivalWindows && typeof data.festivalWindows === 'object') {
-    const validMonthDay = (v: unknown) =>
-      typeof v === 'string' && /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v);
-    const windows: RemoteConfig['festivalWindows'] = { ...currentConfig.festivalWindows };
-    for (const [id, value] of Object.entries(data.festivalWindows)) {
-      if (!value || typeof value !== 'object') continue;
-      const entry = value as { startMonthDay?: unknown; endMonthDay?: unknown; enabled?: unknown };
-      if (!validMonthDay(entry.startMonthDay) || !validMonthDay(entry.endMonthDay)) continue;
-      windows[id as FestivalId] = {
-        startMonthDay: entry.startMonthDay as string,
-        endMonthDay: entry.endMonthDay as string,
-        ...(typeof entry.enabled === 'boolean' ? { enabled: entry.enabled } : {}),
-      };
-    }
-    next.festivalWindows = windows;
   }
   currentConfig = next;
   platform.saveData('remoteConfig', currentConfig);

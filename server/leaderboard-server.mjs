@@ -21,8 +21,10 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.join(root, 'data');
 const dataFile = path.join(dataDir, 'leaderboard.json');
 const festivalFile = path.join(dataDir, 'festivals.json');
+const challengeFile = path.join(dataDir, 'challenges.json');
 const TABS = new Set(['earnings', 'tower', 'single', 'clean', 'intact']);
 const FESTIVALS = new Set(['spring_festival', 'mid_autumn', 'double_eleven', 'rainy_tarp', 'winter_warm']);
+const CHALLENGE_MODES = new Set(['daily', 'endless']);
 
 fs.mkdirSync(dataDir, { recursive: true });
 
@@ -61,6 +63,20 @@ function saveFestivals(data) {
   const tmp = `${festivalFile}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
   fs.renameSync(tmp, festivalFile);
+}
+
+function loadChallenges() {
+  try {
+    return JSON.parse(fs.readFileSync(challengeFile, 'utf8'));
+  } catch {
+    return { daily: {}, endless: {} };
+  }
+}
+
+function saveChallenges(data) {
+  const tmp = `${challengeFile}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.renameSync(tmp, challengeFile);
 }
 
 const clampNumber = (value, min, max) => {
@@ -169,6 +185,53 @@ app.post('/api/festival/submit', (req, res) => {
   );
   const rank = sorted.findIndex((e) => e.playerId === playerId) + 1;
   res.json({ ok: true, festivalId, rank, entry });
+});
+
+app.get('/api/challenge/leaderboard', (req, res) => {
+  const mode = String(req.query.mode || 'daily');
+  if (!CHALLENGE_MODES.has(mode)) return res.status(400).json({ error: 'invalid mode' });
+  const limit = clampNumber(req.query.limit ?? 20, 1, 50);
+  const date = todayKey();
+  const all = loadChallenges();
+  const board = mode === 'daily' ? all.daily?.[date] || {} : all.endless || {};
+  const entries = Object.values(board)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || (a.updatedAt ?? 0) - (b.updatedAt ?? 0))
+    .slice(0, limit)
+    .map((entry, index) => ({ ...entry, rank: index + 1 }));
+  res.json({ mode, date, entries });
+});
+
+app.post('/api/challenge/submit', (req, res) => {
+  const body = req.body ?? {};
+  const mode = String(body.mode || '');
+  if (!CHALLENGE_MODES.has(mode)) return res.status(400).json({ error: 'invalid mode' });
+  const playerId = String(body.playerId || '').slice(0, 64);
+  if (!playerId) return res.status(400).json({ error: 'playerId required' });
+  const name = String(body.name || '匿名骑手').slice(0, 16).replace(/[<>&]/g, '');
+  const date = todayKey();
+  const all = loadChallenges();
+  if (mode === 'daily') {
+    if (!all.daily) all.daily = {};
+    if (!all.daily[date]) all.daily[date] = {};
+  } else if (!all.endless) {
+    all.endless = {};
+  }
+  const board = mode === 'daily' ? all.daily[date] : all.endless;
+  const prev = board[playerId] || {};
+  board[playerId] = {
+    playerId,
+    name,
+    level: clampNumber(body.level ?? 1, 1, 99),
+    title: String(body.title || '实习小骑手').slice(0, 24),
+    score: Math.max(prev.score ?? 0, clampNumber(body.score ?? 0, 0, 1000000)),
+    updatedAt: Date.now(),
+  };
+  saveChallenges(all);
+  const sorted = Object.values(board).sort(
+    (a, b) => (b.score ?? 0) - (a.score ?? 0) || (a.updatedAt ?? 0) - (b.updatedAt ?? 0)
+  );
+  const rank = sorted.findIndex((e) => e.playerId === playerId) + 1;
+  res.json({ ok: true, mode, date, rank, entry: board[playerId] });
 });
 
 app.listen(PORT, '0.0.0.0', () => {

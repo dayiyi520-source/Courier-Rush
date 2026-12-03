@@ -8,6 +8,7 @@
 import { platform } from './PlatformAdapter';
 
 export type LeaderboardTab = 'earnings' | 'tower' | 'single' | 'clean' | 'intact';
+export type ChallengeMode = 'daily' | 'endless';
 export type LeaderboardStatus = 'idle' | 'loading' | 'online' | 'offline';
 
 export interface LeaderboardEntry {
@@ -26,6 +27,16 @@ export interface LeaderboardEntry {
 }
 
 export interface FestivalEntry {
+  playerId: string;
+  name: string;
+  level: number;
+  title: string;
+  score: number;
+  rank?: number;
+  isPlayer?: boolean;
+}
+
+export interface ChallengeEntry {
   playerId: string;
   name: string;
   level: number;
@@ -63,6 +74,15 @@ class LeaderboardService {
   public festivalEntries: FestivalEntry[] = [];
   public festivalId: string = '';
   public festivalLastError: string = '';
+  public challengeBoards: Record<ChallengeMode, ChallengeEntry[]> = {
+    daily: [],
+    endless: [],
+  };
+  public challengeStatuses: Record<ChallengeMode, LeaderboardStatus> = {
+    daily: 'idle',
+    endless: 'idle',
+  };
+  public challengeLastError: string = '';
 
   constructor() {
     let id = platform.loadData<string>('leaderboardPlayerId', '');
@@ -233,6 +253,60 @@ class LeaderboardService {
 
   public get festivalPlayerEntry(): FestivalEntry | undefined {
     return this.festivalEntries.find((entry) => entry.isPlayer);
+  }
+
+  private challengeCacheKey(mode: ChallengeMode): string {
+    return `challengeBoardCache_${mode}`;
+  }
+
+  public async refreshChallenge(mode: ChallengeMode): Promise<void> {
+    if (!this.apiUrl) {
+      this.challengeStatuses[mode] = 'offline';
+      this.challengeBoards[mode] = [];
+      this.challengeLastError = '排行榜服务未配置';
+      return;
+    }
+    this.challengeStatuses[mode] = 'loading';
+    this.challengeLastError = '';
+    const data = await platform.getJson<{ entries?: ChallengeEntry[] }>(
+      `${this.apiUrl.replace(/\/$/, '')}/api/challenge/leaderboard?mode=${mode}&limit=20`
+    );
+    if (data && Array.isArray(data.entries)) {
+      this.challengeBoards[mode] = data.entries.map((entry) => ({
+        ...entry,
+        isPlayer: entry.playerId === this.playerId,
+      }));
+      this.challengeStatuses[mode] = 'online';
+      platform.saveData(this.challengeCacheKey(mode), { entries: this.challengeBoards[mode] });
+    } else {
+      this.challengeStatuses[mode] = 'offline';
+      this.challengeBoards[mode] = [];
+      this.challengeLastError = '挑战榜连接失败';
+    }
+  }
+
+  public async submitChallenge(
+    mode: ChallengeMode,
+    score: number,
+    level: number,
+    title: string
+  ): Promise<void> {
+    if (!this.apiUrl || score <= 0) return;
+    void platform.postJson<{ ok?: boolean }>(
+      `${this.apiUrl.replace(/\/$/, '')}/api/challenge/submit`,
+      {
+        mode,
+        playerId: this.playerId,
+        name: this.alias,
+        level,
+        title,
+        score,
+      }
+    );
+  }
+
+  public challengePlayerEntry(mode: ChallengeMode): ChallengeEntry | undefined {
+    return this.challengeBoards[mode].find((entry) => entry.isPlayer);
   }
 }
 

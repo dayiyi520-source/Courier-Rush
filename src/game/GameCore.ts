@@ -949,7 +949,7 @@ export class HUDManager {
       ctx.fillStyle = '#DC2626';
       ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`⚠ 碰撞惩罚 ${data.collisionPenalty.timer.toFixed(1)}s · ×1.0`, lx + lw / 2, perfY + 13.5);
+      ctx.fillText(`⚠ 碰撞惩罚 ${data.collisionPenalty.timer.toFixed(1)}s · ×${data.collisionPenalty.speedMultiplier.toFixed(2)}`, lx + lw / 2, perfY + 13.5);
     } else if (data.combo > 0) {
       // Highlight active combo stub in fiery amber stamp
       ctx.fillStyle = '#EA580C';
@@ -3607,6 +3607,12 @@ export class GameCore {
     damping: 8.2,
   };
 
+  // P0 collision consequences: crash stun / invulnerability / clean-run tracking
+  private crashTimer: number = 0;
+  private crashInvulnTimer: number = 0;
+  private runCollisions: number = 0;
+  private runCleanBonus: number = 0;
+
   // Collision Penalty State (triggered on obstacle bounding-box overlap)
   public collisionPenalty: CollisionPenaltyState = {
     active: false,
@@ -4349,6 +4355,10 @@ export class GameCore {
     this.contextBoostTimer = 0;
     this.contextBrakeTimer = 0;
     this.contextCooldown = 0;
+    this.crashTimer = 0;
+    this.crashInvulnTimer = 0;
+    this.runCollisions = 0;
+    this.runCleanBonus = 0;
 
     // Cargo-tower prototype run state
     this.towerRisk = 0;
@@ -4586,6 +4596,7 @@ export class GameCore {
    * and triggers Ease-out interpolation + initial inertial impulse on cargo spring.
    */
   public switchPlayerLane(dir: -1 | 1): boolean {
+    if (this.crashTimer > 0) return false;
     const nextX = Math.max(-1, Math.min(1, this.playerPos.x + dir)) as LanePosition;
     if (nextX === this.playerPos.x) return false;
 
@@ -4942,6 +4953,7 @@ export class GameCore {
   }
 
   private getContextActionLabel(): string {
+    if (this.crashTimer > 0) return '摔车';
     if (this.contextCooldown > 0) return '冷却';
     const action = this.getContextAction();
     return action === 'horn' ? '喇叭' : action === 'brake' ? '刹车' : '冲刺';
@@ -4949,7 +4961,7 @@ export class GameCore {
 
   /** The only driving action button for L4+: contextually horn, brake or a short boost. */
   private triggerContextAction(): void {
-    if (this.state !== 'DRIVING' || this.contextCooldown > 0) return;
+    if (this.state !== 'DRIVING' || this.contextCooldown > 0 || this.crashTimer > 0) return;
     if (this.towerDrop) {
       const catchable = this.towerDrop.timer > TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow;
       if (catchable) {
@@ -5067,8 +5079,11 @@ export class GameCore {
     this.contextBoostTimer = Math.max(0, this.contextBoostTimer - dt);
     this.contextBrakeTimer = Math.max(0, this.contextBrakeTimer - dt);
     this.contextCooldown = Math.max(0, this.contextCooldown - dt);
+    this.crashTimer = Math.max(0, this.crashTimer - simDt);
+    this.crashInvulnTimer = Math.max(0, this.crashInvulnTimer - simDt);
     this.driving.isAccelerating =
-      this.contextBoostTimer > 0 || this.heldKeys.has('w') || this.heldKeys.has('W') || this.heldKeys.has('ArrowUp');
+      this.crashTimer <= 0 &&
+      (this.contextBoostTimer > 0 || this.heldKeys.has('w') || this.heldKeys.has('W') || this.heldKeys.has('ArrowUp'));
     this.driving.isBraking =
       !this.driving.isAccelerating &&
       (this.contextBrakeTimer > 0 || this.heldKeys.has('s') || this.heldKeys.has('S') || this.heldKeys.has('ArrowDown'));
@@ -5340,7 +5355,7 @@ export class GameCore {
 
     // 1. Check pooled 3-lane obstacles managed by ObstacleManager
     this.obstacleManager.pool.forEachActive((obs) => {
-      if (obs.cleared) return;
+      if (obs.cleared || this.crashInvulnTimer > 0) return;
 
       const obsBox = this.obstacleManager.getHitbox(obs);
       const pos = this.obstacleManager.getPerspectiveTransform(obs);
@@ -5368,6 +5383,7 @@ export class GameCore {
     // 1b. Check active sudden emergency hazards
     const suddenHazards = this.suddenEventManager.getActiveHazards();
     for (const hz of suddenHazards) {
+      if (this.crashInvulnTimer > 0) break;
       if (this.checkAABBOverlap(playerBox, hz.box)) {
         this.suddenEventManager.markHit();
         this.triggerSuddenEventPenalty(hz.kind, hz.x, hz.y);
@@ -5625,10 +5641,21 @@ export class GameCore {
     }
   }
 
+  private collisionTier(type: HazardType): 'light' | 'medium' | 'heavy' {
+    if (type === 'pedestrian' || type === 'dog') return 'light';
+    if (type === 'cone' || type === 'slow_cart') return 'heavy';
+    return 'medium';
+  }
+
   /**
-   * Triggers the 'collision penalty' state on obstacle hit and resets the combo counter.
+   * Triggers a collision with P0 consequences:
+   *  - light: time + small tower sway;
+   *  - medium: time + stronger tower impulse/risk;
+   *  - heavy: crash stun, invulnerability, big tower impulse/risk.
+   * Tower consequences only apply when this level has tower physics.
    */
   private triggerCollisionPenalty(type: HazardType, hitX: number, hitY: number): void {
+    // A speed bump taken while braking is a clean, rewarded pass, not a collision.
     if (type === 'speed_bump' && this.driving.isBraking) {
       platform.playSound('brake');
       platform.vibrateShort();
@@ -5639,27 +5666,59 @@ export class GameCore {
       return;
     }
 
-    // Enter 'collision penalty' state & reset combo counter
+    const levelCfg = this.getActiveLevelConfig();
+    const tier = this.collisionTier(type);
+    const crash = tier === 'heavy' && !levelCfg.isTutorial;
+    // Tutorial levels feel the tower hit but do not crash; crash starts at L4.
+    const effectiveTier: 'light' | 'medium' | 'heavy' = tier === 'heavy' && !crash ? 'medium' : tier;
+    this.runCollisions++;
+
+    // Combo + temporary slow-down.
     this.combo = 0;
     this.collisionPenalty.active = true;
-    this.collisionPenalty.duration = type === 'puddle' ? 0.95 : 1.15;
+    this.collisionPenalty.duration =
+      effectiveTier === 'light' ? 0.55 : effectiveTier === 'heavy' ? 1.3 : 1.0;
     this.collisionPenalty.timer = this.collisionPenalty.duration;
     this.collisionPenalty.hazardType = type;
-    this.collisionPenalty.speedMultiplier = type === 'puddle' ? 0.72 : 0.6;
+    this.collisionPenalty.speedMultiplier =
+      effectiveTier === 'light' ? 0.85 : effectiveTier === 'heavy' ? 0.12 : type === 'puddle' ? 0.72 : 0.6;
 
     platform.playSound('crash');
     platform.vibrateHeavy();
     this.driving.triggerHitFeedback(false, hitX, hitY);
-    this.particleSystem.emitSparks(hitX, hitY, 16);
-    this.cargoSpring.velocity += (Math.random() < 0.5 ? -1 : 1) * 205;
+    this.particleSystem.emitSparks(hitX, hitY, tier === 'heavy' ? 22 : 14);
 
-    let penalty = this.driving.isAccelerating ? 5.5 : 3.5;
-    if (type === 'speed_bump') penalty = 2.0;
-    else if (type === 'puddle') penalty = 2.2;
-    else if (type === 'cone') penalty = 2.6;
-    else if (type === 'slow_cart') penalty = 3.6;
+    // P0: the cargo tower feels the hit.
+    const impulse = effectiveTier === 'light' ? 100 : effectiveTier === 'medium' ? 200 : 300;
+    this.cargoSpring.velocity += (Math.random() < 0.5 ? -1 : 1) * impulse;
+    if (levelCfg.mechanics.towerPhysics) {
+      this.towerRisk = Math.min(
+        1,
+        this.towerRisk + (effectiveTier === 'light' ? 0.07 : effectiveTier === 'medium' ? 0.17 : 0.3)
+      );
+    }
 
-    if (this.fragileDurability > 0) {
+    if (crash) {
+      this.crashTimer = 0.8;
+      this.crashInvulnTimer = 1.2;
+      this.driving.speed = Math.min(this.driving.speed, 80);
+      this.driving.shakeMag = Math.max(this.driving.shakeMag, 13);
+      platform.vibrateHeavy();
+      this.driving.spawnText('💥 摔车!', 187.5, 390, '#F87171', 1.2);
+      track('crash', { level: levelCfg.level, type, tier });
+    }
+
+    const penalty =
+      tier === 'light'
+        ? 1.5
+        : type === 'speed_bump'
+          ? 2.0
+          : type === 'puddle'
+            ? 2.2
+            : type === 'cone'
+              ? 3.0
+              : 3.5;
+    if (this.fragileDurability > 0 && tier !== 'light') {
       this.fragileDurability--;
       if (this.fragileDurability <= 0) {
         this.fragileIntact = false;
@@ -5668,32 +5727,70 @@ export class GameCore {
     }
 
     this.drivingTime = Math.max(0, this.drivingTime - penalty);
-    if (type === 'puddle') {
+    if (tier === 'light') {
+      this.driving.spawnText(
+        `${type === 'dog' ? '小狗' : '行人'}擦碰! 货塔一晃 -${penalty.toFixed(1)}s`,
+        this.driving.renderLaneX,
+        445,
+        '#FCA5A5',
+        1.02
+      );
+    } else if (type === 'puddle') {
       this.wetSlipTimer = 1.25;
       this.driving.spawnBurst(hitX, hitY, '#38BDF8', 12);
-      this.driving.spawnText(`积水打滑! 连击清零 -${penalty.toFixed(1)}s`, this.driving.renderLaneX, 445, '#38BDF8', 1.08);
+      this.driving.spawnText(`积水打滑! 货塔一偏 -${penalty.toFixed(1)}s`, this.driving.renderLaneX, 445, '#38BDF8', 1.08);
     } else if (type === 'cone') {
-      this.driving.spawnText(`撞到施工围挡! 连击清零 -${penalty.toFixed(1)}s`, this.driving.renderLaneX, 445, '#FB923C', 1.08);
+      this.driving.spawnText(
+        `撞上围挡! ${crash ? '摔车' : '货塔一晃'} -${penalty.toFixed(1)}s`,
+        this.driving.renderLaneX,
+        445,
+        '#FB923C',
+        1.08
+      );
     } else if (type === 'slow_cart') {
-      this.driving.spawnText(`追尾慢车! 连击清零 -${penalty.toFixed(1)}s`, this.driving.renderLaneX, 445, '#F87171', 1.08);
+      this.driving.spawnText(
+        `追尾慢车! ${crash ? '摔车' : '货塔一晃'} -${penalty.toFixed(1)}s`,
+        this.driving.renderLaneX,
+        445,
+        '#F87171',
+        1.08
+      );
     } else {
-      this.driving.spawnText(`碰撞惩罚! 连击清零 -${penalty.toFixed(1)}s`, this.driving.renderLaneX, 445, '#F87171', 1.08);
+      this.driving.spawnText(`颠簸! 货塔一晃 -${penalty.toFixed(1)}s`, this.driving.renderLaneX, 445, '#F87171', 1.08);
     }
+    track('collision', { level: levelCfg.level, type, tier, crash });
   }
 
   private triggerSuddenEventPenalty(kind: SuddenEventKind, hitX: number, hitY: number): void {
+    const levelCfg = this.getActiveLevelConfig();
+    const tier: 'light' | 'medium' | 'heavy' = kind === 'darting_pet' ? 'medium' : 'heavy';
+    const crash = tier === 'heavy' && !levelCfg.isTutorial;
+    this.runCollisions++;
     this.combo = 0;
     this.collisionPenalty.active = true;
-    this.collisionPenalty.duration = 1.15;
-    this.collisionPenalty.timer = 1.15;
+    this.collisionPenalty.duration = tier === 'heavy' ? 1.4 : 1.0;
+    this.collisionPenalty.timer = this.collisionPenalty.duration;
     this.collisionPenalty.hazardType = kind === 'temp_control' ? 'cone' : kind === 'darting_pet' ? 'dog' : 'slow_cart';
-    this.collisionPenalty.speedMultiplier = 0.58;
+    this.collisionPenalty.speedMultiplier = tier === 'heavy' ? 0.12 : 0.6;
 
     platform.playSound('crash');
     platform.vibrateHeavy();
     this.driving.triggerHitFeedback(false, hitX, hitY);
     this.particleSystem.emitSparks(hitX, hitY, 18);
-    this.cargoSpring.velocity += (Math.random() < 0.5 ? -1 : 1) * 215;
+    const impulse = tier === 'heavy' ? 300 : 200;
+    this.cargoSpring.velocity += (Math.random() < 0.5 ? -1 : 1) * impulse;
+    if (levelCfg.mechanics.towerPhysics) {
+      this.towerRisk = Math.min(1, this.towerRisk + (tier === 'heavy' ? 0.3 : 0.17));
+    }
+
+    if (crash) {
+      this.crashTimer = 0.8;
+      this.crashInvulnTimer = 1.2;
+      this.driving.speed = Math.min(this.driving.speed, 80);
+      this.driving.shakeMag = Math.max(this.driving.shakeMag, 13);
+      this.driving.spawnText('💥 摔车!', 187.5, 390, '#F87171', 1.2);
+      track('crash', { level: levelCfg.level, type: kind, tier });
+    }
 
     const penalty = kind === 'temp_control' ? 3.5 : kind === 'dropped_box' ? 3.2 : 3.0;
     if (this.fragileDurability > 0) {
@@ -5709,9 +5806,10 @@ export class GameCore {
       kind === 'dropped_box'
         ? `砸中掉落货箱! 连击清零 -${penalty.toFixed(1)}s`
         : kind === 'darting_pet'
-        ? `惊扰横穿萌宠! 连击清零 -${penalty.toFixed(1)}s`
-        : `闯入交通管制! 连击清零 -${penalty.toFixed(1)}s`;
+          ? `惊扰横穿萌宠! 连击清零 -${penalty.toFixed(1)}s`
+          : `闯入交通管制! 连击清零 -${penalty.toFixed(1)}s`;
     this.driving.spawnText(msg, this.driving.renderLaneX, 445, '#F87171', 1.08);
+    track('collision', { level: levelCfg.level, type: kind, tier, crash });
   }
 
   private finishDriving(): void {
@@ -5724,6 +5822,10 @@ export class GameCore {
     const intactBonus = this.fragileIntact && this.packing.placed.some((p) => p.parcel.type === 'fragile') ? 80 : 0;
     const roadPickupBonus = levelCfg.requireRoadPickup && this.runRoadPickups > 0 ? 60 : 0;
     this.runTipEarned += intactBonus + roadPickupBonus + this.packingStats.synergyBonus + this.packingStats.fullLoadBonus;
+    this.runCleanBonus = this.runCollisions === 0 && this.runDeliveries > 0 ? 80 : 0;
+    if (this.runCleanBonus > 0) {
+      track('clean_run', { level: levelCfg.level, deliveries: this.runDeliveries });
+    }
 
     // 超时评级：准时率 + 丢件数决定 S/A/B 三星评价，并给一笔评价奖金。
     this.runRating = this.computeRunRating();
@@ -5806,7 +5908,8 @@ export class GameCore {
         this.runTipEarned +
         this.runComboBonus +
         this.runEventBonus +
-        this.runRatingBonus -
+        this.runRatingBonus +
+        this.runCleanBonus -
         this.towerLostPenalty -
         this.runTimeoutPenalty
     );
@@ -8090,7 +8193,8 @@ export class GameCore {
       const cy = 555;
       const r = 40;
       const action = this.getContextAction();
-      const actionColor = action === 'horn' ? '#FACC15' : action === 'brake' ? '#F87171' : '#4ADE80';
+      const actionColor =
+        this.crashTimer > 0 ? '#F87171' : action === 'horn' ? '#FACC15' : action === 'brake' ? '#F87171' : '#4ADE80';
       ctx.fillStyle = 'rgba(74, 44, 24, 0.3)';
       ctx.beginPath();
       ctx.arc(cx, cy + 4, r, 0, Math.PI * 2);
@@ -9541,6 +9645,9 @@ export class GameCore {
     if (this.runEventDodges > 0 || this.runEventBonus > 0) {
       rows.push([`突发避让 (×${this.runEventDodges})`, `+¥${this.runEventBonus}`]);
     }
+    if (this.runCleanBonus > 0) {
+      rows.push(['零碰撞奖励', `+¥${this.runCleanBonus}`]);
+    }
     rows.push(['装车填满率', `${Math.round(this.packingStats.fillRatio * 100)}%`]);
     if (this.towerLostCount > 0 || this.runExpired > 0 || this.runTimeoutPenalty > 0) {
       const bits: string[] = [];
@@ -9551,7 +9658,7 @@ export class GameCore {
     }
     rows.push([`准时评价 ${this.runRatingLabel} 级`, `+¥${this.runRatingBonus}`]);
 
-    const rowSpacing = rows.length >= 6 ? 17.5 : 21;
+    const rowSpacing = rows.length >= 8 ? 15 : rows.length >= 6 ? 17.5 : 21;
     rows.forEach(([label, val], idx) => {
       const y = ry + 176 + idx * rowSpacing;
       ctx.textAlign = 'left';

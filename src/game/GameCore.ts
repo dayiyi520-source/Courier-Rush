@@ -3725,6 +3725,7 @@ export class GameCore {
   private isFestivalChallenge: boolean = false;
   private activeFestival: FestivalId | null = null;
   private festivalBestScore: number = 0;
+  private showFestivalBoard: boolean = false;
   public festivalBadges: string[] = [];
   private doorstep: {
     timer: number;
@@ -3744,6 +3745,7 @@ export class GameCore {
 
   // UI Substates
   private garageTab: GarageTab = 'box';
+  private garagePage: number = 0;
   private codexSelectedIdx: number = -1;
   private codexPage: number = 0; // 0 = 老街坊 (1-4), 1 = 新潮客 (5-8)
   private codexActionMode: NpcActionMode = 'auto';
@@ -6128,8 +6130,24 @@ export class GameCore {
           if (!this.festivalBadges.includes(fest.rewardBadge)) {
             this.festivalBadges.push(fest.rewardBadge);
           }
-          this.showNotice(`🎉 ${fest.name}完成，获得 ${fest.rewardCoins} 金币！`);
           track('festival_complete', { id: fest.id, reward: fest.rewardCoins });
+        }
+        const scooterSkin = SCOOTER_SKINS.find((s) => s.festivalId === fest.id);
+        const towerSkin = TOWER_SKINS.find((t) => t.festivalId === fest.id);
+        let unlockedNew = false;
+        if (scooterSkin && !this.unlockedSkins.includes(scooterSkin.id)) {
+          this.unlockedSkins.push(scooterSkin.id);
+          unlockedNew = true;
+        }
+        if (towerSkin && !this.unlockedTowerSkins.includes(towerSkin.id)) {
+          this.unlockedTowerSkins.push(towerSkin.id);
+          unlockedNew = true;
+        }
+        if (unlockedNew) {
+          track('festival_skin_unlock', { id: fest.id });
+          this.showNotice(`🎉 解锁「${fest.name}」限定涂装！去车库装备`);
+        } else if (this.runFestivalReward > 0) {
+          this.showNotice(`🎉 ${fest.name}完成，获得 ${fest.rewardCoins} 金币！`);
         }
       }
     }
@@ -6238,6 +6256,16 @@ export class GameCore {
       goal: levelCfg.goalDeliveries,
       assist: this.assistBonusActive,
     });
+
+    if (this.isFestivalChallenge && this.activeFestival) {
+      const festivalRider = getRiderRank(this.totalDeliveries).current;
+      void leaderboard.submitFestival(
+        this.activeFestival,
+        totalRun,
+        festivalRider.level,
+        festivalRider.title
+      );
+    }
 
     this.saveProgress();
     this.stateManager.transitionTo('GAMEOVER');
@@ -6758,6 +6786,7 @@ export class GameCore {
       if (metaUnlocked && x >= 12 && x <= 78 && y >= 252 && y <= 330) {
         this.isFestivalChallenge = false;
         this.activeFestival = null;
+        this.showFestivalBoard = false;
         this.state = 'FESTIVAL_SELECT';
         platform.playSound('tap');
         return;
@@ -6819,6 +6848,7 @@ export class GameCore {
         const idx = Math.floor((x - 20) / 66);
         if (idx >= 0 && idx < tabKeys.length && x <= 20 + idx * 66 + 62) {
           this.garageTab = tabKeys[idx];
+          this.garagePage = 0;
           platform.playSound('tap');
           return;
         }
@@ -6834,10 +6864,25 @@ export class GameCore {
           : this.garageTab === 'skin'
           ? SCOOTER_SKINS
           : TOWER_SKINS;
-      for (let i = 0; i < list.length; i++) {
+      const pageCount = Math.max(1, Math.ceil(list.length / 4));
+      if (pageCount > 1 && y >= 604 && y <= 644) {
+        if (x >= 20 && x <= 116 && this.garagePage > 0) {
+          this.garagePage--;
+          platform.playSound('tap');
+          return;
+        }
+        if (x >= 259 && x <= 355 && this.garagePage < pageCount - 1) {
+          this.garagePage++;
+          platform.playSound('tap');
+          return;
+        }
+      }
+      for (let i = 0; i < 4; i++) {
+        const itemIndex = this.garagePage * 4 + i;
+        if (itemIndex >= list.length) break;
         const iy = 144 + i * 112;
         if (x >= 20 && x <= 355 && y >= iy && y <= iy + 98) {
-          this.handleGarageItemClick(this.garageTab, list[i].id, list[i].price);
+          this.handleGarageItemClick(this.garageTab, list[itemIndex].id, list[itemIndex].price);
           return;
         }
       }
@@ -7079,6 +7124,11 @@ export class GameCore {
         return;
       }
     } else if (tab === 'skin') {
+      const skinDef = SCOOTER_SKINS.find((s) => s.id === id);
+      if (skinDef?.festivalId && !this.unlockedSkins.includes(id)) {
+        this.showNotice(`完成「${getFestivalById(skinDef.festivalId)?.name ?? '节日'}」解锁限定涂装`);
+        return;
+      }
       if (this.unlockedSkins.includes(id)) {
         this.currentSkinId = id;
         platform.playSound('tap');
@@ -7095,6 +7145,11 @@ export class GameCore {
         return;
       }
     } else {
+      const towerDef = TOWER_SKINS.find((t) => t.id === id);
+      if (towerDef?.festivalId && !this.unlockedTowerSkins.includes(id)) {
+        this.showNotice(`完成「${getFestivalById(towerDef.festivalId)?.name ?? '节日'}」解锁限定货塔`);
+        return;
+      }
       if (this.unlockedTowerSkins.includes(id)) {
         this.currentTowerSkinId = id;
         platform.playSound('tap');
@@ -10692,6 +10747,8 @@ export class GameCore {
       specText: string;
       swatchColor?: string;
       swatchAccent?: string;
+      festivalId?: FestivalId;
+      festivalName?: string;
     }
 
     const items: GarageTicketItem[] =
@@ -10728,9 +10785,11 @@ export class GameCore {
             equipped: this.currentSkinId === s.id,
             unlocked: this.unlockedSkins.includes(s.id),
             categoryTag: 'PAINT JOB',
-            specText: '纯外观',
+            specText: s.festivalId ? '节日限定' : '纯外观',
             swatchColor: s.bodyColor ?? activeVehicle.color,
             swatchAccent: s.accentColor ?? activeVehicle.accentColor,
+            festivalId: s.festivalId,
+            festivalName: s.festivalId ? getFestivalById(s.festivalId)?.name : undefined,
           }))
         : this.garageTab === 'tower'
         ? TOWER_SKINS.map((t) => ({
@@ -10741,9 +10800,11 @@ export class GameCore {
             equipped: this.currentTowerSkinId === t.id,
             unlocked: this.unlockedTowerSkins.includes(t.id),
             categoryTag: 'RACK PAINT',
-            specText: '纯外观',
+            specText: t.festivalId ? '节日限定' : '纯外观',
             swatchColor: t.platformColor,
             swatchAccent: t.topColor,
+            festivalId: t.festivalId,
+            festivalName: t.festivalId ? getFestivalById(t.festivalId)?.name : undefined,
           }))
         : ACCESSORY_UPGRADES.map((a) => ({
             id: a.id,
@@ -10756,14 +10817,21 @@ export class GameCore {
             specText: a.freshBonusSec > 0 ? `保鲜+${a.freshBonusSec}s` : `鸣笛${a.hornCooldown.toFixed(1)}s`,
           }));
 
-    // 4 Upgrade Logistics Ticket Cards (exact hitboxes: x: 20..355, y: iy..iy+98)
-    items.forEach((item, idx) => {
+    // 4 Upgrade Logistics Ticket Cards per page
+    const pageCount = Math.max(1, Math.ceil(items.length / 4));
+    this.garagePage = Math.max(0, Math.min(this.garagePage, pageCount - 1));
+    const pageItems = items.slice(this.garagePage * 4, this.garagePage * 4 + 4);
+    pageItems.forEach((item, idx) => {
+      const absoluteIdx = this.garagePage * 4 + idx;
       const iy = 144 + idx * 112;
       const affordable = this.coins >= item.price;
+      const festivalLocked = !!item.festivalId && !item.unlocked;
       const headerCol = item.equipped
         ? '#16A34A'
         : item.unlocked
         ? '#FACC15'
+        : festivalLocked
+        ? '#94A3B8'
         : affordable
         ? '#FF6B1A'
         : '#94A3B8';
@@ -10775,7 +10843,7 @@ export class GameCore {
       ctx.fillStyle = darkHeaderText ? INK : '#FFFDF5';
       ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(`UNIT #0${idx + 1} · ${item.categoryTag}`, 30, iy + 10.5);
+      ctx.fillText(`UNIT #0${absoluteIdx + 1} · ${item.categoryTag}`, 30, iy + 10.5);
 
       ctx.textAlign = 'right';
       ctx.fillText(item.specText, 314, iy + 10.5);
@@ -10839,6 +10907,8 @@ export class GameCore {
         ? '#DCFCE7'
         : item.unlocked
         ? '#FEF9C3'
+        : festivalLocked
+        ? '#E5E7EB'
         : affordable
         ? '#FACC15'
         : '#E5E7EB';
@@ -10858,11 +10928,19 @@ export class GameCore {
       ctx.fill();
       ctx.stroke();
 
-      const mainLabel = item.equipped ? '✓ 已装备' : item.unlocked ? '切换装备' : `🪙 ${item.price}`;
+      const mainLabel = item.equipped
+        ? '✓ 已装备'
+        : item.unlocked
+        ? '切换装备'
+        : festivalLocked
+        ? '节日限定'
+        : `🪙 ${item.price}`;
       const subLabel = item.equipped
         ? 'ACTIVE'
         : item.unlocked
         ? 'EQUIP'
+        : festivalLocked
+        ? `完成${item.festivalName ?? '节日'}`
         : affordable
         ? '点击改装'
         : '金币不足';
@@ -10876,6 +10954,16 @@ export class GameCore {
       ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.fillText(subLabel, sx + sw / 2, sy + 37);
     });
+
+    if (pageCount > 1) {
+      ResourceManager.drawCandyButton(ctx, 20, 610, 96, 30, '‹ 上一页', 'cream', 11, false);
+      ctx.fillStyle = '#FFFDF5';
+      ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`${this.garagePage + 1} / ${pageCount}`, 187.5, 625);
+      ResourceManager.drawCandyButton(ctx, 259, 610, 96, 30, '下一页 ›', 'cream', 11, false);
+    }
 
     ctx.restore();
   }
@@ -11666,11 +11754,22 @@ export class GameCore {
         ctx,
         34,
         cardY + 156,
-        307,
+        190,
         32,
         `开启「${active.name}」· 120秒`,
         'gold',
-        13,
+        12,
+        false
+      );
+      ResourceManager.drawCandyButton(
+        ctx,
+        232,
+        cardY + 156,
+        109,
+        32,
+        '🏆 节日榜',
+        'cream',
+        12,
         false
       );
     } else {
@@ -11722,9 +11821,120 @@ export class GameCore {
     ctx.fillStyle = '#A8835A';
     ctx.font = '8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.fillText('节日为限时活动；普通关卡不受影响', 187.5, 628);
+    if (this.showFestivalBoard) this.renderFestivalBoard(ctx);
+  }
+
+  private renderFestivalBoard(ctx: CanvasRenderingContext2D): void {
+    const active = getActiveFestival(
+      new Date(),
+      platform.loadData<string>('festivalOverride', '')
+    );
+    if (!active) {
+      this.showFestivalBoard = false;
+      return;
+    }
+    ctx.fillStyle = 'rgba(26, 18, 12, 0.72)';
+    ctx.fillRect(0, 0, 375, 667);
+    ResourceManager.drawCreamPanel(ctx, 22, 72, 331, 522, 16);
+
+    ctx.fillStyle = INK;
+    ctx.font = 'bold 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`🏆 ${active.name} 节日榜`, 187.5, 102);
+
+    // Close button
+    ctx.fillStyle = '#FFFDF5';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(304, 82, 34, 30, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('✕', 321, 97);
+
+    ctx.fillStyle = '#8C6239';
+    ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('同一节日取最高单局收益 · 实时更新', 187.5, 122);
+
+    if (leaderboard.festivalStatus === 'loading') {
+      ctx.fillStyle = '#6B4226';
+      ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText('正在连接节日榜…', 187.5, 300);
+      return;
+    }
+    if (leaderboard.festivalEntries.length === 0) {
+      ctx.fillStyle = '#6B4226';
+      ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(
+        leaderboard.festivalStatus === 'offline' ? '离线：暂无节日榜记录' : '还没有人上榜，来跑第一单',
+        187.5,
+        300
+      );
+      ctx.fillStyle = '#A8835A';
+      ctx.font = '10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText('完成一局节日挑战后自动上榜', 187.5, 322);
+      return;
+    }
+
+    leaderboard.festivalEntries.slice(0, 10).forEach((entry, idx) => {
+      const y = 142 + idx * 40;
+      const isPlayer = entry.isPlayer;
+      ctx.fillStyle = isPlayer ? '#FEF3C7' : idx % 2 === 0 ? '#FFFDF5' : '#FBF5E8';
+      ctx.strokeStyle = isPlayer ? '#D97706' : '#EADBC0';
+      ctx.lineWidth = isPlayer ? 2 : 1;
+      ctx.beginPath();
+      ctx.roundRect(34, y, 307, 34, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      const rankColor = idx === 0 ? '#D97706' : idx === 1 ? '#64748B' : idx === 2 ? '#B45309' : '#8C6239';
+      ctx.fillStyle = rankColor;
+      ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`#${entry.rank ?? idx + 1}`, 52, y + 17);
+
+      ctx.fillStyle = INK;
+      ctx.font = 'bold 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${entry.name}${isPlayer ? ' · 你' : ''}`, 78, y + 12, 162);
+      ctx.fillStyle = '#8C6239';
+      ctx.font = '8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(`Lv.${entry.level} ${entry.title}`, 78, y + 25, 162);
+
+      ctx.fillStyle = '#15803D';
+      ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(`¥${entry.score}`, 330, y + 17);
+    });
+
+    const player = leaderboard.festivalPlayerEntry;
+    ctx.fillStyle = '#6B4226';
+    ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(
+      player ? `你的名次：第 ${player.rank ?? '—'} 名` : '你还没有节日榜记录',
+      187.5,
+      568
+    );
   }
 
   private handleFestivalSelectTap(x: number, y: number): void {
+    if (this.showFestivalBoard) {
+      if (
+        (x >= 14 && x <= 56 && y >= 14 && y <= 56) ||
+        (x >= 296 && x <= 345 && y >= 74 && y <= 118)
+      ) {
+        this.showFestivalBoard = false;
+        platform.playSound('tap');
+      }
+      return;
+    }
     if (x >= 14 && x <= 56 && y >= 14 && y <= 56) {
       this.state = 'LOBBY';
       platform.playSound('tap');
@@ -11733,9 +11943,16 @@ export class GameCore {
     const now = new Date();
     const override = platform.loadData<string>('festivalOverride', '');
     const active = getActiveFestival(now, override);
-    if (active && x >= 34 && x <= 341 && y >= 228 && y <= 262) {
+    if (!active) return;
+    if (x >= 34 && x <= 224 && y >= 228 && y <= 262) {
       platform.playSound('upgrade');
       this.startPicking(active.id);
+      return;
+    }
+    if (x >= 232 && x <= 341 && y >= 228 && y <= 262) {
+      this.showFestivalBoard = true;
+      void leaderboard.refreshFestival(active.id);
+      platform.playSound('tap');
     }
   }
 }

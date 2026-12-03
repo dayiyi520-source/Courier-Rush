@@ -2,6 +2,7 @@
  * Real-calendar festival helpers. No DOM/wx: pure date + config logic.
  */
 import { FESTIVALS, FestivalDef, FestivalId } from './GameConfig';
+import { getRemoteConfig } from './Telemetry';
 
 export type FestivalState = 'active' | 'upcoming' | 'ended';
 
@@ -40,8 +41,21 @@ export function getFestivalStatus(festival: FestivalDef, date: Date = new Date()
   return daysUntil <= 90 ? 'upcoming' : 'ended';
 }
 
+export function getEffectiveFestivals(): FestivalDef[] {
+  const windows = getRemoteConfig().festivalWindows;
+  return FESTIVALS.filter((festival) => windows[festival.id]?.enabled !== false).map((festival) => {
+    const override = windows[festival.id];
+    if (!override) return festival;
+    return {
+      ...festival,
+      startMonthDay: override.startMonthDay,
+      endMonthDay: override.endMonthDay,
+    };
+  });
+}
+
 export function getFestivalStatuses(date: Date = new Date()): FestivalStatus[] {
-  return FESTIVALS.map((festival) => ({
+  return getEffectiveFestivals().map((festival) => ({
     festival,
     state: getFestivalStatus(festival, date),
     rangeLabel: `${festival.startMonthDay.replace('-', '.')}–${festival.endMonthDay.replace('-', '.')}`,
@@ -53,7 +67,7 @@ export function getActiveFestival(date: Date = new Date(), overrideId?: string |
     const forced = FESTIVALS.find((f) => f.id === overrideId);
     if (forced) return forced;
   }
-  return FESTIVALS.find((f) => getFestivalStatus(f, date) === 'active') ?? null;
+  return getEffectiveFestivals().find((f) => getFestivalStatus(f, date) === 'active') ?? null;
 }
 
 export function getFestivalById(id: FestivalId | null | undefined): FestivalDef | null {

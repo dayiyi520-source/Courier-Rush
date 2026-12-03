@@ -217,6 +217,13 @@ npm run leaderboard:server
 - 服务器不可用时，排行榜显示“离线练习榜”/“离线缓存榜”，不影响游戏；
 - 每局结束仍会异步提交；失败会存 `leaderboardPending`，下次启动/刷新时重试。
 
+### 节日榜接口
+
+- `GET /api/festival/leaderboard?festivalId=...&limit=20`
+- `POST /api/festival/submit`
+- 数据文件：`server/data/festivals.json`（gitignore）
+- 同一节日取玩家最高单局收益；节日榜与主榜独立。
+
 ### 上线前
 
 - 把 JSON 文件换成数据库（MySQL/Redis/云开发）；
@@ -320,3 +327,40 @@ npm run leaderboard:server
 
 - Storage 写 `courier_rush_v2_festivalOverride = "spring_festival"` 可强制某节日进行中；
 - 清空该键恢复真实日历。
+
+
+## 19. 节日做深：远程日期 / 独立榜 / 限定涂装
+
+### 远程配置节日日期
+
+`remoteConfig` 新增 `festivalWindows`，可按节日覆盖日期或关闭：
+
+```json
+{
+  "festivalWindows": {
+    "spring_festival": { "startMonthDay": "01-20", "endMonthDay": "02-20", "enabled": true },
+    "mid_autumn": { "startMonthDay": "09-01", "endMonthDay": "10-10", "enabled": false }
+  }
+}
+```
+
+- 不用重新发版即可调整节日档期/临时下线；
+- 未配置的节日保留代码默认日期；
+- 测试可用 Storage `courier_rush_v2_festivalOverride` 强制某节日。
+
+### 节日独立排行榜
+
+- 节日结算自动提交最高单局收益；
+- 节日日历页“🏆 节日榜”查看前 10；
+- 服务端按 `festivalId + playerId` 取最高分；
+- 服务器不可用时显示缓存/离线提示，不影响节日游玩。
+
+### 节日限定涂装
+
+- 每个节日完成一次（目标 5 单）解锁对应**限定座驾涂装 + 限定货塔涂装**：
+  - 春节：新春舞狮 / 年味货塔
+  - 中秋：桂月流金 / 月宫货塔
+  - 冬日：雪夜青 / 雪松货塔
+- 限定涂装不卖金币，只作为节日完成奖励；
+- 装备入口在车库第 4/5 个 Tab，超过 4 件后分页（上一页/下一页）；
+- 未解锁时卡片显示“节日限定 · 完成 XX”，不会误扣金币。

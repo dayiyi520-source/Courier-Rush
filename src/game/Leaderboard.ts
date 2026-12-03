@@ -25,6 +25,16 @@ export interface LeaderboardEntry {
   isPlayer?: boolean;
 }
 
+export interface FestivalEntry {
+  playerId: string;
+  name: string;
+  level: number;
+  title: string;
+  score: number;
+  rank?: number;
+  isPlayer?: boolean;
+}
+
 export interface LeaderboardRun {
   earnings: number;
   tower: number;
@@ -49,6 +59,10 @@ class LeaderboardService {
   public entries: LeaderboardEntry[] = [];
   public tab: LeaderboardTab = 'earnings';
   public lastError: string = '';
+  public festivalStatus: LeaderboardStatus = 'idle';
+  public festivalEntries: FestivalEntry[] = [];
+  public festivalId: string = '';
+  public festivalLastError: string = '';
 
   constructor() {
     let id = platform.loadData<string>('leaderboardPlayerId', '');
@@ -74,6 +88,69 @@ class LeaderboardService {
 
   private cacheKey(tab: LeaderboardTab): string {
     return `leaderboardCache_${tab}`;
+  }
+
+  private festivalCacheKey(id: string): string {
+    return `festivalBoardCache_${id}`;
+  }
+
+  private readFestivalCache(id: string): FestivalEntry[] {
+    try {
+      const cached = platform.loadData<{ entries?: FestivalEntry[] }>(
+        this.festivalCacheKey(id),
+        {}
+      );
+      return Array.isArray(cached.entries) ? cached.entries : [];
+    } catch {
+      return [];
+    }
+  }
+
+  public async refreshFestival(id: string): Promise<void> {
+    this.festivalId = id;
+    if (!this.apiUrl) {
+      this.festivalStatus = 'offline';
+      this.festivalEntries = [];
+      this.festivalLastError = '排行榜服务未配置';
+      return;
+    }
+    this.festivalStatus = 'loading';
+    this.festivalLastError = '';
+    const data = await platform.getJson<{ entries?: FestivalEntry[] }>(
+      `${this.apiUrl.replace(/\/$/, '')}/api/festival/leaderboard?festivalId=${encodeURIComponent(id)}&limit=20`
+    );
+    if (data && Array.isArray(data.entries)) {
+      this.festivalEntries = data.entries.map((entry) => ({
+        ...entry,
+        isPlayer: entry.playerId === this.playerId,
+      }));
+      this.festivalStatus = 'online';
+      platform.saveData(this.festivalCacheKey(id), { entries: this.festivalEntries });
+    } else {
+      this.festivalEntries = this.readFestivalCache(id);
+      this.festivalStatus = 'offline';
+      this.festivalLastError = '节日榜连接失败，显示本地缓存';
+    }
+  }
+
+  public async submitFestival(
+    id: string,
+    score: number,
+    level: number,
+    title: string
+  ): Promise<void> {
+    if (!this.apiUrl || score <= 0) return;
+    void platform.postJson<{ ok?: boolean }>(
+      `${this.apiUrl.replace(/\/$/, '')}/api/festival/submit`,
+      {
+        festivalId: id,
+        playerId: this.playerId,
+        name: this.alias,
+        level,
+        title,
+        score,
+      }
+    );
   }
 
   private readCache(tab: LeaderboardTab): LeaderboardEntry[] {
@@ -152,6 +229,10 @@ class LeaderboardService {
 
   public get playerEntry(): LeaderboardEntry | undefined {
     return this.entries.find((entry) => entry.isPlayer);
+  }
+
+  public get festivalPlayerEntry(): FestivalEntry | undefined {
+    return this.festivalEntries.find((entry) => entry.isPlayer);
   }
 }
 

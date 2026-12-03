@@ -126,6 +126,8 @@ export interface ScooterSkin {
   /** Cosmetic only: overrides the current vehicle body colour. */
   bodyColor?: string;
   accentColor?: string;
+  /** Limited paint unlocked by completing this festival. */
+  festivalId?: FestivalId;
 }
 
 export const SCOOTER_SKINS: ScooterSkin[] = [
@@ -153,6 +155,33 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
     price: 2200,
     bodyColor: '#6D4AFF',
     accentColor: '#22D3EE',
+  },
+  {
+    id: 's4',
+    name: '新春舞狮',
+    desc: '春节限定：朱红车身 + 狮头金，跑出年味。',
+    price: 0,
+    bodyColor: '#D92D20',
+    accentColor: '#FDE047',
+    festivalId: 'spring_festival',
+  },
+  {
+    id: 's5',
+    name: '桂月流金',
+    desc: '中秋限定：桂金车身 + 月白点缀，把月光送到家。',
+    price: 0,
+    bodyColor: '#B45309',
+    accentColor: '#FDE68A',
+    festivalId: 'mid_autumn',
+  },
+  {
+    id: 's6',
+    name: '雪夜青',
+    desc: '冬日限定：冰青车身 + 雪白点缀，冷风里最亮。',
+    price: 0,
+    bodyColor: '#2F6F8F',
+    accentColor: '#E0F2FE',
+    festivalId: 'winter_warm',
   },
 ];
 
@@ -272,6 +301,8 @@ export interface TowerSkin {
   platformColor: string;
   topColor: string;
   accentColor: string;
+  /** Limited rack paint unlocked by completing this festival. */
+  festivalId?: FestivalId;
 }
 
 export const TOWER_SKINS: TowerSkin[] = [
@@ -310,6 +341,36 @@ export const TOWER_SKINS: TowerSkin[] = [
     platformColor: '#3B2A5A',
     topColor: '#B9A7FF',
     accentColor: '#22D3EE',
+  },
+  {
+    id: 't4',
+    name: '年味货塔',
+    desc: '春节限定：朱红木架 + 鎏金绑带，年货堆成小山。',
+    price: 0,
+    platformColor: '#8B1E1E',
+    topColor: '#FDE68A',
+    accentColor: '#F59E0B',
+    festivalId: 'spring_festival',
+  },
+  {
+    id: 't5',
+    name: '月宫货塔',
+    desc: '中秋限定：深紫木架 + 月金小旗，像一座小月宫。',
+    price: 0,
+    platformColor: '#4C1D95',
+    topColor: '#FDE68A',
+    accentColor: '#FACC15',
+    festivalId: 'mid_autumn',
+  },
+  {
+    id: 't6',
+    name: '雪松货塔',
+    desc: '冬日限定：墨绿木架 + 雪青绑带，冷风里也稳。',
+    price: 0,
+    platformColor: '#14532D',
+    topColor: '#D1FAE5',
+    accentColor: '#A7F3D0',
+    festivalId: 'winter_warm',
   },
 ];
 

@@ -20,7 +20,9 @@ const PORT = Number(process.env.PORT || 8787);
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.join(root, 'data');
 const dataFile = path.join(dataDir, 'leaderboard.json');
+const festivalFile = path.join(dataDir, 'festivals.json');
 const TABS = new Set(['earnings', 'tower', 'single', 'clean', 'intact']);
+const FESTIVALS = new Set(['spring_festival', 'mid_autumn', 'double_eleven', 'rainy_tarp', 'winter_warm']);
 
 fs.mkdirSync(dataDir, { recursive: true });
 
@@ -45,6 +47,20 @@ function save(data) {
   const tmp = `${dataFile}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
   fs.renameSync(tmp, dataFile);
+}
+
+function loadFestivals() {
+  try {
+    return JSON.parse(fs.readFileSync(festivalFile, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+function saveFestivals(data) {
+  const tmp = `${festivalFile}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.renameSync(tmp, festivalFile);
 }
 
 const clampNumber = (value, min, max) => {
@@ -112,6 +128,47 @@ app.post('/api/leaderboard/submit', (req, res) => {
   );
   const rank = sorted.findIndex((e) => e.playerId === playerId) + 1;
   res.json({ ok: true, date, rank, entry });
+});
+
+app.get('/api/festival/leaderboard', (req, res) => {
+  const festivalId = String(req.query.festivalId || '');
+  if (!FESTIVALS.has(festivalId)) return res.status(400).json({ error: 'invalid festivalId' });
+  const limit = clampNumber(req.query.limit ?? 20, 1, 50);
+  const all = loadFestivals();
+  const board = all[festivalId] || {};
+  const entries = Object.values(board)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || (a.updatedAt ?? 0) - (b.updatedAt ?? 0))
+    .slice(0, limit)
+    .map((entry, index) => ({ ...entry, rank: index + 1 }));
+  res.json({ festivalId, entries });
+});
+
+app.post('/api/festival/submit', (req, res) => {
+  const body = req.body ?? {};
+  const festivalId = String(body.festivalId || '');
+  if (!FESTIVALS.has(festivalId)) return res.status(400).json({ error: 'invalid festivalId' });
+  const playerId = String(body.playerId || '').slice(0, 64);
+  if (!playerId) return res.status(400).json({ error: 'playerId required' });
+  const name = String(body.name || '匿名骑手').slice(0, 16).replace(/[<>&]/g, '');
+  const all = loadFestivals();
+  const board = all[festivalId] || {};
+  const prev = board[playerId] || {};
+  const entry = {
+    playerId,
+    name,
+    level: clampNumber(body.level ?? 1, 1, 99),
+    title: String(body.title || '实习小骑手').slice(0, 24),
+    score: Math.max(prev.score ?? 0, clampNumber(body.score ?? 0, 0, 1000000)),
+    updatedAt: Date.now(),
+  };
+  board[playerId] = entry;
+  all[festivalId] = board;
+  saveFestivals(all);
+  const sorted = Object.values(board).sort(
+    (a, b) => (b.score ?? 0) - (a.score ?? 0) || (a.updatedAt ?? 0) - (b.updatedAt ?? 0)
+  );
+  const rank = sorted.findIndex((e) => e.playerId === playerId) + 1;
+  res.json({ ok: true, festivalId, rank, entry });
 });
 
 app.listen(PORT, '0.0.0.0', () => {

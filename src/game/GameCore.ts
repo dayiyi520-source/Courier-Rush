@@ -9,6 +9,7 @@ import { NpcActionMode } from './NpcRig';
 import {
   ACCESSORY_UPGRADES,
   SCOOTER_SKINS,
+  TOWER_SKINS,
   BOX_UPGRADES,
   DISTRICT_THEMES,
   DistrictPhase,
@@ -126,7 +127,7 @@ export interface PackingFitResult {
   occupiedCells: { gx: number; gy: number }[];
 }
 
-type GarageTab = 'box' | 'vehicle' | 'accessory' | 'skin';
+type GarageTab = 'box' | 'vehicle' | 'accessory' | 'skin' | 'tower';
 
 const INK = '#4A2C18';
 
@@ -3569,10 +3570,12 @@ export class GameCore {
   public currentVehicleId: string = 'v0';
   public currentAccessoryId: string = 'a0';
   public currentSkinId: string = 's0';
+  public currentTowerSkinId: string = 't0';
   public unlockedBoxes: string[] = ['b0'];
   public unlockedVehicles: string[] = ['v0'];
   public unlockedAccessories: string[] = ['a0'];
   public unlockedSkins: string[] = ['s0'];
+  public unlockedTowerSkins: string[] = ['t0'];
   public neighbors: NeighborProfile[] = INITIAL_NEIGHBORS.map((n) => ({ ...n }));
 
   // Today's Real Stats & Daily King Leaderboard System
@@ -3844,11 +3847,14 @@ export class GameCore {
     this.currentVehicleId = platform.loadData('vehicleId', 'v0');
     this.currentAccessoryId = platform.loadData('accessoryId', 'a0');
     this.currentSkinId = platform.loadData('skinId', 's0');
+    this.currentTowerSkinId = platform.loadData('towerSkinId', 't0');
     this.unlockedBoxes = platform.loadData('unlockedBoxes', ['b0']);
     this.unlockedVehicles = platform.loadData('unlockedVehicles', ['v0']);
     this.unlockedAccessories = platform.loadData('unlockedAccessories', ['a0']);
     this.unlockedSkins = platform.loadData('unlockedSkins', ['s0']);
     if (!this.unlockedSkins.includes('s0')) this.unlockedSkins.push('s0');
+    this.unlockedTowerSkins = platform.loadData('unlockedTowerSkins', ['t0']);
+    if (!this.unlockedTowerSkins.includes('t0')) this.unlockedTowerSkins.push('t0');
     this.festivalBestScore = platform.loadData('festivalBestScore', 0);
     this.catHijackCount = platform.loadData('catHijackCount', 1);
     this.tutorialSkipLevels = platform.loadData<number[]>('tutorialSkipLevels', []);
@@ -3911,10 +3917,12 @@ export class GameCore {
     platform.saveData('vehicleId', this.currentVehicleId);
     platform.saveData('accessoryId', this.currentAccessoryId);
     platform.saveData('skinId', this.currentSkinId);
+    platform.saveData('towerSkinId', this.currentTowerSkinId);
     platform.saveData('unlockedBoxes', this.unlockedBoxes);
     platform.saveData('unlockedVehicles', this.unlockedVehicles);
     platform.saveData('unlockedAccessories', this.unlockedAccessories);
     platform.saveData('unlockedSkins', this.unlockedSkins);
+    platform.saveData('unlockedTowerSkins', this.unlockedTowerSkins);
     platform.saveData('festivalBestScore', this.festivalBestScore);
     platform.saveData('catHijackCount', this.catHijackCount);
     platform.saveData('todayDate', this.todayDate);
@@ -3948,6 +3956,14 @@ export class GameCore {
 
   private getCurrentSkinName(): string {
     return SCOOTER_SKINS.find((s) => s.id === this.currentSkinId)?.name ?? '原厂黄';
+  }
+
+  private getTowerSkin() {
+    return TOWER_SKINS.find((s) => s.id === this.currentTowerSkinId) ?? TOWER_SKINS[0];
+  }
+
+  private getTowerSkinName(): string {
+    return this.getTowerSkin().name;
   }
 
   private getCurrentAccessory() {
@@ -6733,11 +6749,11 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Tabs (four 80px tickets at y 88..126)
+      // Tabs (five 62px tickets at y 88..126)
       if (y >= 88 && y <= 126) {
-        const tabKeys: GarageTab[] = ['box', 'vehicle', 'accessory', 'skin'];
-        const idx = Math.floor((x - 20) / 84);
-        if (idx >= 0 && idx < tabKeys.length && x <= 20 + idx * 84 + 80) {
+        const tabKeys: GarageTab[] = ['box', 'vehicle', 'accessory', 'skin', 'tower'];
+        const idx = Math.floor((x - 20) / 66);
+        if (idx >= 0 && idx < tabKeys.length && x <= 20 + idx * 66 + 62) {
           this.garageTab = tabKeys[idx];
           platform.playSound('tap');
           return;
@@ -6751,7 +6767,9 @@ export class GameCore {
           ? VEHICLE_UPGRADES
           : this.garageTab === 'accessory'
           ? ACCESSORY_UPGRADES
-          : SCOOTER_SKINS;
+          : this.garageTab === 'skin'
+          ? SCOOTER_SKINS
+          : TOWER_SKINS;
       for (let i = 0; i < list.length; i++) {
         const iy = 144 + i * 112;
         if (x >= 20 && x <= 355 && y >= iy && y <= iy + 98) {
@@ -6988,18 +7006,34 @@ export class GameCore {
         this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
         return;
       }
-    } else {
+    } else if (tab === 'skin') {
       if (this.unlockedSkins.includes(id)) {
         this.currentSkinId = id;
         platform.playSound('tap');
-        track('cosmetic_equip', { id });
+        track('cosmetic_equip', { kind: 'scooter', id });
       } else if (this.coins >= price) {
         this.coins -= price;
         this.unlockedSkins.push(id);
         this.currentSkinId = id;
         bought = true;
         platform.playSound('upgrade');
-        track('cosmetic_buy', { id, price, coins: this.coins });
+        track('cosmetic_buy', { kind: 'scooter', id, price, coins: this.coins });
+      } else {
+        this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
+        return;
+      }
+    } else {
+      if (this.unlockedTowerSkins.includes(id)) {
+        this.currentTowerSkinId = id;
+        platform.playSound('tap');
+        track('cosmetic_equip', { kind: 'tower', id });
+      } else if (this.coins >= price) {
+        this.coins -= price;
+        this.unlockedTowerSkins.push(id);
+        this.currentTowerSkinId = id;
+        bought = true;
+        platform.playSound('upgrade');
+        track('cosmetic_buy', { kind: 'tower', id, price, coins: this.coins });
       } else {
         this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
         return;
@@ -7905,6 +7939,7 @@ export class GameCore {
 
     // ---------- TOWER STAGE ----------
     const { centerX, baseY, unit, platformW, maxH, towerTopY } = this.getTowerLayout();
+    const towerSkin = this.getTowerSkin();
 
     // Vertical guides + height limit
     ctx.strokeStyle = 'rgba(74, 44, 24, 0.18)';
@@ -7933,14 +7968,14 @@ export class GameCore {
     ctx.beginPath();
     ctx.ellipse(centerX, baseY + 10, platformW / 2 + 24, 10, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#8B5A33';
+    ctx.fillStyle = towerSkin.platformColor;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.roundRect(centerX - platformW / 2 - 10, baseY - 8, platformW + 20, 12, 4);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#F6E6C8';
+    ctx.fillStyle = towerSkin.topColor;
     ctx.fillRect(centerX - platformW / 2 - 6, baseY - 5, platformW + 12, 3);
     // wheels
     ctx.fillStyle = '#2B2B2B';
@@ -7957,6 +7992,26 @@ export class GameCore {
       ctx.fill();
       ctx.fillStyle = '#2B2B2B';
     });
+
+    // Cosmetic rack pennant
+    const flagX = centerX + platformW / 2 + 14;
+    const flagY = baseY - this.packing.getTowerHeight() * unit - 26;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(flagX, baseY - 2);
+    ctx.lineTo(flagX, flagY);
+    ctx.stroke();
+    ctx.fillStyle = towerSkin.accentColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(flagX, flagY);
+    ctx.lineTo(flagX + 22, flagY + 5);
+    ctx.lineTo(flagX, flagY + 13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
     // Placed parcels, bottom -> top
     this.packing.placed.forEach((item, idx) => {
@@ -9440,6 +9495,7 @@ export class GameCore {
     const drop = this.towerDrop;
     const sway = this.towerSway || swayOffset;
     const pitch = this.towerPitch;
+    const towerSkin = this.getTowerSkin();
 
     const palettes: Record<ParcelType, { top: string; front: string }> = {
       normal: { top: '#F3D3A4', front: '#C99A62' },
@@ -9457,13 +9513,13 @@ export class GameCore {
 
     // Rear rack base plate (box upgrades b2 / b3)
     if (this.currentBoxId === 'b2' || this.currentBoxId === 'b3') {
-      ctx.fillStyle = '#94A3B8';
+      ctx.fillStyle = towerSkin.platformColor;
       ctx.strokeStyle = outline;
       ctx.lineWidth = 2;
       ctx.fillRect(-24, 8, 48, 5);
       ctx.strokeRect(-24, 8, 48, 5);
       if (this.currentBoxId === 'b3') {
-        ctx.fillStyle = '#FACC15';
+        ctx.fillStyle = towerSkin.accentColor;
         ctx.fillRect(-22, 9, 44, 2);
       }
     }
@@ -9532,6 +9588,26 @@ export class GameCore {
 
       yCursor += bh + 1.5;
     }
+
+    // Cosmetic rack pennant
+    const flagX = topCX + 18;
+    const flagTop = -yCursor - 20;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(flagX, -yCursor + 1);
+    ctx.lineTo(flagX, flagTop);
+    ctx.stroke();
+    ctx.fillStyle = towerSkin.accentColor;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(flagX, flagTop);
+    ctx.lineTo(flagX + 13, flagTop + 3.5);
+    ctx.lineTo(flagX, flagTop + 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
 
     // Bungee strap: visible cord + "已绑" tag when bound
     if (strap) {
@@ -10461,39 +10537,40 @@ export class GameCore {
       { key: 'vehicle', label: '座驾', tag: 'FLEET' },
       { key: 'accessory', label: '保温', tag: 'GEAR' },
       { key: 'skin', label: '涂装', tag: 'PAINT' },
+      { key: 'tower', label: '货塔', tag: 'RACK' },
     ];
     tabs.forEach((t, i) => {
-      const tx = 20 + i * 84;
+      const tx = 20 + i * 66;
       const active = this.garageTab === t.key;
       this.hudManager.drawLogisticsTicket(
         ctx,
         tx,
         88,
-        80,
+        62,
         36,
         active ? '#FF6B1A' : '#D6C7AE',
-        11
+        9
       );
       if (active) {
         ctx.fillStyle = '#FEF3C7';
-        ctx.fillRect(tx + 3, 100, 74, 20);
+        ctx.fillRect(tx + 2, 100, 58, 20);
       }
       ctx.fillStyle = active ? '#FFFDF5' : '#57534E';
-      ctx.font = 'bold 7px sans-serif';
+      ctx.font = 'bold 6px sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(t.tag, tx + 5, 93.5);
+      ctx.fillText(t.tag, tx + 3, 93.5);
       this.hudManager.drawMiniBarcode(
         ctx,
-        tx + 60,
+        tx + 45,
         90.5,
-        5,
+        4,
         active ? 'rgba(255, 253, 245, 0.9)' : 'rgba(87, 83, 78, 0.55)'
       );
 
       ctx.fillStyle = active ? INK : '#6B4F35';
-      ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(t.label, tx + 40, 112);
+      ctx.fillText(t.label, tx + 31, 112);
     });
 
     interface GarageTicketItem {
@@ -10546,6 +10623,19 @@ export class GameCore {
             specText: '纯外观',
             swatchColor: s.bodyColor ?? activeVehicle.color,
             swatchAccent: s.accentColor ?? activeVehicle.accentColor,
+          }))
+        : this.garageTab === 'tower'
+        ? TOWER_SKINS.map((t) => ({
+            id: t.id,
+            name: t.name,
+            desc: t.desc,
+            price: t.price,
+            equipped: this.currentTowerSkinId === t.id,
+            unlocked: this.unlockedTowerSkins.includes(t.id),
+            categoryTag: 'RACK PAINT',
+            specText: '纯外观',
+            swatchColor: t.platformColor,
+            swatchAccent: t.topColor,
           }))
         : ACCESSORY_UPGRADES.map((a) => ({
             id: a.id,

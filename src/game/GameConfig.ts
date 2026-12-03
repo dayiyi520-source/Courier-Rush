@@ -156,6 +156,55 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   },
 ];
 
+export interface TowerSkin {
+  id: string;
+  name: string;
+  desc: string;
+  price: number;
+  platformColor: string;
+  topColor: string;
+  accentColor: string;
+}
+
+export const TOWER_SKINS: TowerSkin[] = [
+  {
+    id: 't0',
+    name: '原木货架',
+    desc: '标准老街木架，米色绑带，最稳的经典。',
+    price: 0,
+    platformColor: '#8B5A33',
+    topColor: '#F6E6C8',
+    accentColor: '#FACC15',
+  },
+  {
+    id: 't1',
+    name: '朱漆货塔',
+    desc: '朱红漆木 + 金色绑带，像老铺的招牌。',
+    price: 800,
+    platformColor: '#9E3F2F',
+    topColor: '#FFD8A8',
+    accentColor: '#FACC15',
+  },
+  {
+    id: 't2',
+    name: '霓虹货塔',
+    desc: '深色货架 + 青色绑带，夜市里一眼认出。',
+    price: 1500,
+    platformColor: '#2C3A4A',
+    topColor: '#7DE8D6',
+    accentColor: '#22D3EE',
+  },
+  {
+    id: 't3',
+    name: '赛博货塔',
+    desc: '紫黑货架 + 电光蓝，CBD 高架上的移动霓虹。',
+    price: 2600,
+    platformColor: '#3B2A5A',
+    topColor: '#B9A7FF',
+    accentColor: '#22D3EE',
+  },
+];
+
 export interface AccessoryUpgrade {
   id: string;
   name: string;

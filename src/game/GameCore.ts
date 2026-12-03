@@ -8,6 +8,7 @@ import { ParcelFaceMood, ResourceManager } from './ResourceManager';
 import { NpcActionMode } from './NpcRig';
 import {
   ACCESSORY_UPGRADES,
+  SCOOTER_SKINS,
   BOX_UPGRADES,
   DISTRICT_THEMES,
   DistrictPhase,
@@ -125,7 +126,7 @@ export interface PackingFitResult {
   occupiedCells: { gx: number; gy: number }[];
 }
 
-type GarageTab = 'box' | 'vehicle' | 'accessory';
+type GarageTab = 'box' | 'vehicle' | 'accessory' | 'skin';
 
 const INK = '#4A2C18';
 
@@ -3567,9 +3568,11 @@ export class GameCore {
   public currentBoxId: string = 'b0';
   public currentVehicleId: string = 'v0';
   public currentAccessoryId: string = 'a0';
+  public currentSkinId: string = 's0';
   public unlockedBoxes: string[] = ['b0'];
   public unlockedVehicles: string[] = ['v0'];
   public unlockedAccessories: string[] = ['a0'];
+  public unlockedSkins: string[] = ['s0'];
   public neighbors: NeighborProfile[] = INITIAL_NEIGHBORS.map((n) => ({ ...n }));
 
   // Today's Real Stats & Daily King Leaderboard System
@@ -3840,9 +3843,12 @@ export class GameCore {
     this.currentBoxId = platform.loadData('boxId', 'b0');
     this.currentVehicleId = platform.loadData('vehicleId', 'v0');
     this.currentAccessoryId = platform.loadData('accessoryId', 'a0');
+    this.currentSkinId = platform.loadData('skinId', 's0');
     this.unlockedBoxes = platform.loadData('unlockedBoxes', ['b0']);
     this.unlockedVehicles = platform.loadData('unlockedVehicles', ['v0']);
     this.unlockedAccessories = platform.loadData('unlockedAccessories', ['a0']);
+    this.unlockedSkins = platform.loadData('unlockedSkins', ['s0']);
+    if (!this.unlockedSkins.includes('s0')) this.unlockedSkins.push('s0');
     this.festivalBestScore = platform.loadData('festivalBestScore', 0);
     this.catHijackCount = platform.loadData('catHijackCount', 1);
     this.tutorialSkipLevels = platform.loadData<number[]>('tutorialSkipLevels', []);
@@ -3904,9 +3910,11 @@ export class GameCore {
     platform.saveData('boxId', this.currentBoxId);
     platform.saveData('vehicleId', this.currentVehicleId);
     platform.saveData('accessoryId', this.currentAccessoryId);
+    platform.saveData('skinId', this.currentSkinId);
     platform.saveData('unlockedBoxes', this.unlockedBoxes);
     platform.saveData('unlockedVehicles', this.unlockedVehicles);
     platform.saveData('unlockedAccessories', this.unlockedAccessories);
+    platform.saveData('unlockedSkins', this.unlockedSkins);
     platform.saveData('festivalBestScore', this.festivalBestScore);
     platform.saveData('catHijackCount', this.catHijackCount);
     platform.saveData('todayDate', this.todayDate);
@@ -3928,7 +3936,18 @@ export class GameCore {
   }
 
   private getCurrentVehicle() {
-    return VEHICLE_UPGRADES.find((v) => v.id === this.currentVehicleId) || VEHICLE_UPGRADES[0];
+    const base = VEHICLE_UPGRADES.find((v) => v.id === this.currentVehicleId) || VEHICLE_UPGRADES[0];
+    const skin = SCOOTER_SKINS.find((s) => s.id === this.currentSkinId);
+    if (!skin?.bodyColor) return base;
+    return {
+      ...base,
+      color: skin.bodyColor,
+      accentColor: skin.accentColor ?? base.accentColor,
+    };
+  }
+
+  private getCurrentSkinName(): string {
+    return SCOOTER_SKINS.find((s) => s.id === this.currentSkinId)?.name ?? '原厂黄';
   }
 
   private getCurrentAccessory() {
@@ -6714,13 +6733,15 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Tabs
+      // Tabs (four 80px tickets at y 88..126)
       if (y >= 88 && y <= 126) {
-        if (x >= 20 && x < 130) this.garageTab = 'box';
-        else if (x >= 132 && x < 242) this.garageTab = 'vehicle';
-        else if (x >= 244 && x <= 355) this.garageTab = 'accessory';
-        platform.playSound('tap');
-        return;
+        const tabKeys: GarageTab[] = ['box', 'vehicle', 'accessory', 'skin'];
+        const idx = Math.floor((x - 20) / 84);
+        if (idx >= 0 && idx < tabKeys.length && x <= 20 + idx * 84 + 80) {
+          this.garageTab = tabKeys[idx];
+          platform.playSound('tap');
+          return;
+        }
       }
       // Upgrade items
       const list =
@@ -6728,7 +6749,9 @@ export class GameCore {
           ? BOX_UPGRADES
           : this.garageTab === 'vehicle'
           ? VEHICLE_UPGRADES
-          : ACCESSORY_UPGRADES;
+          : this.garageTab === 'accessory'
+          ? ACCESSORY_UPGRADES
+          : SCOOTER_SKINS;
       for (let i = 0; i < list.length; i++) {
         const iy = 144 + i * 112;
         if (x >= 20 && x <= 355 && y >= iy && y <= iy + 98) {
@@ -6951,7 +6974,7 @@ export class GameCore {
         this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
         return;
       }
-    } else {
+    } else if (tab === 'accessory') {
       if (this.unlockedAccessories.includes(id)) {
         this.currentAccessoryId = id;
         platform.playSound('tap');
@@ -6961,6 +6984,22 @@ export class GameCore {
         this.currentAccessoryId = id;
         bought = true;
         platform.playSound('upgrade');
+      } else {
+        this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
+        return;
+      }
+    } else {
+      if (this.unlockedSkins.includes(id)) {
+        this.currentSkinId = id;
+        platform.playSound('tap');
+        track('cosmetic_equip', { id });
+      } else if (this.coins >= price) {
+        this.coins -= price;
+        this.unlockedSkins.push(id);
+        this.currentSkinId = id;
+        bought = true;
+        platform.playSound('upgrade');
+        track('cosmetic_buy', { id, price, coins: this.coins });
       } else {
         this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
         return;
@@ -10395,7 +10434,12 @@ export class GameCore {
     const activeBox = BOX_UPGRADES.find((b) => b.id === this.currentBoxId) ?? BOX_UPGRADES[0];
     ctx.fillStyle = '#78553A';
     ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`当前: ${activeVehicle.name} · ${activeBox.cols}×${activeBox.rows}格`, hx + 10, hy + 54);
+    ctx.fillText(
+      `当前: ${activeVehicle.name} · ${activeBox.cols}×${activeBox.rows}格 · ${this.getCurrentSkinName()}`,
+      hx + 10,
+      hy + 54,
+      270
+    );
 
     // Balance stamp inside header ticket
     ctx.fillStyle = '#FEF08A';
@@ -10413,42 +10457,43 @@ export class GameCore {
 
     // 3 Logistics Ticket Category Tabs (exact hitboxes at y: 88..126)
     const tabs: { key: GarageTab; label: string; tag: string }[] = [
-      { key: 'box', label: '货箱扩容', tag: 'BOX' },
-      { key: 'vehicle', label: '座驾改装', tag: 'FLEET' },
-      { key: 'accessory', label: '保温防撞', tag: 'GEAR' },
+      { key: 'box', label: '货箱', tag: 'BOX' },
+      { key: 'vehicle', label: '座驾', tag: 'FLEET' },
+      { key: 'accessory', label: '保温', tag: 'GEAR' },
+      { key: 'skin', label: '涂装', tag: 'PAINT' },
     ];
     tabs.forEach((t, i) => {
-      const tx = 20 + i * 112;
+      const tx = 20 + i * 84;
       const active = this.garageTab === t.key;
       this.hudManager.drawLogisticsTicket(
         ctx,
         tx,
         88,
-        108,
+        80,
         36,
         active ? '#FF6B1A' : '#D6C7AE',
         11
       );
       if (active) {
         ctx.fillStyle = '#FEF3C7';
-        ctx.fillRect(tx + 3, 100, 102, 20);
+        ctx.fillRect(tx + 3, 100, 74, 20);
       }
       ctx.fillStyle = active ? '#FFFDF5' : '#57534E';
-      ctx.font = 'bold 7.5px sans-serif';
+      ctx.font = 'bold 7px sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(t.tag, tx + 7, 93.5);
+      ctx.fillText(t.tag, tx + 5, 93.5);
       this.hudManager.drawMiniBarcode(
         ctx,
-        tx + 76,
+        tx + 60,
         90.5,
-        6,
+        5,
         active ? 'rgba(255, 253, 245, 0.9)' : 'rgba(87, 83, 78, 0.55)'
       );
 
       ctx.fillStyle = active ? INK : '#6B4F35';
-      ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(active ? `● ${t.label}` : t.label, tx + 54, 112);
+      ctx.fillText(t.label, tx + 40, 112);
     });
 
     interface GarageTicketItem {
@@ -10488,6 +10533,19 @@ export class GameCore {
             specText: `极速 ×${v.speedMult.toFixed(2)}`,
             swatchColor: v.color,
             swatchAccent: v.accentColor,
+          }))
+        : this.garageTab === 'skin'
+        ? SCOOTER_SKINS.map((s) => ({
+            id: s.id,
+            name: s.name,
+            desc: s.desc,
+            price: s.price,
+            equipped: this.currentSkinId === s.id,
+            unlocked: this.unlockedSkins.includes(s.id),
+            categoryTag: 'PAINT JOB',
+            specText: '纯外观',
+            swatchColor: s.bodyColor ?? activeVehicle.color,
+            swatchAccent: s.accentColor ?? activeVehicle.accentColor,
           }))
         : ACCESSORY_UPGRADES.map((a) => ({
             id: a.id,

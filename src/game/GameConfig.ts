@@ -118,6 +118,44 @@ export const VEHICLE_UPGRADES: VehicleUpgrade[] = [
   { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1600, desc: '老街传奇定制战车，极速提升 38%！' },
 ];
 
+export interface ScooterSkin {
+  id: string;
+  name: string;
+  desc: string;
+  price: number;
+  /** Cosmetic only: overrides the current vehicle body colour. */
+  bodyColor?: string;
+  accentColor?: string;
+}
+
+export const SCOOTER_SKINS: ScooterSkin[] = [
+  { id: 's0', name: '原厂黄', desc: '保留当前座驾原色，老街最经典的小黄驴。', price: 0 },
+  {
+    id: 's1',
+    name: '老街红',
+    desc: '朱红车身 + 金色点缀，像一封会跑的红包。',
+    price: 600,
+    bodyColor: '#E2452F',
+    accentColor: '#FACC15',
+  },
+  {
+    id: 's2',
+    name: '夜市霓虹',
+    desc: '青绿车身 + 霓虹粉，夜市里最亮的仔。',
+    price: 1200,
+    bodyColor: '#2FBF9B',
+    accentColor: '#FF4FA3',
+  },
+  {
+    id: 's3',
+    name: '赛博紫',
+    desc: '深紫车身 + 电光蓝，跑进 CBD 像一道霓虹。',
+    price: 2200,
+    bodyColor: '#6D4AFF',
+    accentColor: '#22D3EE',
+  },
+];
+
 export interface AccessoryUpgrade {
   id: string;
   name: string;

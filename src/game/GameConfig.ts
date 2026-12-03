@@ -96,9 +96,9 @@ export interface BoxUpgrade {
 
 export const BOX_UPGRADES: BoxUpgrade[] = [
   { id: 'b0', name: '标准货架 (2宽×5高)', cols: 2, rows: 5, towerWidth: 2, towerHeight: 5, price: 0, desc: '两格宽、五格高的基础货架，先学会把重的放低。' },
-  { id: 'b1', name: '加高货架 (2宽×6高)', cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 200, desc: '高度 +1，能多叠一件长件或两件小件。' },
-  { id: 'b2', name: '宽体货架 (3宽×6高)', cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 550, desc: '宽度 +1，左右偏移空间更大，但重心也更难控。' },
-  { id: 'b3', name: '单王巨无霸 (3宽×7高)', cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1300, desc: '三宽七高旗舰货架，装得最多，也最容易倒。' },
+  { id: 'b1', name: '加高货架 (2宽×6高)', cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 300, desc: '高度 +1，能多叠一件长件或两件小件。' },
+  { id: 'b2', name: '宽体货架 (3宽×6高)', cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 800, desc: '宽度 +1，左右偏移空间更大，但重心也更难控。' },
+  { id: 'b3', name: '单王巨无霸 (3宽×7高)', cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1800, desc: '三宽七高旗舰货架，装得最多，也最容易倒。' },
 ];
 
 export interface VehicleUpgrade {
@@ -113,9 +113,9 @@ export interface VehicleUpgrade {
 
 export const VEHICLE_UPGRADES: VehicleUpgrade[] = [
   { id: 'v0', name: '老街小黄驴', speedMult: 1.0, color: '#FFE833', accentColor: '#FF6B1A', price: 0, desc: '高明度亮黄经典电驴，走街串巷最醒目。' },
-  { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356', price: 160, desc: '车体轻盈灵活，巡航与冲刺速度提升 12%。' },
-  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3', price: 480, desc: '加装双弹簧减震，极速飙升 24%，平稳过坎。' },
-  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14', price: 1100, desc: '老街传奇定制战车，极速提升 38%！' },
+  { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356' , price: 250, desc: '车体轻盈灵活，巡航与冲刺速度提升 12%。' },
+  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 700, desc: '加装双弹簧减震，极速飙升 24%，平稳过坎。' },
+  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1600, desc: '老街传奇定制战车，极速提升 38%！' },
 ];
 
 export interface AccessoryUpgrade {
@@ -130,9 +130,9 @@ export interface AccessoryUpgrade {
 
 export const ACCESSORY_UPGRADES: AccessoryUpgrade[] = [
   { id: 'a0', name: '基础帆布袋', freshBonusSec: 0, fragileExtraDurability: 0, hornCooldown: 1.2, price: 0, desc: '标准配置，鸣笛冷却 1.2 秒。' },
-  { id: 'a1', name: '冰袋保温层', freshBonusSec: 6, fragileExtraDurability: 0, hornCooldown: 1.2, price: 220, desc: '生鲜奶茶保鲜倒计时额外 +6 秒。' },
-  { id: 'a2', name: '气泡防撞垫', freshBonusSec: 6, fragileExtraDurability: 1, hornCooldown: 1.0, price: 600, desc: '生鲜 +6 秒，易碎耐久 +1，鸣笛冷却 1.0 秒。' },
-  { id: 'a3', name: '单王全能套装', freshBonusSec: 10, fragileExtraDurability: 1, hornCooldown: 0.8, price: 1250, desc: '生鲜 +10 秒，易碎耐久 +1，鸣笛冷却降至 0.8 秒！' },
+  { id: 'a1', name: '冰袋保温层', freshBonusSec: 6, fragileExtraDurability: 0, hornCooldown: 1.2 , price: 350, desc: '生鲜奶茶保鲜倒计时额外 +6 秒。' },
+  { id: 'a2', name: '气泡防撞垫', freshBonusSec: 6, fragileExtraDurability: 1, hornCooldown: 1.0 , price: 900, desc: '生鲜 +6 秒，易碎耐久 +1，鸣笛冷却 1.0 秒。' },
+  { id: 'a3', name: '单王全能套装', freshBonusSec: 10, fragileExtraDurability: 1, hornCooldown: 0.8 , price: 1800, desc: '生鲜 +10 秒，易碎耐久 +1，鸣笛冷却降至 0.8 秒！' },
 ];
 
 export type NeighborId =
@@ -980,7 +980,8 @@ export function getLevelConfig(level: number): LevelConfig {
       ? { pedestrian: 0.27, dog: 0.21, speed_bump: 0.14, puddle: 0.14, slow_cart: 0.12, cone: 0.12 }
       : { pedestrian: 0.3, dog: 0.15, speed_bump: 0.25, puddle: 0.15, slow_cart: 0.05, cone: 0.1 };
 
-  const goalDeliveries = Math.min(8, 3 + Math.floor((lv - 1) / 4));
+  const goalDeliveries =
+    lv <= 6 ? 2 : lv <= 11 ? 3 : lv <= 16 ? 4 : lv <= 21 ? 5 : 6;
   const districtNames = DISTRICT_THEMES[district].name;
 
   return {

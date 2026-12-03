@@ -3619,7 +3619,11 @@ export class GameCore {
   private crashInvulnTimer: number = 0;
   private runCollisions: number = 0;
   private runCleanBonus: number = 0;
+  private runFirstClearBonus: number = 0;
   private runCargoLoss: number = 0;
+  private failStreak: number = 0;
+  private failStreakLevel: number = 1;
+  private assistBonusActive: boolean = false;
   private lastCollisionHint: number = -99;
   private repairAdUsed: boolean = false;
   private repairOfferTimer: number = 0;
@@ -3842,6 +3846,12 @@ export class GameCore {
     this.festivalBestScore = platform.loadData('festivalBestScore', 0);
     this.catHijackCount = platform.loadData('catHijackCount', 1);
     this.tutorialSkipLevels = platform.loadData<number[]>('tutorialSkipLevels', []);
+    this.failStreak = platform.loadData('failStreak', 0);
+    this.failStreakLevel = platform.loadData('failStreakLevel', this.currentLevel);
+    if (this.failStreakLevel !== this.currentLevel) {
+      this.failStreak = 0;
+      this.failStreakLevel = this.currentLevel;
+    }
 
     // Real Daily King date-based tracking
     const now = new Date();
@@ -3909,6 +3919,8 @@ export class GameCore {
     platform.saveData('todayIntactRuns', this.todayIntactRuns);
     platform.saveData('neighbors', this.neighbors);
     platform.saveData('tutorialSkipLevels', this.tutorialSkipLevels);
+    platform.saveData('failStreak', this.failStreak);
+    platform.saveData('failStreakLevel', this.failStreakLevel);
   }
 
   private getCurrentBox() {
@@ -3956,6 +3968,8 @@ export class GameCore {
     if (!this.tutorialSkipLevels.includes(lv)) {
       this.tutorialSkipLevels.push(lv);
       platform.saveData('tutorialSkipLevels', this.tutorialSkipLevels);
+    platform.saveData('failStreak', this.failStreak);
+    platform.saveData('failStreakLevel', this.failStreakLevel);
     }
     this.tutorialSkipHit = null;
     this.showNotice('已跳过本关教学');
@@ -4032,6 +4046,10 @@ export class GameCore {
   /** Opens the courier station shelf: the player chooses which parcels to load. */
   public startPicking(): void {
     this.syncPhaseWithLevel();
+    if (this.failStreakLevel !== this.currentLevel) {
+      this.failStreak = 0;
+      this.failStreakLevel = this.currentLevel;
+    }
     const acc = this.getCurrentAccessory();
     const rank = getRiderRank(this.totalDeliveries).current;
     const levelCfg = this.getActiveLevelConfig();
@@ -4349,6 +4367,11 @@ export class GameCore {
 
     this.drivingTime = cfg.baseTime;
     this.maxDrivingTime = cfg.baseTime;
+    this.assistBonusActive = this.failStreak >= 2;
+    if (this.assistBonusActive) {
+      this.drivingTime += 5;
+      this.maxDrivingTime += 5;
+    }
     this.hornCooldown = 0;
     this.maxHornCooldown = acc.hornCooldown;
     this.tutorialSwiped = false;
@@ -4380,6 +4403,7 @@ export class GameCore {
     this.crashInvulnTimer = 0;
     this.runCollisions = 0;
     this.runCleanBonus = 0;
+    this.runFirstClearBonus = 0;
     this.runCargoLoss = 0;
     this.repairAdUsed = false;
     this.repairOfferTimer = 0;
@@ -5624,7 +5648,9 @@ export class GameCore {
 
     const mult = getComboMultiplier(this.combo);
     const weatherTip = WEATHER_MODIFIERS[this.weather].tipBonus;
-    let basePayout = 55 + Math.round(this.packingStats.totalEstimate * 0.25);
+    let basePayout = Math.round(
+      (55 + this.packingStats.totalEstimate * 0.25) * (1 + (this.currentLevel - 1) * 0.02)
+    );
     if (this.isFestivalChallenge && this.activeFestival === 'double_eleven') {
       basePayout *= 2;
     }
@@ -5721,7 +5747,7 @@ export class GameCore {
         this.finishDriving();
         return;
       }
-      this.runComboBonus += 100;
+      this.runComboBonus += 60 + this.getActiveLevelConfig().level * 2;
       platform.playSound('seal');
       this.driving.spawnText('⭐ 整箱全部送达! 大满贯 +¥100!', 187.5, 385, '#FACC15', 1.25);
     }
@@ -5991,19 +6017,34 @@ export class GameCore {
     const intactBonus = this.fragileIntact && this.packing.placed.some((p) => p.parcel.type === 'fragile') ? 80 : 0;
     const roadPickupBonus = levelCfg.requireRoadPickup && this.runRoadPickups > 0 ? 60 : 0;
     this.runTipEarned += intactBonus + roadPickupBonus + this.packingStats.synergyBonus + this.packingStats.fullLoadBonus;
-    this.runCleanBonus = this.runCollisions === 0 && this.runDeliveries > 0 ? 80 : 0;
+    this.runCleanBonus =
+      this.runCollisions === 0 && this.runDeliveries > 0 ? 40 + levelCfg.level * 2 : 0;
     if (this.runCleanBonus > 0) {
       track('clean_run', { level: levelCfg.level, deliveries: this.runDeliveries });
     }
 
     // 超时评级：准时率 + 丢件数决定 S/A/B 三星评价，并给一笔评价奖金。
     this.runRating = this.computeRunRating();
-    this.runRatingBonus = this.runRating === 3 ? 120 : this.runRating === 2 ? 60 : 20;
+    const lvl = levelCfg.level;
+    this.runRatingBonus =
+      this.runRating === 3 ? 60 + lvl * 4 : this.runRating === 2 ? 30 + lvl * 2 : 15 + lvl;
 
     // Check level clear goal & unlock next level
     this.levelPassed = this.runDeliveries >= levelCfg.goalDeliveries;
+    const firstClear = this.levelPassed && this.currentLevel >= this.maxUnlockedLevel;
+    this.runFirstClearBonus = firstClear ? 80 + lvl * 4 : 0;
     if (this.levelPassed && this.currentLevel >= this.maxUnlockedLevel) {
       this.maxUnlockedLevel = this.currentLevel + 1;
+    }
+    if (this.levelPassed) {
+      this.failStreak = 0;
+      this.failStreakLevel = this.currentLevel;
+    } else {
+      if (this.failStreakLevel !== this.currentLevel) {
+        this.failStreak = 0;
+        this.failStreakLevel = this.currentLevel;
+      }
+      this.failStreak++;
     }
 
     const totalRun = this.getRunTotal();
@@ -6053,7 +6094,12 @@ export class GameCore {
         delivered: this.runDeliveries,
         goal: levelCfg.goalDeliveries,
         towerMax: this.towerMaxLayers,
+        firstClear,
+        firstClearBonus: this.runFirstClearBonus,
       });
+      if (firstClear) {
+        track('first_clear', { level: lvl, bonus: this.runFirstClearBonus });
+      }
     } else {
       const missed = Math.max(
         0,
@@ -6077,6 +6123,8 @@ export class GameCore {
         missed,
         timeLeft: Math.round(this.drivingTime * 10) / 10,
         towerMax: this.towerMaxLayers,
+        assist: this.assistBonusActive,
+        failStreak: this.failStreak,
       });
     }
 
@@ -6090,6 +6138,7 @@ export class GameCore {
       expired: this.runExpired,
       delivered: this.runDeliveries,
       goal: levelCfg.goalDeliveries,
+      assist: this.assistBonusActive,
     });
 
     this.saveProgress();
@@ -6104,7 +6153,8 @@ export class GameCore {
         this.runComboBonus +
         this.runEventBonus +
         this.runRatingBonus +
-        this.runCleanBonus -
+        this.runCleanBonus +
+        this.runFirstClearBonus -
         this.towerLostPenalty -
         this.runTimeoutPenalty -
         this.runCargoLoss
@@ -8384,6 +8434,15 @@ export class GameCore {
       ctx.fillText(`排队中 ${queued.length} 单 · 下一单：${next.customerName}（耐心未开始）`, 187.5, qy + 11, 246);
     }
 
+    if (this.assistBonusActive && this.departCountdown <= 0) {
+      spriteManager.drawCelPanel(ctx, 108, 232, 159, 20, 10, '#ECFDF5', '#4ADE80', 1.8);
+      ctx.fillStyle = '#15803D';
+      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('💪 熟练加成 · 本局 +5s', 187.5, 242);
+    }
+
     // Optional spare strap pill button above brake circle
     if (driveMech.strap && !this.strapBound && this.strapsRemaining > 0 && this.departCountdown <= 0) {
       ResourceManager.drawCandyButton(
@@ -9872,6 +9931,9 @@ export class GameCore {
     if (this.runCleanBonus > 0) {
       rows.push(['零碰撞奖励', `+¥${this.runCleanBonus}`]);
     }
+    if (this.runFirstClearBonus > 0) {
+      rows.push(['首通奖励', `+¥${this.runFirstClearBonus}`]);
+    }
     rows.push(['装车填满率', `${Math.round(this.packingStats.fillRatio * 100)}%`]);
     if (
       this.runCargoLoss > 0 ||
@@ -9888,7 +9950,7 @@ export class GameCore {
     }
     rows.push([`准时评价 ${this.runRatingLabel} 级`, `+¥${this.runRatingBonus}`]);
 
-    const rowSpacing = rows.length >= 8 ? 15 : rows.length >= 6 ? 17.5 : 21;
+    const rowSpacing = rows.length >= 9 ? 13 : rows.length >= 8 ? 15 : rows.length >= 6 ? 17.5 : 21;
     rows.forEach(([label, val], idx) => {
       const y = ry + 176 + idx * rowSpacing;
       ctx.textAlign = 'left';

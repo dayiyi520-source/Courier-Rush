@@ -6745,6 +6745,8 @@ export class GameCore {
       this.handleLevelMapTap(pos.x, pos.y);
     } else if (this.state === 'FESTIVAL_SELECT') {
       this.handleFestivalSelectTap(pos.x, pos.y);
+    } else if (this.state === 'CHALLENGE') {
+      if (dist < 18) this.handleChallengeHubTap(pos.x, pos.y);
     } else if (dist < 18) {
       this.handleMenuTap(pos.x, pos.y);
     }

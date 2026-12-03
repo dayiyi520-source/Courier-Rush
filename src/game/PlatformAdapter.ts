@@ -212,7 +212,26 @@ export class PlatformAdapter {
     if (this.isWxGame) {
       const c = this.canvas;
       this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-      this.ctx.fillStyle = '#1b1424';
+      // Full-bleed atmospheric fill for the portrait letterbox areas.
+      const bleed = this.ctx.createLinearGradient(0, 0, 0, c.height);
+      bleed.addColorStop(0, '#1A1424');
+      bleed.addColorStop(0.34, '#3A241D');
+      bleed.addColorStop(0.72, '#241820');
+      bleed.addColorStop(1, '#120D18');
+      this.ctx.fillStyle = bleed;
+      this.ctx.fillRect(0, 0, c.width, c.height);
+      const glow = this.ctx.createRadialGradient(
+        c.width * 0.5,
+        c.height * 0.3,
+        10,
+        c.width * 0.5,
+        c.height * 0.3,
+        c.width * 0.8
+      );
+      glow.addColorStop(0, 'rgba(251, 191, 36, 0.10)');
+      glow.addColorStop(0.5, 'rgba(124, 58, 237, 0.05)');
+      glow.addColorStop(1, 'rgba(18, 13, 24, 0)');
+      this.ctx.fillStyle = glow;
       this.ctx.fillRect(0, 0, c.width, c.height);
       this.ctx.setTransform(
         this.renderScale,
@@ -1005,19 +1024,27 @@ export class PlatformAdapter {
         const t = e.touches?.[0];
         if (!t) return;
         this.isPointerDown = true;
-        lastTouchPos = this.toLogicalPos(t.clientX, t.clientY, true);
+        const tx = t.clientX ?? t.pageX ?? t.x ?? 0;
+        const ty = t.clientY ?? t.pageY ?? t.y ?? 0;
+        lastTouchPos = this.toLogicalPos(tx, ty, true);
         this.pointerListeners.start.forEach((cb) => cb(lastTouchPos));
       };
       const onTouchMove = (e: any) => {
         const t = e.touches?.[0];
         if (!t) return;
-        lastTouchPos = this.toLogicalPos(t.clientX, t.clientY, true);
+        const tx = t.clientX ?? t.pageX ?? t.x ?? 0;
+        const ty = t.clientY ?? t.pageY ?? t.y ?? 0;
+        lastTouchPos = this.toLogicalPos(tx, ty, true);
         this.pointerListeners.move.forEach((cb) => cb(lastTouchPos));
       };
       const onTouchEnd = (e: any) => {
         this.isPointerDown = false;
         const t = e.changedTouches?.[0];
-        if (t) lastTouchPos = this.toLogicalPos(t.clientX, t.clientY, true);
+        if (t) {
+          const tx = t.clientX ?? t.pageX ?? t.x ?? 0;
+          const ty = t.clientY ?? t.pageY ?? t.y ?? 0;
+          lastTouchPos = this.toLogicalPos(tx, ty, true);
+        }
         this.pointerListeners.end.forEach((cb) => cb(lastTouchPos));
       };
       WX.onTouchStart?.(onTouchStart);
@@ -1049,7 +1076,9 @@ export class PlatformAdapter {
     const onTouchMove = (e: TouchEvent) => {
       if (e.touches.length > 0) {
         const t = e.touches[0];
-        lastTouchPos = this.toLogicalPos(t.clientX, t.clientY, true);
+        const tx = t.clientX ?? t.pageX ?? 0;
+        const ty = t.clientY ?? t.pageY ?? 0;
+        lastTouchPos = this.toLogicalPos(tx, ty, true);
         this.pointerListeners.move.forEach((cb) => cb(lastTouchPos));
       }
     };

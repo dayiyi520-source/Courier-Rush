@@ -152,6 +152,11 @@ export class PlatformAdapter {
     this.highContrast = this.loadData('highContrast', false);
   }
 
+  /** Logical pixels of the letterbox band above/below the 375x667 stage. */
+  public getLetterboxLogicalY(): number {
+    return this.isWxGame ? this.offsetY / Math.max(0.0001, this.fitScale) : 0;
+  }
+
   public getCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; width: number; height: number; dpr: number } | null {
     if (!this.canvas || !this.ctx) return null;
     return {

@@ -5520,8 +5520,14 @@ export class GameCore {
   }
 
   private updatePackingState(dt: number): void {
-    this.packingTime -= dt;
+    // Guided levels freeze the packing timer while the coach strip is visible.
+    if (this.tutorialActive() && this.getTutorialHintText()) return;
+    this.packingTime = Math.max(0, this.packingTime - dt);
     if (this.packingTime <= 0) {
+      if (this.tutorialActive()) {
+        this.packingTime = 0;
+        return;
+      }
       if (this.packing.placed.length === 0) {
         this.showNotice('时间到，还没装车，回驿站重新取件');
         this.startPicking();
@@ -6695,6 +6701,11 @@ export class GameCore {
     this.pointerCurrent = pos;
     this.swipeHandled = false;
 
+    if (this.checkTutorialSkip(pos.x, pos.y)) {
+      this.pointerDown = false;
+      return;
+    }
+
     if (this.state === 'PACKING') {
       this.handlePackingStart(pos.x, pos.y);
     } else if (this.state === 'DRIVING') {
@@ -7630,11 +7641,29 @@ export class GameCore {
     }
   }
 
+  /** Extends a 375x667 backdrop into the portrait letterbox so the phone edges are filled. */
+  private drawFullBleedBackdrop(ctx: CanvasRenderingContext2D, image: CanvasImageSource): void {
+    const extra = platform.getLetterboxLogicalY();
+    if (extra > 0) {
+      ctx.drawImage(image, 0, -extra, 375, 667 + extra * 2);
+    }
+    ctx.drawImage(image, 0, 0, 375, 667);
+  }
+
+  /** Flat page backgrounds also need to reach the phone edges. */
+  private fillLetterbox(ctx: CanvasRenderingContext2D, color: string): void {
+    const extra = platform.getLetterboxLogicalY();
+    if (extra <= 0) return;
+    ctx.fillStyle = color;
+    ctx.fillRect(0, -extra, 375, extra);
+    ctx.fillRect(0, 667, 375, extra);
+  }
+
   private renderLobby(ctx: CanvasRenderingContext2D): void {
     this.tutorialSkipHit = null;
     // Baked, fully layered lobby scene (base alley + midground + shops + lighting)
     const bg = ResourceManager.getLobbyBackdrop();
-    if (bg) ctx.drawImage(bg, 0, 0, 375, 667);
+    if (bg) this.drawFullBleedBackdrop(ctx, bg);
 
     // Warm dust motes drift in the sunbeams
     ctx.fillStyle = 'rgba(255, 250, 220, 0.5)';
@@ -8082,9 +8111,10 @@ export class GameCore {
   private renderPickup(ctx: CanvasRenderingContext2D): void {
     this.tutorialSkipHit = null;
     const bg = ResourceManager.getStreetBackdrop(this.phase);
-    if (bg) ctx.drawImage(bg, 0, 0, 375, 667);
+    if (bg) this.drawFullBleedBackdrop(ctx, bg);
+    const letterboxY = platform.getLetterboxLogicalY();
     ctx.fillStyle = 'rgba(42, 26, 16, 0.6)';
-    ctx.fillRect(0, 0, 375, 667);
+    ctx.fillRect(0, -letterboxY, 375, 667 + letterboxY * 2);
 
     ResourceManager.drawBackButton(ctx, 14, 14, 38);
 
@@ -8382,9 +8412,10 @@ export class GameCore {
   private renderPacking(ctx: CanvasRenderingContext2D): void {
     this.tutorialSkipHit = null;
     const bg = ResourceManager.getStreetBackdrop(this.phase);
-    if (bg) ctx.drawImage(bg, 0, 0, 375, 667);
+    if (bg) this.drawFullBleedBackdrop(ctx, bg);
+    const letterboxY = platform.getLetterboxLogicalY();
     ctx.fillStyle = 'rgba(74, 44, 24, 0.36)';
-    ctx.fillRect(0, 0, 375, 667);
+    ctx.fillRect(0, -letterboxY, 375, 667 + letterboxY * 2);
     this.renderDistrictAtmosphere(ctx, 375, 667);
 
     ResourceManager.drawBackButton(ctx, 14, 14, 38);
@@ -10735,9 +10766,10 @@ export class GameCore {
 
   private renderSummary(ctx: CanvasRenderingContext2D): void {
     const bg = ResourceManager.getStreetBackdrop(this.phase);
-    if (bg) ctx.drawImage(bg, 0, 0, 375, 667);
+    if (bg) this.drawFullBleedBackdrop(ctx, bg);
+    const letterboxY = platform.getLetterboxLogicalY();
     ctx.fillStyle = 'rgba(42, 26, 16, 0.55)';
-    ctx.fillRect(0, 0, 375, 667);
+    ctx.fillRect(0, -letterboxY, 375, 667 + letterboxY * 2);
 
     // Thermal Express Receipt Card ("热敏纸快递面单")
     const rx = 30;
@@ -11282,7 +11314,8 @@ export class GameCore {
 
   private renderGarage(ctx: CanvasRenderingContext2D): void {
     const bg = ResourceManager.getStreetBackdrop(this.phase);
-    if (bg) ctx.drawImage(bg, 0, 0, 375, 667);
+    if (bg) this.drawFullBleedBackdrop(ctx, bg);
+    this.fillLetterbox(ctx, 'rgba(35, 24, 17, 0.8)');
     ctx.fillStyle = 'rgba(35, 24, 17, 0.56)';
     ctx.fillRect(0, 0, 375, 667);
 
@@ -11613,6 +11646,7 @@ export class GameCore {
     // Parchment-cream illustrated character sheet matching Reference Image 3!
     ctx.fillStyle = '#F7F1E3';
     ctx.fillRect(0, 0, 375, 667);
+    this.fillLetterbox(ctx, '#F7F1E3');
 
     ResourceManager.drawBackButton(ctx, 14, 14, 38);
 
@@ -12181,6 +12215,7 @@ export class GameCore {
   private renderLevelMap(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#F7F1E3';
     ctx.fillRect(0, 0, 375, 667);
+    this.fillLetterbox(ctx, '#F7F1E3');
 
     ResourceManager.drawBackButton(ctx, 14, 14, 38);
 
@@ -12340,6 +12375,7 @@ export class GameCore {
   private renderChallengeHub(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#F7F1E3';
     ctx.fillRect(0, 0, 375, 667);
+    this.fillLetterbox(ctx, '#F7F1E3');
     ResourceManager.drawBackButton(ctx, 14, 14, 38);
 
     ctx.fillStyle = INK;
@@ -12472,6 +12508,7 @@ export class GameCore {
   private renderFestivalSelect(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#F7F1E3';
     ctx.fillRect(0, 0, 375, 667);
+    this.fillLetterbox(ctx, '#F7F1E3');
     ResourceManager.drawBackButton(ctx, 14, 14, 38);
 
     ctx.fillStyle = INK;

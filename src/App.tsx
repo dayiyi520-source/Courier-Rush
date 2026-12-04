@@ -47,7 +47,7 @@ export default function App() {
   return (
     <div className="flex items-center justify-center w-screen h-screen bg-[#261911] select-none overflow-hidden">
       {/* Zero DOM dependency: 100% of game visuals, menus, HUD, and interactions render on this single Canvas */}
-      <div className="relative h-full max-h-[844px] aspect-[375/667] max-w-full sm:rounded-[32px] overflow-hidden shadow-2xl border-2 border-[#4A2C18] bg-[#FFF8DC] flex items-center justify-center">
+      <div className="relative w-full h-full sm:w-[min(92vw,412px)] sm:h-[min(94vh,892px)] sm:rounded-[32px] overflow-hidden shadow-2xl sm:border-2 border-[#4A2C18] bg-[#FFF8DC] flex items-center justify-center">
         <canvas
           ref={canvasRef}
           className="w-full h-full block cursor-pointer touch-none"

@@ -59,6 +59,7 @@ import { PickupSystem } from './PickupSystem';
 import { BoundingBox, DrivingSystem, HazardType } from './DrivingSystem';
 import { spriteManager } from './SpriteManager';
 import { GameParticleSystem } from './GameParticleSystem';
+import { viewportAdapter } from './ViewportAdapter';
 
 export type CoreGameState = 'LOBBY' | 'GARAGE' | 'PICKUP' | 'PACKING' | 'DRIVING' | 'GAMEOVER';
 
@@ -156,16 +157,17 @@ export interface RoadPerspectiveBounds {
  */
 export class RoadRenderer {
   public readonly blackOutline: string = '#111111';
-  public readonly horizonY: number = 132;
+  public horizonY: number = 132;
   private textureCache: Partial<Record<DistrictPhase, OffscreenCanvasSurface>> = {};
 
-  public getPerspectiveBounds(width: number): RoadPerspectiveBounds {
+  public getPerspectiveBounds(_width: number): RoadPerspectiveBounds {
+    const rb = viewportAdapter.worldRoadBounds(this.horizonY);
     return {
-      horizonY: this.horizonY,
-      roadTopLeft: 141,
-      roadTopRight: width - 141,
-      roadBotLeft: 40,
-      roadBotRight: width - 40,
+      horizonY: rb.horizonY,
+      roadTopLeft: rb.topLeft,
+      roadTopRight: rb.topRight,
+      roadBotLeft: rb.botLeft,
+      roadBotRight: rb.botRight,
     };
   }
 
@@ -251,8 +253,10 @@ export class RoadRenderer {
     animTime: number = 0
   ): void {
     const isNight = phase === 'phase2';
+    const ws = viewportAdapter.worldScale;
+    const padX = 48 * ws;
 
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY + 26);
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY + 26 * ws);
     if (weather === 'rainy') {
       if (isNight) {
         skyGrad.addColorStop(0, '#0F172A');
@@ -303,70 +307,74 @@ export class RoadRenderer {
       skyGrad.addColorStop(1, '#FFF8DC');
     }
     ctx.fillStyle = skyGrad;
-    ctx.fillRect(-48, 0, width + 96, horizonY + 26);
+    ctx.fillRect(-padX, 0, width + padX * 2, horizonY + 26 * ws);
 
     // Sun / Dusk Setting Sun / Storm & Dust Clouds
     if (weather === 'dusk') {
       const sunX = width * 0.5;
-      const sunY = horizonY - 30;
-      const halo = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 76);
+      const sunY = horizonY - 30 * ws;
+      const halo = ctx.createRadialGradient(sunX, sunY, 10 * ws, sunX, sunY, 76 * ws);
       halo.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
       halo.addColorStop(0.45, 'rgba(251, 146, 60, 0.45)');
       halo.addColorStop(1, 'rgba(251, 146, 60, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(sunX, sunY, 76, 0, Math.PI * 2);
+      ctx.arc(sunX, sunY, 76 * ws, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#FEF08A';
       ctx.beginPath();
-      ctx.arc(sunX, sunY, 31, 0, Math.PI * 2);
+      ctx.arc(sunX, sunY, 31 * ws, 0, Math.PI * 2);
       ctx.fill();
     } else if (weather === 'rainy') {
       // Drifting overcast storm clouds
       ctx.fillStyle = isNight ? 'rgba(15, 23, 42, 0.55)' : 'rgba(51, 65, 85, 0.42)';
+      const wrapW = width + 120 * ws;
       for (let c = 0; c < 4; c++) {
-        const cx = ((c * 115 + animTime * 16) % (width + 120)) - 60;
-        const cy = 26 + (c % 2) * 20;
+        const cx = ((c * 115 * ws + animTime * 16 * ws) % wrapW) - 60 * ws;
+        const cy = 26 * ws + (c % 2) * 20 * ws;
         ctx.beginPath();
-        ctx.ellipse(cx, cy, 52, 16, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy, 52 * ws, 16 * ws, 0, 0, Math.PI * 2);
         ctx.fill();
       }
     } else if (weather === 'sandstorm') {
       // Veiled hazy sun disc + fast-drifting ochre dust banks
       ctx.fillStyle = isNight ? 'rgba(253, 230, 138, 0.28)' : 'rgba(254, 243, 199, 0.48)';
       ctx.beginPath();
-      ctx.arc(width * 0.5, horizonY - 40, 24, 0, Math.PI * 2);
+      ctx.arc(width * 0.5, horizonY - 40 * ws, 24 * ws, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = isNight ? 'rgba(120, 53, 15, 0.52)' : 'rgba(180, 83, 9, 0.36)';
+      const wrapW = width + 140 * ws;
       for (let c = 0; c < 5; c++) {
-        const cx = ((c * 98 + animTime * 54) % (width + 140)) - 70;
-        const cy = 24 + (c % 3) * 18;
+        const cx = ((c * 98 * ws + animTime * 54 * ws) % wrapW) - 70 * ws;
+        const cy = 24 * ws + (c % 3) * 18 * ws;
         ctx.beginPath();
-        ctx.ellipse(cx, cy, 58, 15, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, cy, 58 * ws, 15 * ws, 0, 0, Math.PI * 2);
         ctx.fill();
       }
     } else {
       ctx.fillStyle = isNight ? '#FEF08A' : '#FFFDF0';
       ctx.beginPath();
-      ctx.arc(width * 0.5, horizonY - 46, isNight ? 20 : 28, 0, Math.PI * 2);
+      ctx.arc(width * 0.5, horizonY - 46 * ws, (isNight ? 20 : 28) * ws, 0, Math.PI * 2);
       ctx.fill();
 
       if (weather === 'gale') {
         // Fast wind-swept sky cloud streaks
         ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+        const wrapW = width + 140 * ws;
         for (let c = 0; c < 4; c++) {
-          const cx = ((c * 120 - animTime * 68) % (width + 140) + (width + 140)) % (width + 140) - 70;
-          const cy = 32 + (c % 3) * 18;
+          const cx = ((c * 120 * ws - animTime * 68 * ws) % wrapW + wrapW) % wrapW - 70 * ws;
+          const cy = 32 * ws + (c % 3) * 18 * ws;
           ctx.beginPath();
-          ctx.roundRect(cx, cy, 62, 7, 3.5);
+          ctx.roundRect(cx, cy, 62 * ws, 7 * ws, 3.5 * ws);
           ctx.fill();
         }
       }
     }
 
     // Distant Guochao Paifang Archway with bold black outline
+    const archCx = width * 0.5;
     ctx.fillStyle =
       weather === 'sandstorm'
         ? '#92400E'
@@ -376,9 +384,9 @@ export class RoadRenderer {
         ? '#4C3B6E'
         : '#E86A33';
     ctx.strokeStyle = this.blackOutline;
-    ctx.lineWidth = 2.6;
-    ctx.fillRect(156, 86, 63, 46);
-    ctx.strokeRect(156, 86, 63, 46);
+    ctx.lineWidth = Math.max(1.5, 2.6 * ws);
+    ctx.fillRect(archCx - 31.5 * ws, horizonY - 46 * ws, 63 * ws, 46 * ws);
+    ctx.strokeRect(archCx - 31.5 * ws, horizonY - 46 * ws, 63 * ws, 46 * ws);
 
     ctx.fillStyle =
       weather === 'sandstorm'
@@ -388,8 +396,8 @@ export class RoadRenderer {
         : isNight
         ? '#F6A56B'
         : '#FFF4CC';
-    ctx.fillRect(171, 100, 33, 32);
-    ctx.strokeRect(171, 100, 33, 32);
+    ctx.fillRect(archCx - 16.5 * ws, horizonY - 32 * ws, 33 * ws, 32 * ws);
+    ctx.strokeRect(archCx - 16.5 * ws, horizonY - 32 * ws, 33 * ws, 32 * ws);
 
     ctx.fillStyle =
       weather === 'rainy'
@@ -400,11 +408,11 @@ export class RoadRenderer {
         ? '#FACC15'
         : '#FBBF24';
     ctx.beginPath();
-    ctx.moveTo(142, 90);
-    ctx.lineTo(187.5, 65);
-    ctx.lineTo(233, 90);
-    ctx.lineTo(222, 95);
-    ctx.lineTo(153, 95);
+    ctx.moveTo(archCx - 45.5 * ws, horizonY - 42 * ws);
+    ctx.lineTo(archCx, horizonY - 67 * ws);
+    ctx.lineTo(archCx + 45.5 * ws, horizonY - 42 * ws);
+    ctx.lineTo(archCx + 34.5 * ws, horizonY - 37 * ws);
+    ctx.lineTo(archCx - 34.5 * ws, horizonY - 37 * ws);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -420,6 +428,7 @@ export class RoadRenderer {
   ): void {
     const isNight = phase === 'phase2';
     const { horizonY, roadTopLeft, roadTopRight, roadBotLeft, roadBotRight } = bounds;
+    const padX = 48 * viewportAdapter.worldScale;
 
     ctx.fillStyle =
       weather === 'rainy'
@@ -438,17 +447,17 @@ export class RoadRenderer {
         ? '#5C5473'
         : '#EAD8BF';
     ctx.beginPath();
-    ctx.moveTo(-48, horizonY);
+    ctx.moveTo(-padX, horizonY);
     ctx.lineTo(roadTopLeft, horizonY);
     ctx.lineTo(roadBotLeft, height);
-    ctx.lineTo(-48, height);
+    ctx.lineTo(-padX, height);
     ctx.closePath();
     ctx.fill();
 
     ctx.beginPath();
     ctx.moveTo(roadTopRight, horizonY);
-    ctx.lineTo(width + 48, horizonY);
-    ctx.lineTo(width + 48, height);
+    ctx.lineTo(width + padX, horizonY);
+    ctx.lineTo(width + padX, height);
     ctx.lineTo(roadBotRight, height);
     ctx.closePath();
     ctx.fill();
@@ -484,10 +493,11 @@ export class RoadRenderer {
     ctx.fill();
     ctx.clip();
 
+    const ws = viewportAdapter.worldScale;
     // Tile cached offscreen asphalt grain
     const tex = this.buildRoadTexture(phase)?.canvas;
     if (tex) {
-      const tileH = 128;
+      const tileH = 128 * ws;
       const yOff = (scrollY * 0.72) % tileH;
       for (let ty = horizonY - tileH + yOff; ty < height; ty += tileH) {
         ctx.drawImage(tex, roadBotLeft, ty, roadBotRight - roadBotLeft, tileH);
@@ -495,22 +505,22 @@ export class RoadRenderer {
     }
 
     // Subtle perspective cross-seams for forward speed feedback
-    const seamStep = 88;
+    const seamStep = 88 * ws;
     const seamOffset = scrollY % seamStep;
     ctx.strokeStyle = isNight ? 'rgba(17, 17, 26, 0.36)' : 'rgba(24, 24, 27, 0.14)';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = Math.max(1, 1.6 * ws);
     for (let i = 0; i < 8; i++) {
       const t = (i * seamStep + seamOffset) / (8 * seamStep);
       const y = horizonY + t * t * (height - horizonY);
       ctx.beginPath();
-      ctx.moveTo(roadBotLeft - 10, y);
-      ctx.lineTo(roadBotRight + 10, y);
+      ctx.moveTo(roadBotLeft - 10 * ws, y);
+      ctx.lineTo(roadBotRight + 10 * ws, y);
       ctx.stroke();
     }
 
     // Cel-shaded inner shoulder shadow along road edges
     ctx.strokeStyle = isNight ? 'rgba(12, 12, 24, 0.44)' : 'rgba(24, 24, 27, 0.18)';
-    ctx.lineWidth = 14;
+    ctx.lineWidth = 14 * ws;
     ctx.beginPath();
     ctx.moveTo(roadTopLeft, horizonY);
     ctx.lineTo(roadBotLeft, height);
@@ -537,15 +547,16 @@ export class RoadRenderer {
     phase: DistrictPhase
   ): void {
     const isNight = phase === 'phase2';
+    const ws = viewportAdapter.worldScale;
     const { horizonY, roadTopLeft, roadTopRight, roadBotLeft, roadBotRight } = bounds;
-    const curbPeriod = 96;
+    const curbPeriod = 96 * ws;
     const numBlocks = 7;
     const totalRange = numBlocks * curbPeriod;
     const scrollMod = scrollY % (curbPeriod * 2);
 
     ctx.save();
     ctx.strokeStyle = this.blackOutline;
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = Math.max(1.5, 2.8 * ws);
 
     for (let i = -2; i < numBlocks + 1; i++) {
       const d1 = i * curbPeriod + scrollMod;
@@ -564,8 +575,8 @@ export class RoadRenderer {
       const rx1 = roadTopRight + (roadBotRight - roadTopRight) * p1;
       const rx2 = roadTopRight + (roadBotRight - roadTopRight) * p2;
 
-      const curbW1 = 4 + 8 * p1;
-      const curbW2 = 4 + 8 * p2;
+      const curbW1 = (4 + 8 * p1) * ws;
+      const curbW2 = (4 + 8 * p2) * ws;
 
       const isPrimary = Math.abs(i) % 2 === 0;
       ctx.fillStyle = isPrimary
@@ -596,7 +607,7 @@ export class RoadRenderer {
     }
 
     // Thick black outer curb line
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = Math.max(1.8, 3.2 * ws);
     ctx.beginPath();
     ctx.moveTo(roadTopLeft, horizonY);
     ctx.lineTo(roadBotLeft, height);
@@ -618,16 +629,17 @@ export class RoadRenderer {
     phase: DistrictPhase
   ): void {
     const isNight = phase === 'phase2';
+    const ws = viewportAdapter.worldScale;
     const { horizonY, roadTopLeft, roadTopRight, roadBotLeft, roadBotRight } = bounds;
 
     // Inset slightly inside curb edge so the yellow boundary ribbon reads distinctly inside the asphalt
-    const leftTopCenter = roadTopLeft + 4.5;
-    const leftBotCenter = roadBotLeft + 12.5;
-    const rightTopCenter = roadTopRight - 4.5;
-    const rightBotCenter = roadBotRight - 12.5;
+    const leftTopCenter = roadTopLeft + 4.5 * ws;
+    const leftBotCenter = roadBotLeft + 12.5 * ws;
+    const rightTopCenter = roadTopRight - 4.5 * ws;
+    const rightBotCenter = roadBotRight - 12.5 * ws;
 
-    const topHalfW = 1.6;
-    const botHalfW = 5.4;
+    const topHalfW = 1.6 * ws;
+    const botHalfW = 5.4 * ws;
 
     const boundaries = [
       { topX: leftTopCenter, botX: leftBotCenter },
@@ -666,7 +678,7 @@ export class RoadRenderer {
 
       // 2. Thick black outlines flanking both edges of the yellow boundary
       ctx.strokeStyle = this.blackOutline;
-      ctx.lineWidth = highContrast ? 4.2 : 3.4;
+      ctx.lineWidth = Math.max(1.8, (highContrast ? 4.2 : 3.4) * ws);
       ctx.beginPath();
       ctx.moveTo(b.topX - topHalfW, horizonY);
       ctx.lineTo(b.botX - botHalfW, height);
@@ -690,9 +702,10 @@ export class RoadRenderer {
     phase: DistrictPhase
   ): void {
     const isNight = phase === 'phase2';
+    const ws = viewportAdapter.worldScale;
     const { horizonY, roadTopLeft, roadTopRight, roadBotLeft, roadBotRight } = bounds;
-    const segPeriod = 84;
-    const dashLen = 40;
+    const segPeriod = 84 * ws;
+    const dashLen = 40 * ws;
     const offset = scrollY % segPeriod;
 
     // 3 equal perspective lanes -> dividers at 1/3 and 2/3 across road width
@@ -726,9 +739,9 @@ export class RoadRenderer {
         const x2 = div.topX + (div.botX - div.topX) * p2;
 
         // Tapered dash half-widths in 2.5D perspective
-        const hw1 = 1.4 + 3.6 * p1;
-        const hw2 = 1.4 + 3.6 * p2;
-        const outlineW = 2.2 + 2.0 * ((p1 + p2) * 0.5);
+        const hw1 = (1.4 + 3.6 * p1) * ws;
+        const hw2 = (1.4 + 3.6 * p2) * ws;
+        const outlineW = Math.max(1.4, (2.2 + 2.0 * ((p1 + p2) * 0.5)) * ws);
 
         ctx.beginPath();
         ctx.moveTo(x1 - hw1, y1);
@@ -746,7 +759,7 @@ export class RoadRenderer {
         ctx.clip();
         ctx.fillStyle = isNight ? '#CBD5E1' : '#E2E8F0';
         const bevelY = y1 + (y2 - y1) * 0.72;
-        ctx.fillRect(Math.min(x1, x2) - hw2 - 2, bevelY, hw2 * 2 + 12, y2 - bevelY + 2);
+        ctx.fillRect(Math.min(x1, x2) - hw2 - 2 * ws, bevelY, hw2 * 2 + 12 * ws, y2 - bevelY + 2 * ws);
         ctx.restore();
 
         // Thick black outline around each white dash
@@ -777,6 +790,8 @@ export interface DrivingHUDData {
   phase: DistrictPhase;
   weather: WeatherType;
   roadTraction: number;
+  width?: number;
+  topPad?: number;
 }
 
 export interface PackingHUDData {
@@ -790,6 +805,9 @@ export interface PackingHUDData {
   capacityLabel?: string;
   /** Tower mode draws its own summary under the tutorial strip. */
   showSummary?: boolean;
+  width?: number;
+  topPad?: number;
+  summaryY?: number;
 }
 
 /**
@@ -815,7 +833,8 @@ export class HUDManager {
     headerHeight: number,
     perfY?: number
   ): void {
-    const r = 7;
+    const sf = viewportAdapter.scaleFactor;
+    const r = Math.min(viewportAdapter.s(7), w * 0.25, h * 0.45);
     const notchY = perfY ?? y + headerHeight;
 
     ctx.save();
@@ -825,12 +844,12 @@ export class HUDManager {
     // Hard offset cel drop shadow
     ctx.fillStyle = 'rgba(35, 24, 17, 0.34)';
     ctx.beginPath();
-    ctx.roundRect(x + 2.5, y + 3.5, w, h, r);
+    ctx.roundRect(x + 2.5 * sf, y + 3.5 * sf, w, h, r);
     ctx.fill();
 
     // Ticket body path with left & right semi-circular tear notches
     const buildTicketPath = () => {
-      const notchR = 4;
+      const notchR = viewportAdapter.s(4);
       ctx.beginPath();
       ctx.moveTo(x + r, y);
       ctx.lineTo(x + w - r, y);
@@ -862,11 +881,11 @@ export class HUDManager {
 
     // Lower thermal paper subtle shade
     ctx.fillStyle = this.paperShade;
-    ctx.fillRect(x, y + h - 5, w, 5);
+    ctx.fillRect(x, y + h - 5 * sf, w, 5 * sf);
 
     // Header separator line
     ctx.strokeStyle = this.ticketInk;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = viewportAdapter.lw(1.6);
     ctx.beginPath();
     ctx.moveTo(x, y + headerHeight);
     ctx.lineTo(x + w, y + headerHeight);
@@ -874,12 +893,12 @@ export class HUDManager {
 
     // Dashed perforation tear line across ticket stub
     if (perfY !== undefined) {
-      ctx.setLineDash([3.5, 3]);
+      ctx.setLineDash([3.5 * sf, 3 * sf]);
       ctx.strokeStyle = 'rgba(35, 24, 17, 0.38)';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = viewportAdapter.lw(1.2);
       ctx.beginPath();
-      ctx.moveTo(x + 5, perfY);
-      ctx.lineTo(x + w - 5, perfY);
+      ctx.moveTo(x + 5 * sf, perfY);
+      ctx.lineTo(x + w - 5 * sf, perfY);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -888,7 +907,7 @@ export class HUDManager {
     // Crisp outer ink outline
     buildTicketPath();
     ctx.strokeStyle = this.ticketInk;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = viewportAdapter.lw(2.4);
     ctx.stroke();
 
     ctx.restore();
@@ -897,27 +916,39 @@ export class HUDManager {
   /**
    * Draws decorative thermal-label barcode bars directly on Canvas.
    */
-  public drawMiniBarcode(ctx: CanvasRenderingContext2D, x: number, y: number, barH: number, color: string): void {
+  public drawMiniBarcode(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    barH: number,
+    color: string,
+    scale: number = viewportAdapter.scaleFactor
+  ): void {
     const widths = [2, 1, 2.5, 1, 1.5, 2.5, 1, 2];
     ctx.save();
     ctx.fillStyle = color;
     let cx = x;
     for (let i = 0; i < widths.length; i++) {
-      ctx.fillRect(cx, y, widths[i], barH);
-      cx += widths[i] + (i % 2 === 0 ? 1.5 : 2.2);
+      const bw = widths[i] * scale;
+      ctx.fillRect(cx, y, bw, barH);
+      cx += bw + (i % 2 === 0 ? 1.5 : 2.2) * scale;
     }
     ctx.restore();
   }
 
   public renderDrivingHUD(ctx: CanvasRenderingContext2D, data: DrivingHUDData): void {
     ctx.save();
+    const vp = viewportAdapter;
+    const sf = vp.scaleFactor;
+    const topPad = data.topPad ?? 0;
 
     // === 1. LEFT LOGISTICS TICKET: COUNTDOWN TIMER + COMBO MULTIPLIER ===
-    const lx = 10;
-    const ly = 10;
-    const lw = 150;
-    const lh = 76;
-    const perfY = ly + 49;
+    const lx = vp.stageLeft + vp.s(10);
+    const ly = vp.s(10) + topPad;
+    const lw = Math.min(vp.s(154), vp.stageW(0.415));
+    const lh = vp.s(76);
+    const headerH = vp.s(17);
+    const perfY = ly + vp.s(49);
     const isUrgent = data.drivingTime < 10;
     const headerCol = data.collisionPenalty.active
       ? '#EF4444'
@@ -925,82 +956,92 @@ export class HUDManager {
       ? '#DC2626'
       : '#FF6B1A';
 
-    this.drawLogisticsTicket(ctx, lx, ly, lw, lh, headerCol, 17, perfY);
+    this.drawLogisticsTicket(ctx, lx, ly, lw, lh, headerCol, headerH, perfY);
 
     // Ticket header label + barcode
     ctx.fillStyle = '#FFFDF5';
-    ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${vp.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('EXPRESS · 派送时效', lx + 7, ly + 8.5);
-    this.drawMiniBarcode(ctx, lx + lw - 31, ly + 4, 9, 'rgba(255, 253, 245, 0.9)');
+    ctx.fillText('EXPRESS · 派送时效', lx + vp.s(7), ly + vp.s(8.5), lw - vp.s(40));
+    this.drawMiniBarcode(ctx, lx + lw - vp.s(31), ly + vp.s(4), vp.s(9), 'rgba(255, 253, 245, 0.9)', sf);
 
     // Countdown Timer Readout
     const secLeft = Math.ceil(data.drivingTime);
     ctx.fillStyle = isUrgent ? '#DC2626' : this.ticketInk;
-    ctx.font = '900 18px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `900 ${vp.font(18, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText(`${secLeft}s`, lx + 8, ly + 32);
+    ctx.fillText(`${secLeft}s`, lx + vp.s(8), ly + vp.s(32));
 
     ctx.fillStyle = '#78553A';
-    ctx.font = 'bold 9px sans-serif';
+    ctx.font = `bold ${vp.font(9, 8)}px sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText('剩余时间', lx + lw - 8, ly + 28);
+    ctx.fillText('剩余时间', lx + lw - vp.s(8), ly + vp.s(28));
 
     // Compact remaining time bar
     const timeRatio = Math.max(0, Math.min(1, data.drivingTime / Math.max(1, data.maxDrivingTime)));
-    const barX = lx + 48;
-    const barY = ly + 35;
-    const barW = lw - 56;
+    const barX = lx + vp.s(48);
+    const barY = ly + vp.s(35);
+    const barW = Math.max(vp.s(24), lw - vp.s(56));
+    const barH = vp.s(5);
     ctx.fillStyle = '#E7DEC8';
     ctx.beginPath();
-    ctx.roundRect(barX, barY, barW, 5, 2.5);
+    ctx.roundRect(barX, barY, barW, barH, barH * 0.5);
     ctx.fill();
     ctx.fillStyle = isUrgent ? '#EF4444' : '#16A34A';
     ctx.beginPath();
-    ctx.roundRect(barX, barY, Math.max(4, barW * timeRatio), 5, 2.5);
+    ctx.roundRect(barX, barY, Math.max(vp.s(4), barW * timeRatio), barH, barH * 0.5);
     ctx.fill();
 
     // Lower Ticket Stub: Combo Multiplier or Collision Penalty Alert
     if (data.collisionPenalty.active) {
       ctx.fillStyle = '#DC2626';
-      ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${vp.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(`⚠ 碰撞惩罚 ${data.collisionPenalty.timer.toFixed(1)}s · ×${data.collisionPenalty.speedMultiplier.toFixed(2)}`, lx + lw / 2, perfY + 13.5);
+      ctx.fillText(
+        `⚠ 碰撞惩罚 ${data.collisionPenalty.timer.toFixed(1)}s · ×${data.collisionPenalty.speedMultiplier.toFixed(2)}`,
+        lx + lw / 2,
+        perfY + vp.s(13.5),
+        lw - vp.s(10)
+      );
     } else if (data.combo > 0) {
       // Highlight active combo stub in fiery amber stamp
       ctx.fillStyle = '#EA580C';
-      ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `900 ${vp.font(12, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(`🔥 ${data.combo}连击`, lx + 8, perfY + 13.5);
+      ctx.fillText(`🔥 ${data.combo}连击`, lx + vp.s(8), perfY + vp.s(13.5));
 
       // Multiplier pill stamp inside ticket stub
+      const pillW = vp.s(46);
+      const pillH = vp.s(17);
+      const pillX = lx + lw - vp.s(8) - pillW;
       ctx.fillStyle = '#FACC15';
       ctx.strokeStyle = this.ticketInk;
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = vp.lw(1.5);
       ctx.beginPath();
-      ctx.roundRect(lx + lw - 54, perfY + 4.5, 46, 17, 4);
+      ctx.roundRect(pillX, perfY + vp.s(4.5), pillW, pillH, vp.s(4));
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = this.ticketInk;
-      ctx.font = '900 10px sans-serif';
+      ctx.font = `900 ${vp.font(10, 8)}px sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(`×${data.comboMultiplier.toFixed(1)}倍`, lx + lw - 31, perfY + 13.5);
+      ctx.fillText(`×${data.comboMultiplier.toFixed(1)}倍`, pillX + pillW * 0.5, perfY + vp.s(13.5));
     } else {
       ctx.fillStyle = '#78553A';
-      ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${vp.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText('连击倍率', lx + 8, perfY + 13.5);
+      ctx.fillText('连击倍率', lx + vp.s(8), perfY + vp.s(13.5));
 
       ctx.fillStyle = '#57534E';
-      ctx.font = 'bold 11px sans-serif';
+      ctx.font = `bold ${vp.font(11, 9)}px sans-serif`;
       ctx.textAlign = 'right';
-      ctx.fillText(`×${data.comboMultiplier.toFixed(1)}`, lx + lw - 8, perfY + 13.5);
+      ctx.fillText(`×${data.comboMultiplier.toFixed(1)}`, lx + lw - vp.s(8), perfY + vp.s(13.5));
     }
 
     // Compact Weather & Road Traction Logistics Strip directly below Countdown Ticket
-    const wy = ly + lh + 5;
+    const wy = ly + lh + vp.s(5);
+    const wh = vp.s(23);
     const weatherMod = WEATHER_MODIFIERS[data.weather];
     const tractionPct = Math.round(data.roadTraction * 100);
     const isSlipping = tractionPct < 55;
@@ -1030,11 +1071,11 @@ export class HUDManager {
       ? '#EDE9FE'
       : '#FEF3C7';
 
-    this.drawLogisticsTicket(ctx, lx, wy, lw, 23, weatherStripColor, 0);
+    this.drawLogisticsTicket(ctx, lx, wy, lw, wh, weatherStripColor, 0);
     ctx.fillStyle = this.ticketInk;
-    ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${vp.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText(`${weatherIcon} ${weatherMod.label}`, lx + 7, wy + 11.5);
+    ctx.fillText(`${weatherIcon} ${weatherMod.label}`, lx + vp.s(7), wy + wh * 0.5, lw * 0.52);
 
     ctx.fillStyle = isSlipping
       ? '#DC2626'
@@ -1047,60 +1088,73 @@ export class HUDManager {
       : data.weather === 'dusk'
       ? '#C2410C'
       : '#78553A';
-    ctx.font = 'bold 9.5px sans-serif';
+    ctx.font = `bold ${vp.font(9.5, 8)}px sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText(`抓地 ${tractionPct}%`, lx + lw - 7, wy + 11.5);
+    ctx.fillText(`抓地 ${tractionPct}%`, lx + lw - vp.s(7), wy + wh * 0.5);
 
     // === 2. RIGHT LOGISTICS TICKET: CURRENT SCORE / MONEY ===
-    const rx = 213;
-    const ry = 40;
-    const rw = 152;
-    const rh = 49;
-    this.drawLogisticsTicket(ctx, rx, ry, rw, rh, '#FACC15', 16, ry + 16);
+    const rw = Math.min(vp.s(154), vp.stageW(0.415));
+    const rx = vp.stageRight - vp.s(10) - rw;
+    const ry = topPad + vp.s(40);
+    const rh = vp.s(49);
+    const rHeaderH = vp.s(16);
+    this.drawLogisticsTicket(ctx, rx, ry, rw, rh, '#FACC15', rHeaderH, ry + rHeaderH);
 
     ctx.fillStyle = this.ticketInk;
-    ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${vp.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('WAYBILL · 实时营收', rx + 7, ry + 8);
-    this.drawMiniBarcode(ctx, rx + rw - 31, ry + 3.5, 9, this.ticketInk);
+    ctx.fillText('WAYBILL · 实时营收', rx + vp.s(7), ry + rHeaderH * 0.5, rw - vp.s(40));
+    this.drawMiniBarcode(ctx, rx + rw - vp.s(31), ry + vp.s(3.5), vp.s(9), this.ticketInk, sf);
 
     // Score / Money Readout
     ctx.fillStyle = '#B45309';
-    ctx.font = '900 18px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `900 ${vp.font(18, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText(`¥${data.runTotal}`, rx + 8, ry + 33);
+    ctx.fillText(`¥${data.runTotal}`, rx + vp.s(8), ry + vp.s(33), rw * 0.52);
 
     // Deliveries stamp on right side of money ticket
     ctx.fillStyle = '#15803D';
-    ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${vp.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText(`已送 ${data.runDeliveries}/${Math.max(data.totalOrders, data.runDeliveries)}单`, rx + rw - 8, ry + 33);
+    ctx.fillText(
+      `已送 ${data.runDeliveries}/${Math.max(data.totalOrders, data.runDeliveries)}单`,
+      rx + rw - vp.s(8),
+      ry + vp.s(33),
+      rw * 0.52
+    );
 
     // === 3. SINGLE PAUSE BUTTON ABOVE THE EARNINGS TICKET ===
-    spriteManager.drawCelPanel(ctx, 300, 6, 64, 30, 9, '#FFFDF5', '#EADBC0', 2.4);
+    const pauseW = vp.s(64);
+    const pauseH = vp.s(30);
+    const pauseX = vp.stageRight - vp.s(10) - pauseW;
+    const pauseY = topPad + vp.s(6);
+    spriteManager.drawCelPanel(ctx, pauseX, pauseY, pauseW, pauseH, vp.s(9), '#FFFDF5', '#EADBC0', vp.lw(2.4));
     ctx.fillStyle = this.ticketInk;
-    ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${vp.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('⏸ 暂停', 332, 21);
+    ctx.fillText('⏸ 暂停', pauseX + pauseW * 0.5, pauseY + pauseH * 0.5);
 
     // Fragile & Fresh mini cargo sticker tags below Pause button
     if (data.fragileDurability > 0 || data.freshMaxTimer > 0) {
-      let sy = 95;
+      let sy = topPad + vp.s(95);
+      const stickerW = vp.s(96);
+      const stickerH = vp.s(21);
+      const stickerX = vp.stageRight - vp.s(10) - stickerW;
       if (data.fragileDurability > 0) {
-        this.drawLogisticsTicket(ctx, 268, sy, 96, 21, '#FFE4E6', 0);
+        this.drawLogisticsTicket(ctx, stickerX, sy, stickerW, stickerH, '#FFE4E6', 0);
         ctx.fillStyle = '#BE123C';
-        ctx.font = 'bold 10px sans-serif';
+        ctx.font = `bold ${vp.font(10, 8.5)}px sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText(`🎂 易碎 ${'♥'.repeat(data.fragileDurability)}`, 316, sy + 11);
-        sy += 25;
+        ctx.fillText(`🎂 易碎 ${'♥'.repeat(data.fragileDurability)}`, stickerX + stickerW * 0.5, sy + stickerH * 0.52);
+        sy += vp.s(25);
       }
       if (data.freshTimer > 0) {
-        this.drawLogisticsTicket(ctx, 268, sy, 96, 21, '#E0F2FE', 0);
+        this.drawLogisticsTicket(ctx, stickerX, sy, stickerW, stickerH, '#E0F2FE', 0);
         ctx.fillStyle = '#0369A1';
-        ctx.font = 'bold 10px sans-serif';
+        ctx.font = `bold ${vp.font(10, 8.5)}px sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText(`🧋 保鲜 ${data.freshTimer.toFixed(0)}s`, 316, sy + 11);
+        ctx.fillText(`🧋 保鲜 ${data.freshTimer.toFixed(0)}s`, stickerX + stickerW * 0.5, sy + stickerH * 0.52);
       }
     }
 
@@ -1110,43 +1164,46 @@ export class HUDManager {
   public renderPackingHUD(ctx: CanvasRenderingContext2D, data: PackingHUDData): void {
     ctx.save();
     ctx.textBaseline = 'middle';
+    const vp = viewportAdapter;
+    const topPad = data.topPad ?? 0;
 
-    // Top-center compact packing waybill ticket
-    const tx = 62;
-    const ty = 11;
-    const tw = 194;
-    const th = 46;
+    // Top-center compact packing waybill ticket (clears back button & strap button)
+    const tx = vp.stageLeft + vp.s(60);
+    const ty = topPad + vp.s(11);
+    const tw = Math.max(vp.s(150), vp.stageWidth - vp.s(182));
+    const th = vp.s(46);
+    const headerH = vp.s(15);
     const isUrgent = data.packingTime < 6;
-    this.drawLogisticsTicket(ctx, tx, ty, tw, th, isUrgent ? '#EF4444' : '#FF6B1A', 15, ty + 15);
+    this.drawLogisticsTicket(ctx, tx, ty, tw, th, isUrgent ? '#EF4444' : '#FF6B1A', headerH, ty + headerH);
 
     ctx.fillStyle = '#FFFDF5';
-    ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${vp.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('PACKING ORDER · 装车工单', tx + 8, ty + 7.5);
+    ctx.fillText('PACKING ORDER · 装车工单', tx + vp.s(8), ty + headerH * 0.5, tw - vp.s(16));
 
     ctx.fillStyle = this.ticketInk;
-    ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('这单真装不下了', tx + 8, ty + 31);
+    ctx.font = `bold ${vp.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText('这单真装不下了', tx + vp.s(8), ty + vp.s(31), tw - vp.s(54));
 
     ctx.fillStyle = isUrgent ? '#DC2626' : '#B45309';
-    ctx.font = '900 13px sans-serif';
+    ctx.font = `900 ${vp.font(13, 10)}px sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText(`${data.packingTime.toFixed(1)}s`, tx + tw - 8, ty + 31);
+    ctx.fillText(`${data.packingTime.toFixed(1)}s`, tx + tw - vp.s(8), ty + vp.s(31));
 
     // Mid-screen waybill summary strip above waiting tray
     if (data.showSummary === false) {
       ctx.restore();
       return;
     }
-    const sx = 24;
-    const sy = 434;
-    const sw = 327;
-    const sh = 24;
+    const sx = vp.stageX(0.064);
+    const sy = data.summaryY ?? vp.safeY(0.65);
+    const sw = vp.stageW(0.872);
+    const sh = vp.s(24);
     this.drawLogisticsTicket(ctx, sx, sy, sw, sh, '#FDE68A', 0);
     ctx.fillStyle = this.ticketInk;
-    ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${vp.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText(`${data.capacityLabel ?? '余格'} ${data.freeCells}/${data.totalCells}`, sx + 12, sy + 12);
+    ctx.fillText(`${data.capacityLabel ?? '余格'} ${data.freeCells}/${data.totalCells}`, sx + vp.s(12), sy + sh * 0.5);
 
     ctx.fillStyle = '#B45309';
     ctx.textAlign = 'center';
@@ -1155,12 +1212,13 @@ export class HUDManager {
         ? `顺路连击×${data.synergyPairs} (+${Math.round(data.synergyPairs * data.colorBonusRate * 100)}%)`
         : '同色贴靠可触发顺路加成',
       sx + sw * 0.5,
-      sy + 12
+      sy + sh * 0.5,
+      sw * 0.48
     );
 
     ctx.fillStyle = '#15803D';
     ctx.textAlign = 'right';
-    ctx.fillText(`预估 ¥${data.totalEstimate}`, sx + sw - 12, sy + 12);
+    ctx.fillText(`预估 ¥${data.totalEstimate}`, sx + sw - vp.s(12), sy + sh * 0.5);
 
     ctx.restore();
   }
@@ -1241,8 +1299,9 @@ export interface ObstacleInstance {
  * supports composite 2-lane formations (always leaving >=1 escape lane), and renders in 2.5D.
  */
 export class ObstacleManager {
-  public readonly horizonY = 132;
-  public readonly roadHeight = 667;
+  public horizonY = 132;
+  public roadHeight = 667;
+  public roadWidth = 375;
   public readonly pool: ObjectPool<ObstacleInstance>;
   /** Optional deterministic RNG for daily challenge obstacle layout. */
   public rng: () => number = Math.random;
@@ -1251,6 +1310,12 @@ export class ObstacleManager {
   private currentDynamicInterval: number = 0.85;
   private elapsedTime: number = 0;
   private safeGraceTimer: number = 0;
+
+  public setViewport(width: number, height: number, horizonY: number = 132): void {
+    this.roadWidth = width;
+    this.roadHeight = height;
+    this.horizonY = horizonY;
+  }
 
   constructor() {
     this.pool = new ObjectPool<ObstacleInstance>(
@@ -1306,17 +1371,14 @@ export class ObstacleManager {
     return Math.max(0.34, (baseSpacingPx * weatherMult) / safeSpeed);
   }
 
-  public getPerspectiveTransform(obs: ObstacleInstance, canvasWidth: number = 375) {
-    const t = Math.max(0, Math.min(1.18, (obs.y - this.horizonY) / (this.roadHeight - this.horizonY)));
-    const scale = 0.34 + 0.78 * t;
+  public getPerspectiveTransform(obs: ObstacleInstance, _canvasWidth: number = this.roadWidth) {
+    const t = Math.max(0, Math.min(1.18, (obs.y - this.horizonY) / Math.max(1, this.roadHeight - this.horizonY)));
+    const ws = viewportAdapter.worldScale;
+    const scale = (0.34 + 0.78 * t) * ws;
 
-    const topLeft = 141;
-    const topRight = canvasWidth - 141;
-    const botLeft = 40;
-    const botRight = canvasWidth - 40;
-
-    const roadLeft = topLeft + (botLeft - topLeft) * t;
-    const roadRight = topRight + (botRight - topRight) * t;
+    const rb = viewportAdapter.worldRoadBounds(this.horizonY);
+    const roadLeft = rb.topLeft + (rb.botLeft - rb.topLeft) * t;
+    const roadRight = rb.topRight + (rb.botRight - rb.topRight) * t;
     const laneWidth = (roadRight - roadLeft) / 3;
     const laneIdx = obs.lane + 1; // 0, 1, 2
     let x = roadLeft + laneWidth * (laneIdx + 0.5) + obs.lateralOffset * laneWidth * 1.2;
@@ -1391,9 +1453,10 @@ export class ObstacleManager {
   }
 
   private pickFairLane(protectedLane?: LanePosition | null): LanePosition {
+    const ws = viewportAdapter.worldScale;
     const blockedNearHorizon = new Set<LanePosition>();
     this.pool.forEachActive((obs) => {
-      if (obs.y < this.horizonY + 115) {
+      if (obs.y < this.horizonY + 115 * ws) {
         blockedNearHorizon.add(obs.lane);
       }
     });
@@ -1489,13 +1552,14 @@ export class ObstacleManager {
   }
 
   public scatterByHorn(playerY: number = 482): { scatteredCount: number; effects: { x: number; y: number; isDog: boolean }[] } {
+    const ws = viewportAdapter.worldScale;
     const effects: { x: number; y: number; isDog: boolean }[] = [];
     this.pool.forEachActive((obs) => {
       if (
         !obs.cleared &&
         (obs.type === 'pedestrian' || obs.type === 'dog' || obs.type === 'dock_worker' || obs.type === 'station_crowd') &&
-        obs.y > this.horizonY + 18 &&
-        obs.y < playerY + 12
+        obs.y > this.horizonY + 18 * ws &&
+        obs.y < playerY + 12 * ws
       ) {
         obs.cleared = true;
         obs.scaredOffset = obs.lane === -1 ? -1 : obs.lane === 1 ? 1 : this.rng() < 0.5 ? -1 : 1;
@@ -1518,20 +1582,21 @@ export class ObstacleManager {
 
     // Dynamically recompute spawn frequency from current runner speed + level pacing
     this.currentDynamicInterval = this.getDynamicSpawnInterval(speed, phase, weather, traffic?.spacingMult ?? 1.0);
+    const ws = viewportAdapter.worldScale;
     if (this.safeGraceTimer > 0) {
       this.safeGraceTimer = Math.max(0, this.safeGraceTimer - dt);
     } else {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         const jitter = 0.85 + this.rng() * 0.34;
-        const first = this.spawnObstacle(this.horizonY + 8, undefined, undefined, weather, traffic, protectedLane);
+        const first = this.spawnObstacle(this.horizonY + 8 * ws, undefined, undefined, weather, traffic, protectedLane);
 
         // Composite road formation (Lv4+): pair two hazards across separate lanes while always leaving >=1 free lane!
         if (traffic && traffic.compositeChance > 0 && this.rng() < traffic.compositeChance) {
           const allLanes: LanePosition[] = [-1, 0, 1];
           const nearLanes = new Set<LanePosition>([first.lane]);
           this.pool.forEachActive((o) => {
-            if (o.y < this.horizonY + 125) nearLanes.add(o.lane);
+            if (o.y < this.horizonY + 125 * ws) nearLanes.add(o.lane);
           });
           if (protectedLane !== undefined && protectedLane !== null) {
             nearLanes.add(protectedLane);
@@ -1553,7 +1618,7 @@ export class ObstacleManager {
                   : 'cone';
               const allowCompanion = (traffic.weights[companionType] ?? 0) > 0;
               this.spawnObstacle(
-                this.horizonY + 18,
+                this.horizonY + 18 * ws,
                 allowCompanion ? companionType : undefined,
                 secondLane,
                 weather,
@@ -1571,7 +1636,7 @@ export class ObstacleManager {
 
     // Move pooled obstacles along 2.5D perspective depth
     this.pool.forEachActive((obs) => {
-      const depthT = Math.max(0, (obs.y - this.horizonY) / (this.roadHeight - this.horizonY));
+      const depthT = Math.max(0, (obs.y - this.horizonY) / Math.max(1, this.roadHeight - this.horizonY));
       const depthFactor = 0.48 + 1.15 * depthT;
       const moveSpeed =
         obs.type === 'slow_cart' || obs.type === 'fish_cart' || obs.type === 'luggage_cart'
@@ -1595,7 +1660,7 @@ export class ObstacleManager {
         obs.scaredOffset += Math.sign(obs.scaredOffset) * dt * 2.8;
       }
 
-      if (obs.y > 725) {
+      if (obs.y > this.roadHeight + 58 * ws) {
         this.pool.release(obs);
       }
     });
@@ -2112,11 +2177,20 @@ export interface SuddenEventState {
  * that reward rapid lane switching and clean evasion with extra cash & combo.
  */
 export class SuddenEventManager {
-  public readonly horizonY = 132;
-  public readonly roadHeight = 667;
+  public horizonY = 132;
+  public roadHeight = 667;
+  public roadWidth = 375;
+  public playerY = 482;
   private cooldown: number = 8.0;
   private elapsed: number = 0;
   private lastKindIndex: number = -1;
+
+  public setViewport(width: number, height: number, horizonY: number = 132, playerY: number = 482): void {
+    this.roadWidth = width;
+    this.roadHeight = height;
+    this.horizonY = horizonY;
+    this.playerY = playerY;
+  }
 
   public event: SuddenEventState = {
     active: false,
@@ -2162,15 +2236,12 @@ export class SuddenEventManager {
     return null;
   }
 
-  public getPerspectiveAt(laneFloat: number, y: number, canvasWidth: number = 375) {
-    const t = Math.max(0, Math.min(1.18, (y - this.horizonY) / (this.roadHeight - this.horizonY)));
-    const scale = 0.34 + 0.78 * t;
-    const topLeft = 141;
-    const topRight = canvasWidth - 141;
-    const botLeft = 40;
-    const botRight = canvasWidth - 40;
-    const roadLeft = topLeft + (botLeft - topLeft) * t;
-    const roadRight = topRight + (botRight - topRight) * t;
+  public getPerspectiveAt(laneFloat: number, y: number, _canvasWidth: number = this.roadWidth) {
+    const t = Math.max(0, Math.min(1.18, (y - this.horizonY) / Math.max(1, this.roadHeight - this.horizonY)));
+    const scale = (0.34 + 0.78 * t) * viewportAdapter.worldScale;
+    const rb = viewportAdapter.worldRoadBounds(this.horizonY);
+    const roadLeft = rb.topLeft + (rb.botLeft - rb.topLeft) * t;
+    const roadRight = rb.topRight + (rb.botRight - rb.topRight) * t;
     const laneWidth = (roadRight - roadLeft) / 3;
     const laneIdx = laneFloat + 1; // 0..2
     const x = roadLeft + laneWidth * (laneIdx + 0.5);
@@ -2181,6 +2252,7 @@ export class SuddenEventManager {
     const kinds = levelCfg.suddenEvent.allowedKinds;
     if (kinds.length === 0) return;
 
+    const ws = viewportAdapter.worldScale;
     this.lastKindIndex = (this.lastKindIndex + 1 + (Math.random() < 0.35 ? 1 : 0)) % kinds.length;
     const kind = kinds[this.lastKindIndex];
     const warnDur = levelCfg.suddenEvent.warningSec;
@@ -2198,14 +2270,14 @@ export class SuddenEventManager {
     if (kind === 'dropped_box') {
       // Target player's current lane so quick lane-switching is rewarded!
       this.event.targetLane = playerLane;
-      this.event.y = 245;
-      this.event.fallHeight = 205;
+      this.event.y = this.horizonY + 113 * ws;
+      this.event.fallHeight = 205 * ws;
     } else if (kind === 'darting_pet') {
       const dir: -1 | 1 = playerLane > 0 ? -1 : playerLane < 0 ? 1 : Math.random() < 0.5 ? 1 : -1;
       this.event.petDir = dir;
       this.event.petLaneFloat = -1.28 * dir;
       this.event.petKind = Math.random() < 0.55 ? 'cat' : 'corgi';
-      this.event.y = 278;
+      this.event.y = this.horizonY + 146 * ws;
       this.event.fallHeight = 0;
     } else {
       // Temporary traffic control blocks 2 lanes (including current lane) and leaves 1 clearly open!
@@ -2214,7 +2286,7 @@ export class SuddenEventManager {
       const openLane = candidates[Math.floor(Math.random() * candidates.length)];
       this.event.openLane = openLane;
       this.event.blockedLanes = allLanes.filter((l) => l !== openLane);
-      this.event.y = 200;
+      this.event.y = this.horizonY + 68 * ws;
       this.event.fallHeight = 0;
     }
   }
@@ -2250,7 +2322,7 @@ export class SuddenEventManager {
       return;
     }
 
-    const depthT = Math.max(0, (this.event.y - this.horizonY) / (this.roadHeight - this.horizonY));
+    const depthT = Math.max(0, (this.event.y - this.horizonY) / Math.max(1, this.roadHeight - this.horizonY));
     const depthFactor = 0.48 + 1.15 * depthT;
 
     if (this.event.phase === 'warning') {
@@ -2260,7 +2332,7 @@ export class SuddenEventManager {
 
       if (this.event.kind === 'dropped_box') {
         const ratio = this.event.warningTimer / Math.max(0.05, this.event.warningDuration);
-        this.event.fallHeight = 205 * (ratio * ratio);
+        this.event.fallHeight = 205 * viewportAdapter.worldScale * (ratio * ratio);
       }
 
       if (this.event.warningTimer <= 0) {
@@ -2291,7 +2363,7 @@ export class SuddenEventManager {
     // Check clean evasion (passed rear of scooter untouched, or pet finished dashing across clear of path)
     const petCrossedOffRoad =
       this.event.kind === 'darting_pet' && Math.abs(this.event.petLaneFloat) > 1.46;
-    if (this.event.y > 512 || petCrossedOffRoad) {
+    if (this.event.y > this.playerY + 30 * viewportAdapter.worldScale || petCrossedOffRoad) {
       this.event.active = false;
       callbacks.onDodged(this.event);
     }
@@ -2648,13 +2720,19 @@ export class SuddenEventManager {
     }
   }
 
-  public renderAlertBanner(ctx: CanvasRenderingContext2D): void {
+  public renderAlertBanner(ctx: CanvasRenderingContext2D, width: number = this.roadWidth, topY: number = 114): void {
     if (!this.event.active) return;
     if (this.event.phase === 'active' && this.event.activeElapsed > 0.75) return;
 
+    const vp = viewportAdapter;
     const flash = Math.floor(this.elapsed * 12) % 2 === 0;
     const isWarn = this.event.phase === 'warning';
     const laneNames: Record<LanePosition, string> = { [-1]: '左道', [0]: '中道', [1]: '右道' };
+    const bx = vp.stageX(0.048);
+    const bw = vp.stageW(0.904);
+    const bh = vp.s(28);
+    const barPad = vp.s(14);
+    const barH = vp.s(3);
 
     let title = '';
     if (this.event.kind === 'dropped_box') {
@@ -2670,20 +2748,21 @@ export class SuddenEventManager {
     ctx.save();
     const bg = flash ? '#FEF2F2' : '#FFFBEB';
     const border = flash ? '#EF4444' : '#F59E0B';
-    spriteManager.drawCelPanel(ctx, 18, 114, 339, 28, 12, bg, border, 2.2);
+    spriteManager.drawCelPanel(ctx, bx, topY, bw, bh, vp.s(12), bg, border, vp.lw(2.2));
 
     ctx.fillStyle = '#B91C1C';
-    ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${vp.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(title, 187.5, 126, 322);
+    ctx.fillText(title, bx + bw * 0.5, topY + vp.s(12), bw - vp.s(17));
 
     if (isWarn) {
       const ratio = Math.max(0, Math.min(1, this.event.warningTimer / Math.max(0.05, this.event.warningDuration)));
+      const trackW = Math.max(vp.s(40), bw - barPad * 2);
       ctx.fillStyle = 'rgba(220, 38, 38, 0.18)';
-      ctx.fillRect(32, 137, 311, 3);
+      ctx.fillRect(bx + barPad, topY + bh - barH - vp.s(2), trackW, barH);
       ctx.fillStyle = '#EF4444';
-      ctx.fillRect(32, 137, 311 * ratio, 3);
+      ctx.fillRect(bx + barPad, topY + bh - barH - vp.s(2), trackW * ratio, barH);
     }
     ctx.restore();
   }
@@ -2983,7 +3062,15 @@ export class WeatherEffectLayer {
     return Math.max(0.36, Math.min(1.0, traction));
   }
 
-  public update(dt: number, speed: number, phase: DistrictPhase, weather: WeatherType): void {
+  public update(
+    dt: number,
+    speed: number,
+    phase: DistrictPhase,
+    weather: WeatherType,
+    width: number = 375,
+    height: number = 667,
+    horizonY: number = 132
+  ): void {
     this.elapsedTime += dt;
     this.transitionBlend = Math.min(1, this.transitionBlend + dt * 0.65);
 
@@ -3010,6 +3097,8 @@ export class WeatherEffectLayer {
       this.lightningAlpha = Math.max(0, this.lightningAlpha - dt * 2.4);
     }
 
+    const ws = viewportAdapter.worldScale;
+
     if (weather === 'rainy') {
       this.thunderCooldown -= dt;
       if (this.thunderCooldown <= 0) {
@@ -3021,20 +3110,25 @@ export class WeatherEffectLayer {
       for (const d of this.rainDrops) {
         d.x += (lateralWind * 2.3 - 38 * d.depth) * dt;
         d.y += (d.speed * d.depth + speed * 0.65) * dt;
-        if (d.y > 685) {
-          d.y = -20 - (d.x % 25);
-          d.x = Math.random() * 415;
+        if (d.y > height + 18 * ws) {
+          d.y = -20 * ws - (d.x % (25 * ws));
+          d.x = Math.random() * (width + 40 * ws);
         }
-        if (d.x < -30) d.x += 430;
-        else if (d.x > 405) d.x -= 430;
+        if (d.x < -30 * ws) d.x += width + 55 * ws;
+        else if (d.x > width + 30 * ws) d.x -= width + 55 * ws;
       }
 
       for (let i = 0; i < this.lensDrops.length; i++) {
         const ld = this.lensDrops[i];
         ld.y += ld.vy * (0.85 + speedRatio * 0.25) * dt;
-        if (ld.y > 630) {
-          ld.y = 75 + Math.random() * 110;
-          ld.x = i % 3 === 2 ? 75 + Math.random() * 225 : Math.random() < 0.5 ? 10 + Math.random() * 52 : 313 + Math.random() * 52;
+        if (ld.y > height - 37 * ws) {
+          ld.y = Math.min(height * 0.4, 75 * ws + Math.random() * 110 * ws);
+          ld.x =
+            i % 3 === 2
+              ? width * 0.2 + Math.random() * width * 0.6
+              : Math.random() < 0.5
+              ? 10 * ws + Math.random() * 52 * ws
+              : width - 62 * ws + Math.random() * 52 * ws;
         }
       }
 
@@ -3050,15 +3144,17 @@ export class WeatherEffectLayer {
           const onEdge = Math.random() < 0.62;
           slot.x = onEdge
             ? Math.random() < 0.5
-              ? 16 + Math.random() * 82
-              : 277 + Math.random() * 82
-            : 88 + Math.random() * 199;
-          slot.y = onEdge ? 95 + Math.random() * 440 : 90 + Math.random() * 165;
+              ? 16 * ws + Math.random() * 82 * ws
+              : width - 98 * ws + Math.random() * 82 * ws
+            : width * 0.24 + Math.random() * width * 0.52;
+          slot.y = onEdge
+            ? 95 * ws + Math.random() * Math.max(120, height - 220 * ws)
+            : 90 * ws + Math.random() * Math.max(80, height * 0.26);
           slot.maxLife = 0.45 + Math.random() * 0.28;
           slot.life = slot.maxLife;
-          slot.maxRadius = 11 + Math.random() * 10;
+          slot.maxRadius = (11 + Math.random() * 10) * ws;
           slot.seed = Math.random() * Math.PI * 2;
-          slot.slideVy = 16 + Math.random() * 18;
+          slot.slideVy = (16 + Math.random() * 18) * ws;
         }
       }
 
@@ -3067,15 +3163,17 @@ export class WeatherEffectLayer {
         this.splashTimer = 0.03;
         const slot = this.splashes.find((s) => !s.active);
         if (slot) {
-          const sy = 152 + Math.random() * 490;
-          const t = (sy - 132) / (667 - 132);
-          const halfW = 46 + (148 - 46) * t;
+          const rb = viewportAdapter.worldRoadBounds(horizonY);
+          const spanY = Math.max(60, height - horizonY - 45 * ws);
+          const sy = horizonY + 20 * ws + Math.random() * spanY;
+          const t = (sy - horizonY) / Math.max(1, height - horizonY);
+          const halfW = rb.topHalf + (rb.botHalf - rb.topHalf) * t;
           slot.active = true;
-          slot.x = 187.5 + (Math.random() * 2 - 1) * (halfW - 8);
+          slot.x = width * 0.5 + (Math.random() * 2 - 1) * Math.max(8, halfW - 8 * ws);
           slot.y = sy;
           slot.maxLife = 0.28 + Math.random() * 0.14;
           slot.life = slot.maxLife;
-          slot.maxRadius = 4 + 7 * t;
+          slot.maxRadius = (4 + 7 * t) * ws;
         }
       }
 
@@ -3083,7 +3181,7 @@ export class WeatherEffectLayer {
         if (!s.active) continue;
         s.y += speed * 0.92 * dt;
         s.life -= dt;
-        if (s.life <= 0 || s.y > 675) {
+        if (s.life <= 0 || s.y > height + 8 * ws) {
           s.active = false;
         }
       }
@@ -3092,9 +3190,9 @@ export class WeatherEffectLayer {
     if (weather === 'sandstorm') {
       const windSign = Math.sign(lateralWind) || 1;
       for (const sc of this.sandClouds) {
-        sc.x += (windSign * (72 + Math.abs(lateralWind) * 1.45) * sc.speedMult) * dt;
-        if (sc.x < -sc.rx - 40) sc.x = 415 + sc.rx;
-        else if (sc.x > 415 + sc.rx) sc.x = -sc.rx - 40;
+        sc.x += windSign * (72 + Math.abs(lateralWind) * 1.45) * sc.speedMult * dt;
+        if (sc.x < -sc.rx * ws - 40 * ws) sc.x = width + 40 * ws + sc.rx * ws;
+        else if (sc.x > width + 40 * ws + sc.rx * ws) sc.x = -sc.rx * ws - 40 * ws;
       }
 
       // Fine sand-grit lens impact flicks across screen glass
@@ -3105,13 +3203,13 @@ export class WeatherEffectLayer {
         if (slot) {
           slot.active = true;
           slot.isSand = true;
-          slot.x = 18 + Math.random() * 339;
-          slot.y = 85 + Math.random() * 450;
+          slot.x = 18 * ws + Math.random() * Math.max(100, width - 36 * ws);
+          slot.y = 85 * ws + Math.random() * Math.max(120, height - 210 * ws);
           slot.maxLife = 0.24 + Math.random() * 0.16;
           slot.life = slot.maxLife;
-          slot.maxRadius = 7 + Math.random() * 7;
+          slot.maxRadius = (7 + Math.random() * 7) * ws;
           slot.seed = Math.random() * Math.PI * 2;
-          slot.slideVy = 6;
+          slot.slideVy = 6 * ws;
         }
       }
     }
@@ -3135,11 +3233,11 @@ export class WeatherEffectLayer {
         lf.x += windSign * (95 + Math.abs(lateralWind) * 2.4) * mult * dt;
         lf.y += (lf.vy * speedRatio + Math.sin(this.elapsedTime * 5 + lf.rot) * 26) * dt;
         lf.rot += lf.rotSpeed * mult * dt;
-        if (lf.x < -20) lf.x = 395;
-        else if (lf.x > 395) lf.x = -20;
-        if (lf.y > 680) {
-          lf.y = 120 + Math.random() * 40;
-          lf.x = Math.random() * 375;
+        if (lf.x < -20 * ws) lf.x = width + 20 * ws;
+        else if (lf.x > width + 20 * ws) lf.x = -20 * ws;
+        if (lf.y > height + 13 * ws) {
+          lf.y = horizonY - 12 * ws + Math.random() * 40 * ws;
+          lf.x = Math.random() * width;
         }
       }
     }
@@ -3152,12 +3250,12 @@ export class WeatherEffectLayer {
         speedRatio *
         (weather === 'sandstorm' ? 1.6 : weather === 'gale' ? 1.45 : weather === 'rush_hour' ? 1.25 : 0.95) *
         dt;
-      if (w.y > 690) {
-        w.y = 115 + Math.random() * 40;
-        w.x = Math.random() * 375;
+      if (w.y > height + 23 * ws) {
+        w.y = horizonY - 17 * ws + Math.random() * 40 * ws;
+        w.x = Math.random() * width;
       }
-      if (w.x < -40) w.x += 420;
-      else if (w.x > 415) w.x -= 420;
+      if (w.x < -40 * ws) w.x += width + 45 * ws;
+      else if (w.x > width + 40 * ws) w.x -= width + 45 * ws;
     }
 
     // Floating dusk dust motes, night-market embers, & swirling sandstorm dust grains
@@ -3165,12 +3263,12 @@ export class WeatherEffectLayer {
       const windMult = weather === 'sandstorm' ? 2.4 : 1.1;
       m.x += (m.vx + lateralWind * windMult + Math.sin(this.elapsedTime * 2.4 + m.phase) * 14) * dt;
       m.y += m.vy * speedRatio * dt;
-      if (m.y > 680) {
-        m.y = 45 + Math.random() * 60;
-        m.x = Math.random() * 375;
+      if (m.y > height + 13 * ws) {
+        m.y = 45 * ws + Math.random() * 60 * ws;
+        m.x = Math.random() * width;
       }
-      if (m.x < -20) m.x += 400;
-      else if (m.x > 395) m.x -= 400;
+      if (m.x < -20 * ws) m.x += width + 25 * ws;
+      else if (m.x > width + 20 * ws) m.x -= width + 25 * ws;
     }
   }
 
@@ -3188,7 +3286,10 @@ export class WeatherEffectLayer {
     weather: WeatherType
   ): void {
     const isNight = phase === 'phase2';
-    const { horizonY, roadTopLeft, roadTopRight, roadBotLeft, roadBotRight } = bounds;
+    const ws = viewportAdapter.worldScale;
+    const horizonY = bounds.horizonY;
+    const rb = viewportAdapter.worldRoadBounds(horizonY);
+    const { roadTopLeft, roadTopRight, roadBotLeft, roadBotRight } = bounds;
 
     ctx.save();
     ctx.beginPath();
@@ -3200,7 +3301,8 @@ export class WeatherEffectLayer {
     ctx.clip();
 
     if (isNight) {
-      const neonBounce = ctx.createLinearGradient(0, horizonY, 0, horizonY + 185);
+      const neonH = 185 * ws;
+      const neonBounce = ctx.createLinearGradient(0, horizonY, 0, horizonY + neonH);
       neonBounce.addColorStop(
         0,
         weather === 'rainy'
@@ -3212,7 +3314,7 @@ export class WeatherEffectLayer {
       neonBounce.addColorStop(0.55, weather === 'rainy' ? 'rgba(168, 85, 247, 0.12)' : 'rgba(244, 114, 182, 0.05)');
       neonBounce.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = neonBounce;
-      ctx.fillRect(0, horizonY, width, 190);
+      ctx.fillRect(0, horizonY, width, 190 * ws);
     }
 
     if (weather === 'dusk') {
@@ -3225,16 +3327,16 @@ export class WeatherEffectLayer {
       ctx.fillRect(0, horizonY, width, height - horizonY);
 
       // Slanted long dusk shadow bands scrolling with the road
-      const loopLen = height - horizonY + 80;
+      const loopLen = height - horizonY + 80 * ws;
       ctx.fillStyle = 'rgba(88, 28, 135, 0.11)';
       for (let i = 0; i < 5; i++) {
-        const sy = ((i * 120 + scrollY * 0.95) % loopLen) + horizonY - 40;
-        const t = Math.max(0, Math.min(1, (sy - horizonY) / (height - horizonY)));
-        const bandH = 14 + t * 28;
+        const sy = ((i * 120 * ws + scrollY * 0.95) % loopLen) + horizonY - 40 * ws;
+        const t = Math.max(0, Math.min(1, (sy - horizonY) / Math.max(1, height - horizonY)));
+        const bandH = (14 + t * 28) * ws;
         ctx.beginPath();
         ctx.moveTo(0, sy);
-        ctx.lineTo(width, sy - 18);
-        ctx.lineTo(width, sy - 18 + bandH);
+        ctx.lineTo(width, sy - 18 * ws);
+        ctx.lineTo(width, sy - 18 * ws + bandH);
         ctx.lineTo(0, sy + bandH);
         ctx.closePath();
         ctx.fill();
@@ -3249,33 +3351,33 @@ export class WeatherEffectLayer {
       ctx.fillRect(0, horizonY, width, height - horizonY);
 
       const windSign = Math.sign(this.windGust) || 1;
-      const loopLen = height - horizonY + 60;
+      const loopLen = height - horizonY + 60 * ws;
       ctx.strokeStyle = 'rgba(253, 230, 138, 0.34)';
-      ctx.lineWidth = 2.0;
+      ctx.lineWidth = Math.max(1.2, 2.0 * ws);
       for (let i = 0; i < 12; i++) {
-        const sy = ((i * 58 + scrollY * 1.15) % loopLen) + horizonY - 20;
-        const t = Math.max(0, Math.min(1, (sy - horizonY) / (height - horizonY)));
-        const sx = ((i * 71 + this.elapsedTime * 270 * windSign) % width + width) % width;
-        const len = 24 + t * 44;
+        const sy = ((i * 58 * ws + scrollY * 1.15) % loopLen) + horizonY - 20 * ws;
+        const t = Math.max(0, Math.min(1, (sy - horizonY) / Math.max(1, height - horizonY)));
+        const sx = ((i * 71 * ws + this.elapsedTime * 270 * ws * windSign) % width + width) % width;
+        const len = (24 + t * 44) * ws;
         ctx.beginPath();
         ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + windSign * len, sy + 7);
+        ctx.lineTo(sx + windSign * len, sy + 7 * ws);
         ctx.stroke();
       }
     } else if (weather === 'gale') {
       // Sweeping pale dust/airflow streaks skimming laterally across the asphalt
       const windSign = Math.sign(this.windGust) || 1;
-      const loopLen = height - horizonY + 50;
+      const loopLen = height - horizonY + 50 * ws;
       ctx.strokeStyle = 'rgba(255, 253, 245, 0.24)';
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = Math.max(1, 1.6 * ws);
       for (let i = 0; i < 8; i++) {
-        const sy = ((i * 74 + scrollY * 1.15) % loopLen) + horizonY - 20;
-        const t = Math.max(0, Math.min(1, (sy - horizonY) / (height - horizonY)));
-        const sx = ((i * 83 + this.elapsedTime * 210 * windSign) % width + width) % width;
-        const len = 18 + t * 34;
+        const sy = ((i * 74 * ws + scrollY * 1.15) % loopLen) + horizonY - 20 * ws;
+        const t = Math.max(0, Math.min(1, (sy - horizonY) / Math.max(1, height - horizonY)));
+        const sx = ((i * 83 * ws + this.elapsedTime * 210 * ws * windSign) % width + width) % width;
+        const len = (18 + t * 34) * ws;
         ctx.beginPath();
         ctx.moveTo(sx, sy);
-        ctx.lineTo(sx + windSign * len, sy + 6);
+        ctx.lineTo(sx + windSign * len, sy + 6 * ws);
         ctx.stroke();
       }
     } else if (weather === 'rainy') {
@@ -3293,26 +3395,26 @@ export class WeatherEffectLayer {
       const streakColors = isNight
         ? ['rgba(56, 189, 248, 0.26)', 'rgba(251, 146, 60, 0.22)', 'rgba(232, 121, 249, 0.20)']
         : ['rgba(224, 242, 254, 0.26)', 'rgba(186, 230, 253, 0.20)'];
-      const loopLen = height - horizonY + 60;
+      const loopLen = height - horizonY + 60 * ws;
       for (let i = 0; i < 12; i++) {
-        const rawY = ((i * 56 + scrollY * 0.95) % loopLen) + horizonY - 20;
-        const t = Math.max(0, Math.min(1, (rawY - horizonY) / (height - horizonY)));
-        const halfW = 46 + (148 - 46) * t;
+        const rawY = ((i * 56 * ws + scrollY * 0.95) % loopLen) + horizonY - 20 * ws;
+        const t = Math.max(0, Math.min(1, (rawY - horizonY) / Math.max(1, height - horizonY)));
+        const halfW = rb.topHalf + (rb.botHalf - rb.topHalf) * t;
         const laneBias = ((i % 5) - 2) * 0.36;
         const sx = width * 0.5 + laneBias * halfW;
-        const sw = (3 + (i % 3) * 2) * (0.4 + 0.8 * t);
-        const sh = (16 + (i % 3) * 10) * (0.4 + 0.8 * t);
+        const sw = (3 + (i % 3) * 2) * (0.4 + 0.8 * t) * ws;
+        const sh = (16 + (i % 3) * 10) * (0.4 + 0.8 * t) * ws;
         ctx.fillStyle = streakColors[i % streakColors.length];
         ctx.beginPath();
         ctx.roundRect(sx - sw * 0.5, rawY, sw, sh, sw * 0.5);
         ctx.fill();
       }
 
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = Math.max(1, 1.4 * ws);
       for (const s of this.splashes) {
         if (!s.active) continue;
         const progress = 1 - s.life / s.maxLife;
-        const r = Math.max(1.5, s.maxRadius * progress);
+        const r = Math.max(1.5 * ws, s.maxRadius * progress);
         ctx.strokeStyle = isNight
           ? `rgba(186, 230, 253, ${0.65 * (1 - progress)})`
           : `rgba(241, 245, 249, ${0.6 * (1 - progress)})`;
@@ -3345,10 +3447,13 @@ export class WeatherEffectLayer {
     const isNight = phase === 'phase2';
     const lateralWind = this.getWindForce(phase, weather);
     const blend = this.transitionBlend;
+    const vp = viewportAdapter;
+    const ws = vp.worldScale;
     ctx.save();
 
     if (isNight) {
-      const haze = ctx.createLinearGradient(0, horizonY - 24, 0, horizonY + 110);
+      const hazeH = 134 * ws;
+      const haze = ctx.createLinearGradient(0, horizonY - 24 * ws, 0, horizonY + 110 * ws);
       haze.addColorStop(
         0,
         weather === 'rainy'
@@ -3360,7 +3465,7 @@ export class WeatherEffectLayer {
       haze.addColorStop(0.5, weather === 'rainy' ? 'rgba(56, 189, 248, 0.08)' : 'rgba(251, 146, 60, 0.10)');
       haze.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = haze;
-      ctx.fillRect(0, horizonY - 24, width, 134);
+      ctx.fillRect(0, horizonY - 24 * ws, width, hazeH);
     }
 
     if (weather === 'dusk') {
@@ -3375,21 +3480,22 @@ export class WeatherEffectLayer {
       // 2. Volumetric golden god-rays / sunbeams radiating from horizon sunset!
       const glarePulse = 0.65 + 0.35 * Math.sin(this.elapsedTime * 1.8);
       const sunX = width * 0.5;
-      const sunY = horizonY - 26;
+      const sunY = horizonY - 26 * ws;
+      const rayLen = Math.max(320, height - horizonY + 80);
       const rays = [-0.52, -0.22, 0.16, 0.48];
       for (const ang of rays) {
         ctx.save();
         ctx.translate(sunX, sunY);
         ctx.rotate(ang);
-        const rayGrad = ctx.createLinearGradient(0, 0, 0, 420);
+        const rayGrad = ctx.createLinearGradient(0, 0, 0, rayLen);
         rayGrad.addColorStop(0, `rgba(254, 240, 138, ${0.22 * glarePulse * blend})`);
         rayGrad.addColorStop(1, 'rgba(251, 146, 60, 0)');
         ctx.fillStyle = rayGrad;
         ctx.beginPath();
-        ctx.moveTo(-12, 0);
-        ctx.lineTo(12, 0);
-        ctx.lineTo(54, 420);
-        ctx.lineTo(-54, 420);
+        ctx.moveTo(-12 * ws, 0);
+        ctx.lineTo(12 * ws, 0);
+        ctx.lineTo(54 * ws, rayLen);
+        ctx.lineTo(-54 * ws, rayLen);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
@@ -3398,11 +3504,11 @@ export class WeatherEffectLayer {
       // 3. Horizon sunset lens-flare rings (increases visual glare tension)
       ctx.fillStyle = `rgba(254, 240, 138, ${0.16 * glarePulse * blend})`;
       ctx.beginPath();
-      ctx.arc(sunX + 26, sunY + 58, 16, 0, Math.PI * 2);
+      ctx.arc(sunX + 26 * ws, sunY + 58 * ws, 16 * ws, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = `rgba(251, 146, 60, ${0.12 * glarePulse * blend})`;
       ctx.beginPath();
-      ctx.arc(sunX - 18, sunY + 95, 24, 0, Math.PI * 2);
+      ctx.arc(sunX - 18 * ws, sunY + 95 * ws, 24 * ws, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -3411,7 +3517,7 @@ export class WeatherEffectLayer {
       ctx.fillStyle = isNight ? `rgba(15, 23, 42, ${0.20 * blend})` : `rgba(71, 85, 105, ${0.15 * blend})`;
       ctx.fillRect(0, 0, width, height);
 
-      const rainCurtainBlur = ctx.createLinearGradient(0, horizonY - 35, 0, horizonY + 230);
+      const rainCurtainBlur = ctx.createLinearGradient(0, horizonY - 35 * ws, 0, horizonY + 230 * ws);
       rainCurtainBlur.addColorStop(
         0,
         isNight ? `rgba(30, 58, 138, ${0.36 * blend})` : `rgba(203, 213, 225, ${0.42 * blend})`
@@ -3422,10 +3528,18 @@ export class WeatherEffectLayer {
       );
       rainCurtainBlur.addColorStop(1, 'rgba(203, 213, 225, 0)');
       ctx.fillStyle = rainCurtainBlur;
-      ctx.fillRect(0, horizonY - 35, width, 265);
+      ctx.fillRect(0, horizonY - 35 * ws, width, 265 * ws);
 
       // 2. Peripheral wet-visor optical condensation mask (soft edge blur framing center lane)
-      const visorBlur = ctx.createRadialGradient(width * 0.5, height * 0.56, 88, width * 0.5, height * 0.54, 275);
+      const vigSpan = Math.max(width, height);
+      const visorBlur = ctx.createRadialGradient(
+        width * 0.5,
+        height * 0.56,
+        vigSpan * 0.14,
+        width * 0.5,
+        height * 0.54,
+        vigSpan * 0.45
+      );
       visorBlur.addColorStop(0, 'rgba(186, 230, 253, 0)');
       visorBlur.addColorStop(
         0.65,
@@ -3444,17 +3558,17 @@ export class WeatherEffectLayer {
       }
 
       // 3. Diagonal falling rain streaks
-      const tiltX = lateralWind * 0.28 - 7;
+      const tiltX = lateralWind * 0.28 - 7 * ws;
       ctx.lineCap = 'round';
       for (const d of this.rainDrops) {
         const alpha = (d.depth > 0.8 ? 0.58 : 0.32) * blend;
         ctx.strokeStyle = isNight
           ? `rgba(186, 230, 253, ${alpha})`
           : `rgba(224, 242, 254, ${alpha + 0.08})`;
-        ctx.lineWidth = d.depth > 0.8 ? 1.85 : 1.15;
+        ctx.lineWidth = (d.depth > 0.8 ? 1.85 : 1.15) * ws;
         ctx.beginPath();
         ctx.moveTo(d.x, d.y);
-        ctx.lineTo(d.x + tiltX * d.depth, d.y + d.len);
+        ctx.lineTo(d.x + tiltX * d.depth, d.y + d.len * ws);
         ctx.stroke();
       }
 
@@ -3463,10 +3577,10 @@ export class WeatherEffectLayer {
         if (!sp.active || sp.isSand) continue;
         const p = 1 - sp.life / sp.maxLife;
         const fade = (1 - p) * blend;
-        const r = 2.5 + sp.maxRadius * (1 - (1 - p) * (1 - p));
+        const r = 2.5 * ws + sp.maxRadius * (1 - (1 - p) * (1 - p));
         // Outer ripple ring
         ctx.strokeStyle = `rgba(224, 242, 254, ${0.65 * fade})`;
-        ctx.lineWidth = 1.5 - p * 0.7;
+        ctx.lineWidth = Math.max(0.8, (1.5 - p * 0.7) * ws);
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
         ctx.stroke();
@@ -3474,16 +3588,16 @@ export class WeatherEffectLayer {
         // Inner refractive droplet core
         ctx.fillStyle = `rgba(186, 230, 253, ${0.42 * fade})`;
         ctx.beginPath();
-        ctx.arc(sp.x, sp.y, Math.max(1.2, sp.maxRadius * 0.22 * (1 - p * 0.45)), 0, Math.PI * 2);
+        ctx.arc(sp.x, sp.y, Math.max(1.2 * ws, sp.maxRadius * 0.22 * (1 - p * 0.45)), 0, Math.PI * 2);
         ctx.fill();
 
         // 5 radial micro-splash streaks
         ctx.strokeStyle = `rgba(240, 249, 255, ${0.58 * fade})`;
-        ctx.lineWidth = 1.1;
+        ctx.lineWidth = 1.1 * ws;
         for (let k = 0; k < 5; k++) {
           const ang = sp.seed + (Math.PI * 2 * k) / 5;
           const innerR = r * 0.68;
-          const outerR = r + 3.2 * (1 - p * 0.5);
+          const outerR = r + 3.2 * ws * (1 - p * 0.5);
           ctx.beginPath();
           ctx.moveTo(sp.x + Math.cos(ang) * innerR, sp.y + Math.sin(ang) * innerR);
           ctx.lineTo(sp.x + Math.cos(ang) * outerR, sp.y + Math.sin(ang) * outerR);
@@ -3493,16 +3607,17 @@ export class WeatherEffectLayer {
 
       // 5. Glossy water beads clinging & sliding down the camera lens
       for (const ld of this.lensDrops) {
+        const ldr = ld.r * ws;
         ctx.fillStyle = `rgba(224, 242, 254, ${ld.alpha * blend})`;
         ctx.strokeStyle = `rgba(56, 189, 248, ${ld.alpha * 0.85 * blend})`;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = Math.max(0.8, ws);
         ctx.beginPath();
-        ctx.ellipse(ld.x, ld.y, ld.r, ld.r * 1.32, 0, 0, Math.PI * 2);
+        ctx.ellipse(ld.x, ld.y, ldr, ldr * 1.32, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = `rgba(255, 255, 255, ${ld.alpha * 0.9 * blend})`;
         ctx.beginPath();
-        ctx.arc(ld.x - ld.r * 0.28, ld.y - ld.r * 0.35, Math.max(0.7, ld.r * 0.28), 0, Math.PI * 2);
+        ctx.arc(ld.x - ldr * 0.28, ld.y - ldr * 0.35, Math.max(0.7, ldr * 0.28), 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -3520,14 +3635,16 @@ export class WeatherEffectLayer {
       // 2. Billowing soft dust-curtain clouds diffusing distant sightlines (visual blur mask)
       for (const sc of this.sandClouds) {
         const pulse = 0.85 + 0.15 * Math.sin(this.elapsedTime * 1.9 + sc.phase);
-        const cy = sc.y + Math.sin(this.elapsedTime * 1.2 + sc.phase) * 8;
-        const cg = ctx.createRadialGradient(sc.x, cy, sc.ry * 0.2, sc.x, cy, sc.rx);
+        const cy = sc.y * ws + Math.sin(this.elapsedTime * 1.2 + sc.phase) * 8 * ws;
+        const rx = sc.rx * ws;
+        const ry = sc.ry * ws;
+        const cg = ctx.createRadialGradient(sc.x, cy, ry * 0.2, sc.x, cy, rx);
         cg.addColorStop(0, `rgba(253, 230, 138, ${sc.alpha * pulse * blend})`);
         cg.addColorStop(0.55, `rgba(217, 119, 6, ${sc.alpha * 0.72 * pulse * blend})`);
         cg.addColorStop(1, 'rgba(217, 119, 6, 0)');
         ctx.fillStyle = cg;
         ctx.beginPath();
-        ctx.ellipse(sc.x, cy, sc.rx, sc.ry, 0, 0, Math.PI * 2);
+        ctx.ellipse(sc.x, cy, rx, ry, 0, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -3537,7 +3654,7 @@ export class WeatherEffectLayer {
         const p = 1 - sp.life / sp.maxLife;
         const fade = (1 - p) * blend;
         ctx.strokeStyle = `rgba(254, 243, 199, ${0.52 * fade})`;
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = Math.max(1, 1.2 * ws);
         const ang = sp.seed * 0.4 + Math.atan2(6, Math.sign(lateralWind || 1) * 18);
         const len = sp.maxRadius * (0.6 + p * 0.8);
         ctx.beginPath();
@@ -3546,12 +3663,20 @@ export class WeatherEffectLayer {
         ctx.stroke();
         ctx.fillStyle = `rgba(180, 83, 9, ${0.65 * fade})`;
         ctx.beginPath();
-        ctx.arc(sp.x, sp.y, 1.5, 0, Math.PI * 2);
+        ctx.arc(sp.x, sp.y, 1.5 * ws, 0, Math.PI * 2);
         ctx.fill();
       }
 
       // 4. Peripheral sandy occlusion vignette narrowing visual focus
-      const sandVig = ctx.createRadialGradient(width * 0.5, height * 0.58, 92, width * 0.5, height * 0.54, 272);
+      const vigSpan = Math.max(width, height);
+      const sandVig = ctx.createRadialGradient(
+        width * 0.5,
+        height * 0.58,
+        vigSpan * 0.145,
+        width * 0.5,
+        height * 0.54,
+        vigSpan * 0.44
+      );
       sandVig.addColorStop(0, 'rgba(217, 119, 6, 0)');
       sandVig.addColorStop(0.68, `rgba(180, 83, 9, ${0.18 * blend})`);
       sandVig.addColorStop(1, `rgba(120, 53, 15, ${0.38 * blend})`);
@@ -3584,7 +3709,7 @@ export class WeatherEffectLayer {
       ctx.lineCap = 'round';
       for (let i = 0; i < this.windLines.length; i++) {
         const w = this.windLines[i];
-        if (weather === 'sunny' && Math.abs(w.x - width * 0.5) < 62) continue;
+        if (weather === 'sunny' && Math.abs(w.x - width * 0.5) < 62 * ws) continue;
         const a = Math.min(0.78, w.alpha * intensity);
         ctx.strokeStyle =
           weather === 'sandstorm'
@@ -3594,10 +3719,10 @@ export class WeatherEffectLayer {
             : weather === 'rush_hour' && isNight
             ? `rgba(253, 224, 71, ${a * 0.85})`
             : `rgba(255, 253, 245, ${a})`;
-        ctx.lineWidth = weather === 'sandstorm' ? w.width * 1.45 : weather === 'gale' ? w.width * 1.35 : w.width;
+        ctx.lineWidth = (weather === 'sandstorm' ? w.width * 1.45 : weather === 'gale' ? w.width * 1.35 : w.width) * ws;
         ctx.beginPath();
         ctx.moveTo(w.x, w.y);
-        ctx.lineTo(w.x + leanX, w.y + w.len * (0.75 + 0.45 * intensity));
+        ctx.lineTo(w.x + leanX, w.y + w.len * ws * (0.75 + 0.45 * intensity));
         ctx.stroke();
       }
     }
@@ -3611,9 +3736,9 @@ export class WeatherEffectLayer {
         ctx.rotate(lf.rot);
         ctx.fillStyle = weather === 'sandstorm' ? (i % 2 === 0 ? '#D97706' : '#B45309') : lf.color;
         ctx.strokeStyle = '#4A2C18';
-        ctx.lineWidth = 1;
+        ctx.lineWidth = Math.max(0.8, ws);
         ctx.beginPath();
-        const scale = weather === 'sandstorm' ? 0.78 : 1.0;
+        const scale = (weather === 'sandstorm' ? 0.78 : 1.0) * ws;
         ctx.ellipse(0, 0, lf.size * scale, lf.size * 0.48 * scale, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
@@ -3628,15 +3753,17 @@ export class WeatherEffectLayer {
         ctx.globalAlpha = pulse;
         ctx.fillStyle = weather === 'sandstorm' ? 'rgba(180, 83, 9, 0.9)' : 'rgba(13, 148, 136, 0.86)';
         ctx.strokeStyle = '#FFFDF5';
-        ctx.lineWidth = 1.6;
-        const bx = windRight ? 16 : width - 96;
-        const by = 290;
+        ctx.lineWidth = vp.lw(1.6);
+        const bw = vp.s(80);
+        const bh = vp.s(24);
+        const bx = windRight ? vp.stageLeft + vp.s(16) : vp.stageRight - vp.s(16) - bw;
+        const by = Math.round(height * 0.435);
         ctx.beginPath();
-        ctx.roundRect(bx, by, 80, 24, 12);
+        ctx.roundRect(bx, by, bw, bh, bh * 0.5);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.font = `bold ${vp.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const cueLabel =
@@ -3647,7 +3774,7 @@ export class WeatherEffectLayer {
             : windRight
             ? '强侧风 →'
             : '← 强侧风';
-        ctx.fillText(cueLabel, bx + 40, by + 12);
+        ctx.fillText(cueLabel, bx + bw * 0.5, by + bh * 0.5);
         ctx.restore();
       }
     }
@@ -3659,7 +3786,7 @@ export class WeatherEffectLayer {
         ctx.globalAlpha = flicker * (weather === 'rainy' ? 0.45 : weather === 'sandstorm' ? 0.88 : 0.78) * blend;
         ctx.fillStyle = m.color;
         ctx.beginPath();
-        ctx.arc(m.x, m.y, weather === 'sandstorm' ? m.size * 1.15 : m.size, 0, Math.PI * 2);
+        ctx.arc(m.x, m.y, (weather === 'sandstorm' ? m.size * 1.15 : m.size) * ws, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
@@ -3667,7 +3794,15 @@ export class WeatherEffectLayer {
 
     if (traction < 0.6) {
       const slipAlpha = Math.min(0.28, (0.6 - traction) * 1.35);
-      const edgeGrad = ctx.createRadialGradient(width * 0.5, height * 0.65, 110, width * 0.5, height * 0.65, 280);
+      const vigSpan = Math.max(width, height);
+      const edgeGrad = ctx.createRadialGradient(
+        width * 0.5,
+        height * 0.65,
+        vigSpan * 0.17,
+        width * 0.5,
+        height * 0.65,
+        vigSpan * 0.45
+      );
       edgeGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
       edgeGrad.addColorStop(
         1,
@@ -3827,6 +3962,7 @@ export class GameCore {
   public todayDeliveries: number = 0;
   public todayBestRun: number = 0;
   public todayMaxTower: number = 0;
+  public todayBestTowerUnits: number = 0;
   public todayRuns: number = 0;
   public todayCleanRuns: number = 0;
   public todayIntactRuns: number = 0;
@@ -3964,6 +4100,8 @@ export class GameCore {
   private towerLostPenalty: number = 0;
   private towerCatchCount: number = 0;
   private towerMaxLayers: number = 0;
+  public runTowerUnits: number = 0;
+  public runParcelCount: number = 0;
   private towerPeakTypes: ParcelType[] = [];
 
   // Festival challenge state
@@ -4207,6 +4345,7 @@ export class GameCore {
       this.todayDeliveries = 0;
       this.todayBestRun = 0;
       this.todayMaxTower = 0;
+      this.todayBestTowerUnits = 0;
       this.todayRuns = 0;
       this.todayCleanRuns = 0;
       this.todayIntactRuns = 0;
@@ -4215,6 +4354,7 @@ export class GameCore {
       platform.saveData('todayDeliveries', 0);
       platform.saveData('todayBestRun', 0);
       platform.saveData('todayMaxTower', 0);
+      platform.saveData('todayBestTowerUnits', 0);
       platform.saveData('todayRuns', 0);
       platform.saveData('todayCleanRuns', 0);
       platform.saveData('todayIntactRuns', 0);
@@ -4224,6 +4364,7 @@ export class GameCore {
       this.todayDeliveries = platform.loadData('todayDeliveries', 0);
       this.todayBestRun = platform.loadData('todayBestRun', 0);
       this.todayMaxTower = platform.loadData('todayMaxTower', 0);
+      this.todayBestTowerUnits = platform.loadData('todayBestTowerUnits', 0);
       this.todayRuns = platform.loadData('todayRuns', 0);
       this.todayCleanRuns = platform.loadData('todayCleanRuns', 0);
       this.todayIntactRuns = platform.loadData('todayIntactRuns', 0);
@@ -4266,6 +4407,7 @@ export class GameCore {
     platform.saveData('todayDeliveries', this.todayDeliveries);
     platform.saveData('todayBestRun', this.todayBestRun);
     platform.saveData('todayMaxTower', this.todayMaxTower);
+    platform.saveData('todayBestTowerUnits', this.todayBestTowerUnits);
     platform.saveData('todayRuns', this.todayRuns);
     platform.saveData('todayCleanRuns', this.todayCleanRuns);
     platform.saveData('todayIntactRuns', this.todayIntactRuns);
@@ -4315,6 +4457,851 @@ export class GameCore {
     this.lobbyNotice = { text, timer: 2.0 };
   }
 
+  private getViewportMetrics() {
+    const surface = platform.getCanvas();
+    const m = viewportAdapter.update(
+      surface ? surface.width : 375,
+      surface ? surface.height : 667,
+      surface ? surface.dpr : 1,
+      surface ? surface.safeTop : 0,
+      surface ? surface.safeBottom : 0
+    );
+    const w = m.width;
+    const h = m.height;
+    const dpr = m.dpr;
+    const cx = m.cx;
+    const cy = m.cy;
+    const stageLeft = m.stageLeft;
+    const stageWidth = m.stageWidth;
+    const stageRight = m.stageRight;
+    const uiX = stageLeft;
+    const safeTop = m.safeTop;
+    const safeBottom = m.safeBottom;
+    const safeHeight = m.safeHeight;
+    const aspectMode = m.aspectMode;
+    const sf = m.scaleFactor;
+    const ws = m.worldScale;
+    const topPad = safeTop > 0 ? Math.max(0, safeTop - viewportAdapter.s(4)) : 0;
+    const botPad =
+      safeBottom > 0
+        ? Math.max(viewportAdapter.s(6), Math.min(viewportAdapter.s(34), safeBottom))
+        : 0;
+    const horizonY = Math.round(
+      Math.max(
+        topPad + viewportAdapter.s(62),
+        Math.min(h * 0.24, topPad + viewportAdapter.s(132))
+      )
+    );
+    const minPlayerY = horizonY + Math.round(160 * ws);
+    const playerY = Math.max(
+      minPlayerY,
+      Math.round(h - botPad - Math.max(116, Math.round(185 * ws)))
+    );
+    return {
+      w,
+      h,
+      dpr,
+      cx,
+      cy,
+      uiX,
+      stageLeft,
+      stageWidth,
+      stageRight,
+      safeTop,
+      safeBottom,
+      safeHeight,
+      topPad,
+      botPad,
+      horizonY,
+      playerY,
+      aspectMode,
+      sf,
+      ws,
+      wsFn: (v: number) => viewportAdapter.ws(v),
+      s: (v: number) => viewportAdapter.s(v),
+      font: (basePx: number, minPx: number = 9) => viewportAdapter.font(basePx, minPx),
+      lw: (basePx: number) => viewportAdapter.lw(basePx),
+    };
+  }
+
+  private syncDrivingViewport() {
+    const vm = this.getViewportMetrics();
+    this.roadRenderer.horizonY = vm.horizonY;
+    this.driving.setViewport(vm.w, vm.h, vm.horizonY, vm.playerY);
+    this.obstacleManager.setViewport(vm.w, vm.h, vm.horizonY);
+    this.suddenEventManager.setViewport(vm.w, vm.h, vm.horizonY, vm.playerY);
+    return vm;
+  }
+
+  private getLobbyLayout() {
+    const vm = this.getViewportMetrics();
+    const sceneShift = ResourceManager.getLobbySceneShift(vm.h);
+    const topBarY = vm.topPad + vm.s(12);
+    const topBarH = vm.s(32);
+    const dockH = vm.s(66);
+    const dockY = vm.h - vm.botPad - dockH - vm.s(20);
+    const ctaH = vm.s(54);
+    const ctaY = dockY - ctaH - vm.s(16);
+    const pillH = vm.s(38);
+    const pillY = ctaY - pillH - vm.s(12);
+    const minTitleY = topBarY + topBarH + vm.s(24);
+    const titleY = Math.max(
+      minTitleY,
+      Math.min(pillY - vm.s(136), vm.topPad + vm.s(86) + Math.round(sceneShift * 0.22))
+    );
+    const sideBtnW = vm.s(58);
+    const sideBtnH = vm.s(64);
+    const sideBtnY = Math.max(
+      titleY + vm.s(24),
+      Math.min(pillY - sideBtnH - vm.s(10), topBarY + topBarH + vm.s(124) + sceneShift * 0.35)
+    );
+    const heroMinY = titleY + vm.s(60);
+    const heroMaxY = pillY - vm.s(34);
+    const heroY = Math.max(
+      heroMinY,
+      Math.min(heroMaxY, Math.round(vm.safeTop + vm.safeHeight * 0.57 + sceneShift * 0.15))
+    );
+    const heroScale =
+      vm.aspectMode === 'wide'
+        ? Math.max(0.58, vm.sf * 0.96)
+        : Math.max(0.82, Math.min(1.42, 1.18 * vm.sf));
+
+    const padX = vm.s(14);
+    const muteW = vm.s(36);
+    const muteRect = { x: vm.stageRight - padX - muteW, y: topBarY, w: muteW, h: topBarH };
+    const rankW = Math.round((vm.stageWidth - padX * 2 - muteW - vm.s(16)) * 0.63);
+    const rankPillRect = { x: vm.stageLeft + padX, y: topBarY, w: rankW, h: topBarH };
+    const coinX = rankPillRect.x + rankW + vm.s(8);
+    const coinPillRect = {
+      x: coinX,
+      y: topBarY,
+      w: muteRect.x - vm.s(8) - coinX,
+      h: topBarH,
+    };
+
+    const festivalBtnRect = { x: vm.stageLeft + padX, y: sideBtnY, w: sideBtnW, h: sideBtnH };
+    const challengeBtnRect = {
+      x: vm.stageRight - padX - sideBtnW,
+      y: sideBtnY,
+      w: sideBtnW,
+      h: sideBtnH,
+    };
+
+    const levelPillW = Math.min(vm.stageWidth - vm.s(28), vm.s(258));
+    const levelPillRect = { x: vm.cx - levelPillW * 0.5, y: pillY, w: levelPillW, h: pillH };
+
+    const ctaW = Math.min(vm.stageWidth - vm.s(40), vm.s(240));
+    const ctaRect = { x: vm.cx - ctaW * 0.5, y: ctaY, w: ctaW, h: ctaH };
+
+    const dockPadX = vm.s(20);
+    const dockGap = vm.s(12);
+    const dockBtnW = (vm.stageWidth - dockPadX * 2 - dockGap * 2) / 3;
+    const dockStartX = vm.stageLeft + dockPadX;
+    const garageRect = { x: dockStartX, y: dockY, w: dockBtnW, h: dockH };
+    const codexRect = { x: dockStartX + dockBtnW + dockGap, y: dockY, w: dockBtnW, h: dockH };
+    const leaderboardRect = {
+      x: dockStartX + (dockBtnW + dockGap) * 2,
+      y: dockY,
+      w: dockBtnW,
+      h: dockH,
+    };
+
+    return {
+      ...vm,
+      sceneShift,
+      dockY,
+      ctaY,
+      pillY,
+      topBarY,
+      topBarH,
+      titleY,
+      sideBtnY,
+      heroY,
+      heroScale,
+      muteRect,
+      rankPillRect,
+      coinPillRect,
+      festivalBtnRect,
+      challengeBtnRect,
+      levelPillRect,
+      ctaRect,
+      garageRect,
+      codexRect,
+      leaderboardRect,
+    };
+  }
+
+  private getPickupLayout() {
+    const vm = this.getViewportMetrics();
+    const padX = vm.s(14);
+    const headerY = vm.topPad + vm.s(11);
+    const headerH = vm.s(54);
+    const backY = vm.topPad + vm.s(14);
+    const backSize = vm.s(38);
+    const backRect = { x: vm.stageLeft + padX, y: backY, w: backSize, h: backSize };
+    const ticketX = backRect.x + backSize + vm.s(10);
+    const ticketRect = {
+      x: ticketX,
+      y: headerY,
+      w: vm.stageRight - padX - ticketX,
+      h: headerH,
+    };
+    const tipY = headerY + headerH + vm.s(8);
+    const tipH = vm.s(26);
+    const tipRect = { x: vm.stageLeft + vm.s(16), y: tipY, w: vm.stageWidth - vm.s(32), h: tipH };
+    const footerH = vm.s(90);
+    const footerY = vm.h - vm.botPad - footerH - vm.s(14);
+    const footerRect = {
+      x: vm.stageLeft + vm.s(16),
+      y: footerY,
+      w: vm.stageWidth - vm.s(32),
+      h: footerH,
+    };
+    const ctaW = Math.min(vm.s(170), footerRect.w * 0.48);
+    const confirmCtaRect = {
+      x: footerRect.x + footerRect.w - ctaW - vm.s(10),
+      y: footerY + (footerH - vm.s(50)) * 0.5,
+      w: ctaW,
+      h: vm.s(50),
+    };
+    const cardsTop = tipY + tipH + vm.s(8);
+    const cardsAvailH = Math.max(120, footerY - cardsTop - vm.s(8));
+    return {
+      ...vm,
+      headerY,
+      backY,
+      backSize,
+      backRect,
+      ticketRect,
+      tipY,
+      tipH,
+      tipRect,
+      footerY,
+      footerH,
+      footerRect,
+      confirmCtaRect,
+      cardsTop,
+      cardsAvailH,
+    };
+  }
+
+  private getPackingLayout() {
+    const vm = this.getViewportMetrics();
+    const padX = vm.s(14);
+    const topY = vm.topPad + vm.s(12);
+    const ticketY = vm.topPad + vm.s(11);
+    const backSize = vm.s(38);
+    const backRect = { x: vm.stageLeft + padX, y: topY, w: backSize, h: backSize };
+    const strapW = vm.s(96);
+    const strapRect = { x: vm.stageRight - padX - strapW, y: topY, w: strapW, h: backSize };
+    const coachY = Math.max(topY + backSize + vm.s(8), ticketY + vm.s(50));
+    const coachH = vm.s(24);
+    const coachRect = {
+      x: vm.stageLeft + padX,
+      y: coachY,
+      w: vm.stageWidth - padX * 2,
+      h: coachH,
+    };
+    const summaryY = coachY + coachH + vm.s(6);
+    const summaryH = vm.s(38);
+    const summaryRect = {
+      x: vm.stageLeft + padX,
+      y: summaryY,
+      w: vm.stageWidth - padX * 2,
+      h: summaryH,
+    };
+    const btnH = vm.s(48);
+    const btnY = vm.h - vm.botPad - btnH - vm.s(16);
+    const rotateW = vm.s(98);
+    const rotateRect = { x: vm.stageLeft + vm.s(20), y: btnY, w: rotateW, h: btnH };
+    const departX = rotateRect.x + rotateW + vm.s(12);
+    const departRect = {
+      x: departX,
+      y: btnY - vm.s(2),
+      w: vm.stageRight - vm.s(20) - departX,
+      h: btnH + vm.s(2),
+    };
+    const trayPanelH = vm.s(74);
+    const trayPanelY = btnY - trayPanelH - vm.s(8);
+    const trayPanelRect = {
+      x: vm.stageLeft + padX,
+      y: trayPanelY,
+      w: vm.stageWidth - padX * 2,
+      h: trayPanelH,
+    };
+    const trayItemY = trayPanelY + vm.s(12);
+    const baseY = trayPanelY - vm.s(11);
+    const availH = Math.max(90, baseY - (summaryY + summaryH) - vm.s(16));
+    const maxUnitW = Math.floor((vm.stageWidth - vm.s(64)) / Math.max(3, this.packing.towerWidth));
+    const unit = Math.min(
+      vm.s(52),
+      maxUnitW,
+      Math.max(vm.s(22), Math.floor(availH / Math.max(5, this.packing.towerHeightLimit)))
+    );
+    return {
+      ...vm,
+      topY,
+      ticketY,
+      backSize,
+      backRect,
+      strapRect,
+      coachY,
+      coachH,
+      coachRect,
+      summaryY,
+      summaryH,
+      summaryRect,
+      btnY,
+      btnH,
+      rotateRect,
+      departRect,
+      trayPanelY,
+      trayPanelH,
+      trayPanelRect,
+      trayItemY,
+      baseY,
+      unit,
+    };
+  }
+
+  private getDrivingControlsLayout() {
+    const vm = this.getViewportMetrics();
+    const pauseW = vm.s(64);
+    const pauseH = vm.s(30);
+    const pauseX = vm.stageRight - vm.s(10) - pauseW;
+    const pauseY = vm.topPad + vm.s(6);
+    const pauseRect = { x: pauseX, y: pauseY, w: pauseW, h: pauseH };
+    const contextX = vm.stageRight - vm.s(57);
+    const contextY = vm.h - vm.botPad - vm.s(112);
+    const contextRadius = vm.s(36);
+    const contextHitRadius = vm.s(46);
+    const cruiseY = vm.h - vm.botPad - vm.s(54);
+    const strapBtnX = vm.stageLeft + vm.s(14);
+    const strapBtnY = vm.h - vm.botPad - vm.s(165);
+    const strapRect = { x: strapBtnX, y: strapBtnY, w: vm.s(92), h: vm.s(28) };
+    const repairBtnW = vm.s(154);
+    const repairBtnX = vm.stageRight - vm.s(14) - repairBtnW;
+    const repairBtnY = vm.h - vm.botPad - vm.s(183);
+    const repairRect = { x: repairBtnX, y: repairBtnY, w: repairBtnW, h: vm.s(28) };
+    const pendingW = Math.min(vm.stageWidth - vm.s(28), vm.s(291));
+    const pendingH = vm.s(174);
+    const pendingX = vm.cx - pendingW * 0.5;
+    const pendingY = Math.max(vm.topPad + vm.s(60), Math.round((vm.h - pendingH) * 0.48));
+    const pBtnW = (pendingW - vm.s(44)) * 0.5;
+    const pendingAcceptRect = {
+      x: pendingX + vm.s(16),
+      y: pendingY + vm.s(108),
+      w: pBtnW,
+      h: vm.s(46),
+    };
+    const pendingRejectRect = {
+      x: pendingX + vm.s(28) + pBtnW,
+      y: pendingY + vm.s(108),
+      w: pBtnW,
+      h: vm.s(46),
+    };
+    const countdownTop = vm.topPad + Math.min(vm.s(114), vm.safeHeight * 0.14);
+    const countdownPanelW = Math.min(vm.stageWidth - vm.s(28), vm.s(315));
+    const countdownPanelH = Math.min(vm.safeHeight - vm.s(90), vm.s(264));
+    const countdownPanelX = vm.cx - countdownPanelW * 0.5;
+    const countdownPanelY = Math.max(
+      countdownTop + vm.s(64),
+      Math.round((vm.h - countdownPanelH - vm.s(56)) * 0.48)
+    );
+    const countdownSkipRect = {
+      x: vm.cx - vm.s(89.5),
+      y: countdownPanelY + countdownPanelH + vm.s(10),
+      w: vm.s(179),
+      h: vm.s(46),
+    };
+    return {
+      ...vm,
+      pauseX,
+      pauseY,
+      pauseRect,
+      contextX,
+      contextY,
+      contextRadius,
+      contextHitRadius,
+      cruiseY,
+      strapBtnX,
+      strapBtnY,
+      strapRect,
+      repairBtnX,
+      repairBtnY,
+      repairRect,
+      pendingX,
+      pendingY,
+      pendingW,
+      pendingH,
+      pendingAcceptRect,
+      pendingRejectRect,
+      countdownTop,
+      countdownPanelX,
+      countdownPanelY,
+      countdownPanelW,
+      countdownPanelH,
+      countdownSkipRect,
+    };
+  }
+
+  private getPausedModalLayout() {
+    const vm = this.getViewportMetrics();
+    const pw = Math.min(vm.stageWidth - vm.s(28), vm.s(327));
+    const ph = Math.min(vm.safeHeight - vm.s(36), vm.s(344));
+    const px = vm.cx - pw * 0.5;
+    const py = Math.max(vm.topPad + vm.s(18), Math.round((vm.h - ph) * 0.44));
+    const innerPad = vm.s(20);
+    const toggleGap = vm.s(12);
+    const toggleW = (pw - innerPad * 2 - toggleGap) * 0.5;
+    const resumeRect = {
+      x: px + innerPad,
+      y: py + ph * 0.1,
+      w: pw - innerPad * 2,
+      h: ph * 0.155,
+    };
+    const muteRect = {
+      x: px + innerPad,
+      y: py + ph * 0.295,
+      w: toggleW,
+      h: ph * 0.195,
+    };
+    const motionRect = {
+      x: px + innerPad + toggleW + toggleGap,
+      y: py + ph * 0.295,
+      w: toggleW,
+      h: ph * 0.195,
+    };
+    const repackRect = {
+      x: px + innerPad,
+      y: py + ph * 0.54,
+      w: pw - innerPad * 2,
+      h: ph * 0.145,
+    };
+    const lobbyRect = {
+      x: px + vm.s(54),
+      y: py + ph * 0.78,
+      w: pw - vm.s(108),
+      h: ph * 0.145,
+    };
+    return {
+      ...vm,
+      px,
+      py,
+      pw,
+      ph,
+      resumeRect,
+      muteRect,
+      motionRect,
+      repackRect,
+      lobbyRect,
+    };
+  }
+
+  private getSummaryLayout() {
+    const vm = this.getViewportMetrics();
+    const adEnabled = REWARDED_AD_UNIT_ID.length > 0 && !this.adBonusClaimed;
+    const rw = Math.min(vm.stageWidth - vm.s(28), vm.s(315));
+    const btnH = vm.s(42);
+    const actionH = vm.s(50);
+    const gap = vm.s(8);
+    const bottomH = adEnabled ? btnH * 2 + actionH + gap * 2 : btnH + actionH + gap * 2;
+    const maxRh = Math.max(
+      vm.s(180),
+      vm.safeHeight - vm.topPad - vm.botPad - bottomH - vm.s(24)
+    );
+    const rh = Math.min(vm.s(382), maxRh);
+    const rx = vm.cx - rw * 0.5;
+    const ry = Math.max(
+      vm.topPad + vm.s(12),
+      Math.round((vm.h - vm.botPad - (rh + gap + bottomH)) * 0.45)
+    );
+    const posterBtnY = ry + rh + gap;
+    const adBtnY = posterBtnY + btnH + gap;
+    const actionY = adEnabled ? adBtnY + btnH + gap : posterBtnY + btnH + gap;
+    const padX = vm.s(12);
+    const innerW = rw - padX * 2;
+    const posterBtnRect = { x: rx + padX, y: posterBtnY, w: innerW, h: btnH };
+    const adBtnRect = { x: rx + padX, y: adBtnY, w: innerW, h: btnH };
+    const actionGap = vm.s(8);
+    const nextBtnW = (innerW - actionGap) * 0.57;
+    const lobbyBtnW = innerW - actionGap - nextBtnW;
+    const nextBtnRect = { x: rx + padX, y: actionY, w: nextBtnW, h: actionH };
+    const lobbyBtnRect = {
+      x: rx + padX + nextBtnW + actionGap,
+      y: actionY,
+      w: lobbyBtnW,
+      h: actionH,
+    };
+    return {
+      ...vm,
+      rx,
+      ry,
+      rw,
+      rh,
+      btnH,
+      actionH,
+      adEnabled,
+      posterBtnY,
+      adBtnY,
+      actionY,
+      posterBtnRect,
+      adBtnRect,
+      nextBtnRect,
+      lobbyBtnRect,
+    };
+  }
+
+  private getReceiptPosterLayout() {
+    const vm = this.getViewportMetrics();
+    const pw = Math.min(vm.stageWidth - vm.s(24), vm.s(327));
+    const ph = Math.min(vm.safeHeight - vm.s(24), vm.s(488));
+    const px = vm.cx - pw * 0.5;
+    const py = Math.max(
+      vm.topPad + vm.s(12),
+      Math.round((vm.h - vm.botPad - ph) * 0.46)
+    );
+    const closeRect = {
+      x: px + pw - vm.s(36),
+      y: py + vm.s(10),
+      w: vm.s(26),
+      h: vm.s(26),
+    };
+    const btnPad = vm.s(14);
+    const btnGap = vm.s(8);
+    const btnH = Math.min(vm.s(46), Math.max(vm.s(34), ph * 0.095));
+    const btnY = py + ph - btnH - vm.s(16);
+    const innerW = pw - btnPad * 2 - btnGap;
+    const shareW = Math.round(innerW * 0.635);
+    const saveW = innerW - shareW;
+    const shareBtnRect = { x: px + btnPad, y: btnY, w: shareW, h: btnH };
+    const saveBtnRect = { x: px + btnPad + shareW + btnGap, y: btnY, w: saveW, h: btnH };
+    const shareRect = { x: px + btnPad, y: btnY, w: pw - btnPad * 2, h: btnH };
+    return { ...vm, px, py, pw, ph, closeRect, shareRect, shareBtnRect, saveBtnRect };
+  }
+
+  private getGarageLayout() {
+    const vm = this.getViewportMetrics();
+    const padX = vm.s(14);
+    const topY = vm.topPad + vm.s(14);
+    const hy = vm.topPad + vm.s(11);
+    const backSize = vm.s(38);
+    const backRect = { x: vm.stageLeft + padX, y: topY, w: backSize, h: backSize };
+    const ticketX = backRect.x + backSize + vm.s(10);
+    const ticketRect = {
+      x: ticketX,
+      y: hy,
+      w: vm.stageRight - padX - ticketX,
+      h: vm.s(54),
+    };
+    const tabY = hy + vm.s(64);
+    const tabH = vm.s(36);
+    const tabGap = vm.s(5);
+    const tabStartX = vm.stageLeft + vm.s(16);
+    const tabW = (vm.stageWidth - vm.s(32) - tabGap * 4) / 5;
+    const listTop = tabY + tabH + vm.s(14);
+    const pagerH = vm.s(34);
+    const pagerY = vm.h - vm.botPad - pagerH - vm.s(16);
+    const pagerBtnW = vm.s(96);
+    const pagerPrevRect = { x: vm.stageLeft + vm.s(18), y: pagerY, w: pagerBtnW, h: pagerH };
+    const pagerNextRect = {
+      x: vm.stageRight - vm.s(18) - pagerBtnW,
+      y: pagerY,
+      w: pagerBtnW,
+      h: pagerH,
+    };
+    const cardStride = Math.max(
+      vm.s(56),
+      Math.min(vm.s(122), Math.floor((pagerY - listTop - vm.s(6)) / 4))
+    );
+    const cardH = Math.max(vm.s(50), Math.min(vm.s(106), cardStride - vm.s(10)));
+    const cardX = vm.stageLeft + vm.s(18);
+    const cardW = vm.stageWidth - vm.s(36);
+    return {
+      ...vm,
+      topY,
+      hy,
+      backRect,
+      ticketRect,
+      tabY,
+      tabH,
+      tabGap,
+      tabStartX,
+      tabW,
+      listTop,
+      pagerY,
+      pagerH,
+      pagerPrevRect,
+      pagerNextRect,
+      cardStride,
+      cardH,
+      cardX,
+      cardW,
+    };
+  }
+
+  private getCodexLayout() {
+    const vm = this.getViewportMetrics();
+    const padX = vm.s(14);
+    const topY = vm.topPad + vm.s(14);
+    const backRect = { x: vm.stageLeft + padX, y: topY, w: vm.s(38), h: vm.s(38) };
+    const titleY = vm.topPad + vm.s(32);
+    const tabY = vm.topPad + vm.s(56);
+    const tabH = vm.s(28);
+    const tabGap = vm.s(8);
+    const tabStartX = vm.stageLeft + vm.s(18);
+    const tabW = (vm.stageWidth - vm.s(36) - tabGap * 2) / 3;
+    const gridTop = tabY + tabH + vm.s(12);
+    const bioH = Math.min(vm.s(116), Math.max(vm.s(84), vm.safeHeight * 0.175));
+    const bioY = vm.h - vm.botPad - bioH - vm.s(14);
+    const bioRect = { x: vm.stageLeft + vm.s(18), y: bioY, w: vm.stageWidth - vm.s(36), h: bioH };
+    const rowStride = Math.max(
+      vm.s(68),
+      Math.min(vm.s(220), Math.floor((bioY - gridTop - vm.s(10)) / 2))
+    );
+    const cardH = Math.max(vm.s(60), Math.min(vm.s(204), rowStride - vm.s(12)));
+    const cardGap = vm.s(10);
+    const cardStartX = vm.stageLeft + vm.s(18);
+    const cardW = (vm.stageWidth - vm.s(36) - cardGap) / 2;
+    return {
+      ...vm,
+      topY,
+      backRect,
+      titleY,
+      tabY,
+      tabH,
+      tabGap,
+      tabStartX,
+      tabW,
+      gridTop,
+      bioH,
+      bioY,
+      bioRect,
+      rowStride,
+      cardH,
+      cardGap,
+      cardStartX,
+      cardW,
+    };
+  }
+
+  private getLeaderboardLayout() {
+    const vm = this.getViewportMetrics();
+    const padX = vm.s(14);
+    const topY = vm.topPad + vm.s(14);
+    const backRect = { x: vm.stageLeft + padX, y: topY, w: vm.s(38), h: vm.s(38) };
+    const titleY = vm.topPad + vm.s(28);
+    const noteY = vm.topPad + vm.s(44);
+    const tabY = vm.topPad + vm.s(54);
+    const tabH = vm.s(32);
+    const tabGap = vm.s(4);
+    const tabStartX = vm.stageLeft + vm.s(16);
+    const tabW = (vm.stageWidth - vm.s(32) - tabGap * 4) / 5;
+    const playerCardY = tabY + tabH + vm.s(8);
+    const playerCardH = vm.s(62);
+    const playerCardRect = {
+      x: vm.stageLeft + vm.s(16),
+      y: playerCardY,
+      w: vm.stageWidth - vm.s(32),
+      h: playerCardH,
+    };
+    const ctaH = vm.s(48);
+    const ctaY = vm.h - vm.botPad - ctaH - vm.s(14);
+    const ctaRect = {
+      x: vm.stageLeft + vm.s(22),
+      y: ctaY,
+      w: vm.stageWidth - vm.s(44),
+      h: ctaH,
+    };
+    const listTop = playerCardY + playerCardH + vm.s(8);
+    const rowStride = Math.max(
+      vm.s(24),
+      Math.min(vm.s(78), Math.floor((ctaY - listTop - vm.s(6)) / 6))
+    );
+    const rowH = Math.max(vm.s(22), Math.min(vm.s(70), rowStride - vm.s(6)));
+    const rowX = vm.stageLeft + vm.s(16);
+    const rowW = vm.stageWidth - vm.s(32);
+    return {
+      ...vm,
+      topY,
+      backRect,
+      titleY,
+      noteY,
+      tabY,
+      tabH,
+      tabGap,
+      tabStartX,
+      tabW,
+      playerCardY,
+      playerCardH,
+      playerCardRect,
+      ctaY,
+      ctaH,
+      ctaRect,
+      listTop,
+      rowStride,
+      rowH,
+      rowX,
+      rowW,
+    };
+  }
+
+  private getLevelMapLayout() {
+    const vm = this.getViewportMetrics();
+    const padX = vm.s(14);
+    const topY = vm.topPad + vm.s(14);
+    const backRect = { x: vm.stageLeft + padX, y: topY, w: vm.s(38), h: vm.s(38) };
+    const titleY = vm.topPad + vm.s(32);
+    const tabY = vm.topPad + vm.s(56);
+    const tabH = vm.s(34);
+    const tabGap = vm.s(4);
+    const tabStartX = vm.stageLeft + padX;
+    const tabW = (vm.stageWidth - padX * 2 - tabGap * 5) / 6;
+    const subTitleY = tabY + tabH + vm.s(18);
+    const gridTop = subTitleY + vm.s(10);
+    const availH = Math.max(140, vm.h - vm.botPad - gridTop - vm.s(12));
+    const rowStride = Math.min(vm.s(186), Math.floor(availH / 3));
+    const cellH = Math.max(vm.s(44), rowStride - vm.s(10));
+    const cellGap = vm.s(8);
+    const gridLeft = vm.stageLeft + padX;
+    const cellW = (vm.stageWidth - padX * 2 - cellGap * 2) / 3;
+    return {
+      ...vm,
+      topY,
+      backRect,
+      titleY,
+      tabY,
+      tabH,
+      tabGap,
+      tabStartX,
+      tabW,
+      subTitleY,
+      gridTop,
+      rowStride,
+      cellH,
+      cellGap,
+      gridLeft,
+      cellW,
+    };
+  }
+
+  private getChallengeHubLayout() {
+    const vm = this.getViewportMetrics();
+    const padX = vm.s(14);
+    const topY = vm.topPad + vm.s(14);
+    const backRect = { x: vm.stageLeft + padX, y: topY, w: vm.s(38), h: vm.s(38) };
+    const titleY = vm.topPad + vm.s(32);
+    const subY = vm.topPad + vm.s(52);
+    const cardsTop = subY + vm.s(16);
+    const footerNoteH = vm.s(30);
+    const availH = Math.max(150, vm.h - vm.botPad - cardsTop - footerNoteH - vm.s(12));
+    const cardGap = vm.s(12);
+    const cardH = Math.min(vm.s(226), Math.floor((availH - cardGap) / 2));
+    const cardX = vm.stageLeft + vm.s(18);
+    const cardW = vm.stageWidth - vm.s(36);
+    const card1Y = cardsTop;
+    const card2Y = card1Y + cardH + cardGap;
+    const noteY = card2Y + cardH + vm.s(14);
+    const card1Rect = { x: cardX, y: card1Y, w: cardW, h: cardH };
+    const card2Rect = { x: cardX, y: card2Y, w: cardW, h: cardH };
+    const ctaH = Math.min(vm.s(34), Math.max(vm.s(24), Math.round(cardH * 0.2)));
+    const ctaW = Math.min(cardW - vm.s(28), vm.s(232));
+    const card1CtaRect = { x: cardX + vm.s(14), y: card1Y + cardH - ctaH - vm.s(10), w: ctaW, h: ctaH };
+    const card2CtaRect = { x: cardX + vm.s(14), y: card2Y + cardH - ctaH - vm.s(10), w: ctaW, h: ctaH };
+    return {
+      ...vm,
+      topY,
+      backRect,
+      titleY,
+      subY,
+      cardX,
+      cardW,
+      cardH,
+      card1Y,
+      card2Y,
+      noteY,
+      card1Rect,
+      card2Rect,
+      card1CtaRect,
+      card2CtaRect,
+    };
+  }
+
+  private getFestivalLayout() {
+    const vm = this.getViewportMetrics();
+    const padX = vm.s(14);
+    const topY = vm.topPad + vm.s(14);
+    const backRect = { x: vm.stageLeft + padX, y: topY, w: vm.s(38), h: vm.s(38) };
+    const titleY = vm.topPad + vm.s(32);
+    const subY = vm.topPad + vm.s(52);
+    const cardX = vm.stageLeft + vm.s(18);
+    const cardW = vm.stageWidth - vm.s(36);
+    const cardY = subY + vm.s(14);
+    const footerH = vm.s(38);
+    const footerY = vm.h - vm.botPad - footerH - vm.s(10);
+    const availBody = Math.max(150, footerY - cardY - vm.s(10));
+    const cardH = Math.min(vm.s(200), Math.round(availBody * 0.46));
+    const cardRect = { x: cardX, y: cardY, w: cardW, h: cardH };
+    const ctaH = Math.min(vm.s(34), Math.max(vm.s(26), Math.round(cardH * 0.19)));
+    const ctaPad = vm.s(14);
+    const ctaGap = vm.s(8);
+    const ctaInnerW = cardW - ctaPad * 2 - ctaGap;
+    const startW = Math.round(ctaInnerW * 0.635);
+    const boardBtnW = ctaInnerW - startW;
+    const ctaY = cardY + cardH - ctaH - vm.s(10);
+    const cardCtaRect = { x: cardX + ctaPad, y: ctaY, w: cardW - ctaPad * 2, h: ctaH };
+    const startBtnRect = { x: cardX + ctaPad, y: ctaY, w: startW, h: ctaH };
+    const boardBtnRect = { x: cardX + ctaPad + startW + ctaGap, y: ctaY, w: boardBtnW, h: ctaH };
+    const upcomingTitleY = cardY + cardH + vm.s(16);
+    const upcomingListY = upcomingTitleY + vm.s(10);
+    const upcomingRowH = Math.max(
+      vm.s(24),
+      Math.min(vm.s(56), Math.floor((footerY - upcomingListY - vm.s(8)) / 4))
+    );
+    const boardW = Math.min(vm.stageWidth - vm.s(28), vm.s(331));
+    const boardH = Math.min(vm.safeHeight - vm.s(28), vm.s(522));
+    const boardX = vm.cx - boardW * 0.5;
+    const boardY = Math.max(vm.topPad + vm.s(14), Math.round((vm.h - vm.botPad - boardH) * 0.48));
+    const boardCloseRect = {
+      x: boardX + boardW - vm.s(42),
+      y: boardY + vm.s(10),
+      w: vm.s(32),
+      h: vm.s(28),
+    };
+    const boardCtaRect = {
+      x: boardX + vm.s(20),
+      y: boardY + boardH - vm.s(54),
+      w: boardW - vm.s(40),
+      h: vm.s(42),
+    };
+    return {
+      ...vm,
+      topY,
+      backRect,
+      titleY,
+      subY,
+      cardX,
+      cardW,
+      cardY,
+      cardH,
+      cardRect,
+      cardCtaRect,
+      startBtnRect,
+      upcomingTitleY,
+      upcomingListY,
+      upcomingRowH,
+      footerY,
+      footerH,
+      boardBtnRect,
+      boardX,
+      boardY,
+      boardW,
+      boardH,
+      boardCloseRect,
+      boardCtaRect,
+    };
+  }
+
   /** Tutorial only runs for the first pass of levels 1-3 and can be skipped. */
   private tutorialActive(): boolean {
     return (
@@ -4360,53 +5347,94 @@ export class GameCore {
   private getTutorialHint(): TutorialHint | null {
     if (!this.tutorialActive()) return null;
     const level = this.currentLevel;
-    // Pickup: cards start at y=112 in a 2-col grid; the CTA sits at y=586.
     if (this.state === 'PICKUP') {
+      const pLayout = this.getPickupLayout();
+      const firstCard = this.getPickupCardRect(0);
+      const cardTarget = {
+        x: firstCard.x + firstCard.w * 0.5,
+        y: firstCard.y + firstCard.h * 0.5,
+        w: firstCard.w,
+        h: firstCard.h,
+      };
       if (level === 1) {
         if (this.pickup.count === 0) {
-          return { text: '① 点选 1 件包裹', y: 86, target: { x: 100, y: 162, w: 160, h: 100 } };
+          return { text: '① 点选 1 件包裹', y: pLayout.tipY + pLayout.s(4), target: cardTarget };
         }
-        return { text: '② 点右下「扫码装车」', y: 552, target: { x: 271, y: 612, w: 171, h: 52 } };
+        return {
+          text: '② 点右下「扫码装车」',
+          y: pLayout.footerY - pLayout.s(6),
+          target: {
+            x: pLayout.confirmCtaRect.x + pLayout.confirmCtaRect.w * 0.5,
+            y: pLayout.confirmCtaRect.y + pLayout.confirmCtaRect.h * 0.5,
+            w: pLayout.confirmCtaRect.w,
+            h: pLayout.confirmCtaRect.h,
+          },
+        };
       }
-      if (level === 2) return { text: '挑 2 件，货塔会晃，重的放低', y: 86, target: { x: 100, y: 162, w: 160, h: 100 } };
-      return { text: '挑 2 件不同目的地，路上要选门', y: 86, target: { x: 100, y: 162, w: 160, h: 100 } };
+      if (level === 2) return { text: '挑 2 件，货塔会晃，重的放低', y: pLayout.tipY + pLayout.s(4), target: cardTarget };
+      return { text: '挑 2 件不同目的地，路上要选门', y: pLayout.tipY + pLayout.s(4), target: cardTarget };
     }
-    // Packing: strap button top-right, tray at y=530, depart CTA at y=594.
     if (this.state === 'PACKING') {
+      const pk = this.getPackingLayout();
+      const trayTarget = {
+        x: pk.trayPanelRect.x + pk.trayPanelRect.w * 0.5,
+        y: pk.trayPanelRect.y + pk.trayPanelRect.h * 0.48,
+        w: pk.trayPanelRect.w - pk.s(16),
+        h: pk.s(56),
+      };
+      const departTarget = {
+        x: pk.departRect.x + pk.departRect.w * 0.5,
+        y: pk.departRect.y + pk.departRect.h * 0.5,
+        w: pk.departRect.w,
+        h: pk.departRect.h,
+      };
+      const strapTarget = {
+        x: pk.strapRect.x + pk.strapRect.w * 0.5,
+        y: pk.strapRect.y + pk.strapRect.h * 0.5,
+        w: pk.strapRect.w,
+        h: pk.strapRect.h,
+      };
       if (level === 1) {
         if (this.packing.placed.length === 0) {
-          return { text: '① 点下面包裹，再点货架位置叠上去', y: 470, target: { x: 187, y: 550, w: 320, h: 60 } };
+          return { text: '① 点下面包裹，再点货架位置叠上去', y: pk.trayPanelY - pk.s(42), target: trayTarget };
         }
-        return { text: '② 点下方「出发派送」', y: 558, target: { x: 242, y: 621, w: 217, h: 54 } };
+        return { text: '② 点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
       }
       if (level === 2) {
-        if (!this.strapBound) return { text: '先点右上「绑带」稳住货塔', y: 62, target: { x: 313, y: 33, w: 96, h: 38 } };
+        if (!this.strapBound) return { text: '先点右上「绑带」稳住货塔', y: pk.coachY, target: strapTarget };
         if (this.packing.placed.length === 0) {
-          return { text: '把包裹叠上货架', y: 470, target: { x: 187, y: 550, w: 320, h: 60 } };
+          return { text: '把包裹叠上货架', y: pk.trayPanelY - pk.s(42), target: trayTarget };
         }
-        return { text: '点下方「出发派送」', y: 558, target: { x: 242, y: 621, w: 217, h: 54 } };
+        return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
       }
       if (this.packing.placed.length < 2) {
-        return { text: '把两件都叠稳，注意重心', y: 470, target: { x: 187, y: 550, w: 320, h: 60 } };
+        return { text: '把两件都叠稳，注意重心', y: pk.trayPanelY - pk.s(42), target: trayTarget };
       }
-      return { text: '点下方「出发派送」', y: 558, target: { x: 242, y: 621, w: 217, h: 54 } };
+      return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
     }
-    // Driving: gate doors near y=430-560, context button at (318,555).
     if (this.state === 'DRIVING') {
+      const vm = this.getViewportMetrics();
+      const hintY = Math.round(vm.h * 0.45);
+      const driveTarget = {
+        x: vm.cx,
+        y: vm.playerY - 12 * vm.ws,
+        w: 120 * vm.ws,
+        h: 120 * vm.ws,
+      };
       const goal = this.getActiveLevelConfig().goalDeliveries;
       if (level === 1) {
-        if (!this.tutorialSwiped) return { text: '① 向右滑到中间门面', y: 300, target: { x: 187, y: 470, w: 120, h: 120 } };
+        if (!this.tutorialSwiped) return { text: '① 向右滑到中间门面', y: hintY, target: driveTarget };
         return this.runDeliveries < goal
-          ? { text: '② 驶入中间绿色门面送达', y: 300, target: { x: 187, y: 470, w: 120, h: 120 } }
+          ? { text: '② 驶入中间绿色门面送达', y: hintY, target: driveTarget }
           : null;
       }
       if (level === 2) {
         return this.runDeliveries < goal
-          ? { text: '转弯慢一点，送达 2 单', y: 300, target: { x: 187, y: 470, w: 120, h: 120 } }
+          ? { text: '转弯慢一点，送达 2 单', y: hintY, target: driveTarget }
           : null;
       }
       return this.runDeliveries < goal
-        ? { text: '两扇门选一扇，先送急的', y: 300, target: { x: 187, y: 470, w: 120, h: 120 } }
+        ? { text: '两扇门选一扇，先送急的', y: hintY, target: driveTarget }
         : null;
     }
     return null;
@@ -4414,21 +5442,26 @@ export class GameCore {
 
   /** Draws a pulsing ring on the target control and a pointer from the hint strip. */
   private renderTutorialTarget(ctx: CanvasRenderingContext2D, t: { x: number; y: number; w: number; h: number }): void {
+    const vm = this.getViewportMetrics();
     const pulse = platform.getReducedMotion() ? 0.5 : 0.5 + 0.5 * Math.sin(this.visualTime * 5);
+    const pad = vm.s(4);
+    const r = vm.s(12);
     ctx.save();
     ctx.strokeStyle = `rgba(217, 119, 6, ${0.55 + pulse * 0.4})`;
-    ctx.lineWidth = 2.5 + pulse;
-    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = vm.lw(2.5 + pulse);
+    ctx.setLineDash([vm.s(6), vm.s(4)]);
     ctx.beginPath();
-    ctx.roundRect(t.x - t.w / 2 - 4, t.y - t.h / 2 - 4, t.w + 8, t.h + 8, 12);
+    ctx.roundRect(t.x - t.w / 2 - pad, t.y - t.h / 2 - pad, t.w + pad * 2, t.h + pad * 2, r);
     ctx.stroke();
     ctx.setLineDash([]);
     // Downward pointer triangle above the target when the hint sits above it.
     ctx.fillStyle = `rgba(217, 119, 6, ${0.7 + pulse * 0.3})`;
     ctx.beginPath();
-    const top = t.y - t.h / 2 - 4;
-    ctx.moveTo(t.x - 6, top - 10);
-    ctx.lineTo(t.x + 6, top - 10);
+    const top = t.y - t.h / 2 - pad;
+    const triW = vm.s(6);
+    const triH = vm.s(10);
+    ctx.moveTo(t.x - triW, top - triH);
+    ctx.lineTo(t.x + triW, top - triH);
     ctx.lineTo(t.x, top - 1);
     ctx.closePath();
     ctx.fill();
@@ -4442,19 +5475,21 @@ export class GameCore {
       return;
     }
     if (hint.target) this.renderTutorialTarget(ctx, hint.target);
-    const x = 24;
-    const w = 327;
-    spriteManager.drawCelPanel(ctx, x, y, w, 28, 12, '#FFFBEB', '#D97706', 2.0);
+    const vm = this.getViewportMetrics();
+    const x = vm.stageLeft + vm.s(20);
+    const w = vm.stageWidth - vm.s(40);
+    const h = vm.s(28);
+    spriteManager.drawCelPanel(ctx, x, y, w, h, vm.s(12), '#FFFBEB', '#D97706', vm.lw(2.0));
     ctx.fillStyle = '#92400E';
-    ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${vm.font(9.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`👆 ${text}`, x + 10, y + 14, w - 78);
+    ctx.fillText(`👆 ${text}`, x + vm.s(10), y + h * 0.5, w - vm.s(76));
     ctx.fillStyle = '#B45309';
     ctx.textAlign = 'right';
-    ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('跳过 ›', x + w - 10, y + 14);
-    this.tutorialSkipHit = { x: x + w - 56, y: y + 2, w: 50, h: 24 };
+    ctx.font = `bold ${vm.font(9, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText('跳过 ›', x + w - vm.s(10), y + h * 0.5);
+    this.tutorialSkipHit = { x: x + w - vm.s(58), y: y + vm.s(2), w: vm.s(54), h: h - vm.s(4) };
   }
 
   private updatePickupState(_dt: number): void {
@@ -4524,8 +5559,13 @@ export class GameCore {
     this.syncPhaseWithLevel();
     const box = this.getCurrentBox();
     const chosen = this.pickup.getSelected();
-    if (chosen.length === 0) {
-      this.showNotice('还没拿件呢，先挑几件包裹');
+    if (chosen.length < this.pickup.minSelect) {
+      if (this.pickup.minSelect >= 2) {
+        this.showNotice('至少带 2 件再出发（顺路单也算）');
+      } else {
+        this.showNotice('还没拿件呢，先挑几件包裹');
+      }
+      platform.playSound('timeout');
       return;
     }
     // Option A: packing is a side-view tower, not a 2D grid.
@@ -4892,6 +5932,8 @@ export class GameCore {
     this.towerLostCount = 0;
     this.towerLostPenalty = 0;
     this.towerCatchCount = 0;
+    this.runTowerUnits = this.packing.getTowerHeight();
+    this.runParcelCount = this.packing.placed.length;
     this.towerMaxLayers = this.packing.placed.length;
     this.towerPeakTypes = this.getTowerStack(this.packing.placed.map((p) => p.parcel)).map((p) => p.type);
     this.doorstep = null;
@@ -5027,6 +6069,7 @@ export class GameCore {
       this.playerPos.fromX = -1;
       this.playerPos.interpolatedX = -1;
     }
+    this.syncDrivingViewport();
     this.wetSlipTimer = 0;
     this.brakeParticleTimer = 0;
     this.weatherLayer.init(this.phase, this.weather);
@@ -5065,13 +6108,14 @@ export class GameCore {
       this.getTowerDragMult() *
       (this.packingStats.isFull ? cfg.fullLoadSpeedMult : 1.0);
     this.weatherAlert = this.buildWeatherAlert(this.weather);
-    this.driving.spawnBurst(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 26, '#FACC15', 10);
+    const { cx, playerY, ws } = this.getViewportMetrics();
+    this.driving.spawnBurst(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 26 * ws, '#FACC15', 10);
     if (this.packingStats.isFull) {
       platform.playSound('seal');
-      this.driving.spawnText('满载极速出发!', 187.5, 372, '#FACC15', 1.15);
+      this.driving.spawnText('满载极速出发!', cx, playerY - 110 * ws, '#FACC15', 1.15);
     } else {
       platform.playSound('deliver');
-      this.driving.spawnText('出发! 前1秒路况畅通', 187.5, 372, '#4ADE80', 1.1);
+      this.driving.spawnText('出发! 前1秒路况畅通', cx, playerY - 110 * ws, '#4ADE80', 1.1);
     }
   }
 
@@ -5264,8 +6308,9 @@ export class GameCore {
     this.towerRisk = Math.max(0, this.towerRisk * 0.35);
     platform.playSound('tape');
     platform.vibrateShort();
-    this.driving.spawnBurst(this.driving.renderLaneX, this.driving.getPlayerScreenY() - 24, '#4ADE80', 8);
-    this.driving.spawnText('🪢 路上绑紧！货塔稳了', this.driving.renderLaneX, 396, '#4ADE80', 1.02);
+    const ws = viewportAdapter.worldScale;
+    this.driving.spawnBurst(this.driving.renderLaneX, this.driving.getPlayerScreenY() - 24 * ws, '#4ADE80', 8);
+    this.driving.spawnText('🪢 路上绑紧！货塔稳了', this.driving.renderLaneX, this.driving.getPlayerScreenY() - 86 * ws, '#4ADE80', 1.02);
     return true;
   }
 
@@ -5391,8 +6436,10 @@ export class GameCore {
     platform.playSound('tape');
     platform.playSound('pickup');
     platform.vibrateShort();
-    this.driving.spawnBurst(this.driving.renderLaneX, 430, '#4ADE80', 12);
-    this.driving.spawnText('🖐 漂亮扑救！护住包裹', this.driving.renderLaneX, 405, '#4ADE80', 1.08);
+    const ws = viewportAdapter.worldScale;
+    const py = this.driving.getPlayerScreenY();
+    this.driving.spawnBurst(this.driving.renderLaneX, py - 52 * ws, '#4ADE80', 12);
+    this.driving.spawnText('🖐 漂亮扑救！护住包裹', this.driving.renderLaneX, py - 77 * ws, '#4ADE80', 1.08);
   }
 
   private resolveLostParcel(): void {
@@ -5413,14 +6460,16 @@ export class GameCore {
       this.packing.placed = this.packing.placed.filter((p) => p.parcel.id !== drop.parcel.id);
     }
 
+    const ws = viewportAdapter.worldScale;
+    const py = this.driving.getPlayerScreenY();
     platform.playSound('crash');
     platform.vibrateHeavy();
     this.driving.shakeMag = Math.max(this.driving.shakeMag, 10);
-    this.particleSystem.emitSparks(this.driving.renderLaneX, 470, 14);
+    this.particleSystem.emitSparks(this.driving.renderLaneX, py - 12 * ws, 14);
     this.driving.spawnText(
       `丢件！${drop.parcel.name} 赔偿 ¥${TOWER_PHYSICS.lostParcelFine}`,
       this.driving.renderLaneX,
-      452,
+      py - 30 * ws,
       '#FCA5A5',
       1.06
     );
@@ -5523,7 +6572,8 @@ export class GameCore {
         }
         repairedText = `修车 + 保住「${damaged.parcelName}」`;
       }
-      this.driving.spawnText(`🔧 ${repairedText}`, 187.5, 390, '#4ADE80', 1.1);
+      const { cx, playerY, ws } = this.getViewportMetrics();
+      this.driving.spawnText(`🔧 ${repairedText}`, cx, playerY - 92 * ws, '#4ADE80', 1.1);
       platform.playSound('upgrade');
       platform.vibrateShort();
     });
@@ -5540,6 +6590,8 @@ export class GameCore {
       }
     }
     const action = this.getContextAction();
+    const ws = viewportAdapter.worldScale;
+    const py = this.driving.getPlayerScreenY();
     if (action === 'horn') {
       this.triggerHorn();
       this.contextCooldown = 0.35;
@@ -5549,14 +6601,14 @@ export class GameCore {
       this.contextBrakeTimer = 0.6;
       this.contextCooldown = 0.7;
       platform.playSound('brake');
-      this.driving.spawnText('刹车!', this.driving.renderLaneX, 448, '#FCA5A5', 0.95);
+      this.driving.spawnText('刹车!', this.driving.renderLaneX, py - 34 * ws, '#FCA5A5', 0.95);
       return;
     }
     this.contextBoostTimer = 0.8;
     this.contextCooldown = 1.1;
     platform.playSound('combo');
     platform.vibrateShort();
-    this.driving.spawnText('冲刺!', this.driving.renderLaneX, 448, '#FACC15', 0.98);
+    this.driving.spawnText('冲刺!', this.driving.renderLaneX, py - 34 * ws, '#FACC15', 0.98);
   }
 
   public update(rawDt: number): void {
@@ -5613,6 +6665,7 @@ export class GameCore {
 
   private updateDrivingState(dt: number): void {
     if (this.stateManager.isState('PAUSED') || this.adShowing) return;
+    const vm = this.syncDrivingViewport();
 
     // Pre-departure 5-second countdown with route overview
     if (this.departCountdown > 0) {
@@ -5625,7 +6678,7 @@ export class GameCore {
         this.departCountdownLastSec = secNow;
         platform.playSound('tap');
       }
-      this.weatherLayer.update(dt * 0.45, 28, this.phase, this.weather);
+      this.weatherLayer.update(dt * 0.45, 28, this.phase, this.weather, vm.w, vm.h, vm.horizonY);
       this.particleSystem.update(dt);
       if (this.departCountdown <= 0) {
         this.launchFromCountdown();
@@ -5798,8 +6851,9 @@ export class GameCore {
             this.maxCombo = Math.max(this.maxCombo, this.combo);
             platform.playSound('combo');
             platform.vibrateShort();
+            const ws = viewportAdapter.worldScale;
             const pY = this.driving.getPlayerScreenY();
-            this.driving.spawnBurst(this.driving.renderLaneX, pY - 14, '#34D399', 12);
+            this.driving.spawnBurst(this.driving.renderLaneX, pY - 14 * ws, '#34D399', 12);
             const dodgeLabel =
               ev.kind === 'dropped_box'
                 ? '极速闪避'
@@ -5810,7 +6864,7 @@ export class GameCore {
             this.driving.spawnText(
               `⚡ ${dodgeLabel} +¥${totalBonus}${fastTag}`,
               this.driving.renderLaneX,
-              pY - 64,
+              pY - 64 * ws,
               '#34D399',
               1.12
             );
@@ -5826,7 +6880,7 @@ export class GameCore {
         this.suddenEventManager.getProtectedLane()
       );
     }
-    this.weatherLayer.update(simDt, this.driving.speed, this.phase, this.weather);
+    this.weatherLayer.update(simDt, this.driving.speed, this.phase, this.weather, vm.w, vm.h, vm.horizonY);
     if (this.weatherLayer.consumeThunderBurst()) {
       this.driving.shakeMag = Math.max(this.driving.shakeMag, 4.5);
       this.cargoSpring.velocity += (Math.random() < 0.5 ? -1 : 1) * 85;
@@ -5905,7 +6959,7 @@ export class GameCore {
         ? `${order.destLabel} 超时退单 -¥${fine}!`
         : `${order.destLabel} 等不及走了 · 差评`,
       this.driving.renderLaneX,
-      396,
+      this.driving.getPlayerScreenY() - 86,
       '#FCA5A5',
       1.08
     );
@@ -5932,16 +6986,17 @@ export class GameCore {
    * Checks player vehicle bounding box against all active spawned obstacles & delivery zones.
    */
   private checkPlayerCollisions(): void {
+    const ws = viewportAdapter.worldScale;
     const playerBox = this.driving.getPlayerHitbox(this.packingStats.hasLongParcel);
     const playerY = this.driving.getPlayerScreenY();
     const cfg = PHASE_CONFIGS[this.phase];
 
     // Expanded near-miss flanking bounding box for high-speed grazing combos
     const nearMissBox: BoundingBox = {
-      x: playerBox.x - 56,
-      y: playerBox.y + 4,
-      width: playerBox.width + 112,
-      height: playerBox.height - 8,
+      x: playerBox.x - 56 * ws,
+      y: playerBox.y + 4 * ws,
+      width: playerBox.width + 112 * ws,
+      height: Math.max(8 * ws, playerBox.height - 8 * ws),
     };
 
     // 1. Check pooled 3-lane obstacles managed by ObstacleManager
@@ -5956,8 +7011,8 @@ export class GameCore {
         this.triggerCollisionPenalty(obs.type, pos.x, pos.y);
       } else if (
         !obs.grazed &&
-        obs.y > playerY - 12 &&
-        obs.y < playerY + 34 &&
+        obs.y > playerY - 12 * ws &&
+        obs.y < playerY + 34 * ws &&
         this.checkAABBOverlap(nearMissBox, obsBox)
       ) {
         obs.grazed = true;
@@ -5966,7 +7021,7 @@ export class GameCore {
           this.maxCombo = Math.max(this.maxCombo, this.combo);
           this.runTipEarned += 15;
           platform.playSound('combo');
-          this.driving.spawnText('擦边 +1连击!', this.driving.renderLaneX, playerY - 58, '#FACC15', 1.0);
+          this.driving.spawnText('擦边 +1连击!', this.driving.renderLaneX, playerY - 58 * ws, '#FACC15', 1.0);
         }
       }
     });
@@ -5987,14 +7042,14 @@ export class GameCore {
       if (ent.cleared) return;
 
       // A gate that slipped past the rear wheel: the customer is missed, feedback is immediate.
-      if (ent.kind === 'zone' && ent.y > playerY + 44) {
+      if (ent.kind === 'zone' && ent.y > playerY + 44 * ws) {
         ent.cleared = true;
         if (ent.gate) {
           const missPos = this.driving.getEntityScreenCenter(ent);
           this.driving.spawnText(
             `错过 ${ent.destLabel ?? '客户'} 的件`,
             missPos.x,
-            380,
+            playerY - 102 * ws,
             '#FCA5A5',
             1.0
           );
@@ -6057,7 +7112,7 @@ export class GameCore {
             this.runTotalOrders++;
             this.runRoadPickups++;
             this.runFreightEarned += 75;
-            this.driving.spawnText(`+¥75 临时单揽收! 前方送往 ${randNb.dest}`, this.driving.renderLaneX, 420, '#FACC15', 1.12);
+            this.driving.spawnText(`+¥75 临时单揽收! 前方送往 ${randNb.dest}`, this.driving.renderLaneX, playerY - 62 * ws, '#FACC15', 1.12);
           }
         }
         return;
@@ -6068,8 +7123,8 @@ export class GameCore {
         this.triggerCollisionPenalty(ent.hazardType || 'cone', center.x, center.y);
       } else if (
         !ent.grazed &&
-        ent.y > playerY - 12 &&
-        ent.y < playerY + 34 &&
+        ent.y > playerY - 12 * ws &&
+        ent.y < playerY + 34 * ws &&
         this.checkAABBOverlap(nearMissBox, entityBox)
       ) {
         ent.grazed = true;
@@ -6079,7 +7134,7 @@ export class GameCore {
           this.runTipEarned += 15;
           platform.playSound('combo');
           platform.vibrateShort();
-          this.driving.spawnText('擦边 +1连击!', this.driving.renderLaneX, playerY - 58, '#FACC15', 1.0);
+          this.driving.spawnText('擦边 +1连击!', this.driving.renderLaneX, playerY - 58 * ws, '#FACC15', 1.0);
         }
       }
     });
@@ -6150,10 +7205,11 @@ export class GameCore {
     if (festivalRun) {
       basePayout = Math.round(basePayout * festivalRun.baseMultiplier);
     }
+    const { cx, playerY, ws } = this.getViewportMetrics();
     const platformStopBonus =
       this.getActiveDistrict().specialMechanic === 'slope' && this.driving.speed <= 95 ? 30 : 0;
     if (platformStopBonus > 0) {
-      this.driving.spawnText('站台停靠 +¥30', 187.5, 430, '#FDE68A', 0.95);
+      this.driving.spawnText('站台停靠 +¥30', cx, playerY - 52 * ws, '#FDE68A', 0.95);
     }
     const freshBonus =
       this.freshTimer > 0 && this.freshMaxTimer > 0 ? Math.round(35 * (this.freshTimer / this.freshMaxTimer)) : 0;
@@ -6174,7 +7230,7 @@ export class GameCore {
     const damageLoss = Math.max(0, preDamageTotal - totalDrop) + (targetOrder?.compensation ?? 0);
     if (damageLoss > 0) {
       this.runCargoLoss += damageLoss;
-      this.driving.spawnText(`货损 -¥${damageLoss}`, 187.5, 472, '#FCA5A5', 0.96);
+      this.driving.spawnText(`货损 -¥${damageLoss}`, cx, playerY - 10 * ws, '#FCA5A5', 0.96);
     }
 
     this.runFreightEarned += basePayout;
@@ -6205,7 +7261,7 @@ export class GameCore {
         : wasAccelerating
         ? '极速送达!'
         : '准时送达!';
-    this.driving.spawnText(`+¥${totalDrop} [${tag}] ${customerName}的${parcelName}!`, this.driving.renderLaneX, 425, '#4ADE80', 1.1);
+    this.driving.spawnText(`+¥${totalDrop} [${tag}] ${customerName}的${parcelName}!`, this.driving.renderLaneX, playerY - 57 * ws, '#4ADE80', 1.1);
 
     // 2.8-second doorstep theater: doorplate recognition + unboxing cut + continuous neighbor storyline
     const chapters = nb?.storyChapters ?? [];
@@ -6253,7 +7309,7 @@ export class GameCore {
       }
       this.runComboBonus += 60 + this.getActiveLevelConfig().level * 2;
       platform.playSound('seal');
-      this.driving.spawnText('⭐ 整箱全部送达! 大满贯 +¥100!', 187.5, 385, '#FACC15', 1.25);
+      this.driving.spawnText('⭐ 整箱全部送达! 大满贯 +¥100!', cx, playerY - 97 * ws, '#FACC15', 1.25);
     }
   }
 
@@ -6300,7 +7356,8 @@ export class GameCore {
             ? '奶茶晃洒了! 小费要扣'
             : '包裹压皱了! 小费要扣';
     }
-    this.driving.spawnText(msg, 187.5, 470, '#FCA5A5', 0.96);
+    const { cx, playerY, ws } = this.getViewportMetrics();
+    this.driving.spawnText(msg, cx, playerY - 12 * ws, '#FCA5A5', 0.96);
     platform.playSound('remove');
     track('cargo_damage', {
       level,
@@ -6323,7 +7380,8 @@ export class GameCore {
         : lv === 2
           ? '碰撞会让货塔晃动！提前绕开，别硬撞'
           : '重碰会晃塔掉件！提前切道更稳';
-    this.driving.spawnText(tip, 187.5, 402, '#FDE68A', 0.9);
+    const { cx, playerY, ws } = this.getViewportMetrics();
+    this.driving.spawnText(tip, cx, playerY - 80 * ws, '#FDE68A', 0.9);
   }
 
   private collisionTier(type: HazardType): 'light' | 'medium' | 'heavy' {
@@ -6354,6 +7412,7 @@ export class GameCore {
    * Tower consequences only apply when this level has tower physics.
    */
   private triggerCollisionPenalty(type: HazardType, hitX: number, hitY: number): void {
+    const { cx, playerY, ws } = this.getViewportMetrics();
     // A speed bump taken while braking is a clean, rewarded pass, not a collision.
     if (type === 'speed_bump' && this.driving.isBraking) {
       platform.playSound('brake');
@@ -6361,7 +7420,7 @@ export class GameCore {
       this.driving.triggerHitFeedback(true, hitX, hitY);
       this.cargoSpring.velocity += (Math.random() < 0.5 ? -1 : 1) * 45;
       this.runTipEarned += 20;
-      this.driving.spawnText('稳健过坎 +¥20!', this.driving.renderLaneX, 445, '#60A5FA', 1.0);
+      this.driving.spawnText('稳健过坎 +¥20!', this.driving.renderLaneX, playerY - 37 * ws, '#60A5FA', 1.0);
       return;
     }
 
@@ -6406,8 +7465,8 @@ export class GameCore {
       this.driving.speed = Math.min(this.driving.speed, 80);
       this.driving.shakeMag = Math.max(this.driving.shakeMag, 13);
       platform.vibrateHeavy();
-      this.particleSystem.emitDust(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 30, 12);
-      this.driving.spawnText('💥 摔车!', 187.5, 390, '#F87171', 1.2);
+      this.particleSystem.emitDust(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 30 * ws, 12);
+      this.driving.spawnText('💥 摔车!', cx, playerY - 92 * ws, '#F87171', 1.2);
       track('crash', { level: levelCfg.level, type, tier });
       if (REWARDED_AD_UNIT_ID) this.repairOfferTimer = 6;
     }
@@ -6426,7 +7485,7 @@ export class GameCore {
       this.fragileDurability--;
       if (this.fragileDurability <= 0) {
         this.fragileIntact = false;
-        this.driving.spawnText('易碎蛋糕碎了!', this.driving.renderLaneX, 415, '#FCA5A5', 1.05);
+        this.driving.spawnText('易碎蛋糕碎了!', this.driving.renderLaneX, playerY - 67 * ws, '#FCA5A5', 1.05);
       }
     }
 
@@ -6437,19 +7496,19 @@ export class GameCore {
       this.driving.spawnText(
         `${type === 'dog' ? '小狗' : '行人'}擦碰! 货塔一晃 -${penalty.toFixed(1)}s`,
         this.driving.renderLaneX,
-        445,
+        playerY - 37 * ws,
         '#FCA5A5',
         1.02
       );
     } else if (type === 'puddle') {
       this.wetSlipTimer = 1.25;
       this.driving.spawnBurst(hitX, hitY, '#38BDF8', 12);
-      this.driving.spawnText(`积水打滑! 货塔一偏 -${penalty.toFixed(1)}s`, this.driving.renderLaneX, 445, '#38BDF8', 1.08);
+      this.driving.spawnText(`积水打滑! 货塔一偏 -${penalty.toFixed(1)}s`, this.driving.renderLaneX, playerY - 37 * ws, '#38BDF8', 1.08);
     } else if (type === 'cone') {
       this.driving.spawnText(
         `撞上围挡! ${crash ? '摔车' : '货塔一晃'} -${penalty.toFixed(1)}s`,
         this.driving.renderLaneX,
-        445,
+        playerY - 37 * ws,
         '#FB923C',
         1.08
       );
@@ -6457,17 +7516,18 @@ export class GameCore {
       this.driving.spawnText(
         `追尾慢车! ${crash ? '摔车' : '货塔一晃'} -${penalty.toFixed(1)}s`,
         this.driving.renderLaneX,
-        445,
+        playerY - 37 * ws,
         '#F87171',
         1.08
       );
     } else {
-      this.driving.spawnText(`颠簸! 货塔一晃 -${penalty.toFixed(1)}s`, this.driving.renderLaneX, 445, '#F87171', 1.08);
+      this.driving.spawnText(`颠簸! 货塔一晃 -${penalty.toFixed(1)}s`, this.driving.renderLaneX, playerY - 37 * ws, '#F87171', 1.08);
     }
     track('collision', { level: levelCfg.level, type, tier, crash });
   }
 
   private triggerSuddenEventPenalty(kind: SuddenEventKind, hitX: number, hitY: number): void {
+    const { cx, playerY, ws } = this.getViewportMetrics();
     const levelCfg = this.getActiveLevelConfig();
     const timeScale = getRemoteConfig().collisionTimeScale;
     const riskScale = getRemoteConfig().collisionRiskScale;
@@ -6499,7 +7559,7 @@ export class GameCore {
       this.crashInvulnTimer = 1.2;
       this.driving.speed = Math.min(this.driving.speed, 80);
       this.driving.shakeMag = Math.max(this.driving.shakeMag, 13);
-      this.driving.spawnText('💥 摔车!', 187.5, 390, '#F87171', 1.2);
+      this.driving.spawnText('💥 摔车!', cx, playerY - 92 * ws, '#F87171', 1.2);
       track('crash', { level: levelCfg.level, type: kind, tier });
       if (REWARDED_AD_UNIT_ID) this.repairOfferTimer = 6;
     }
@@ -6509,7 +7569,7 @@ export class GameCore {
       this.fragileDurability--;
       if (this.fragileDurability <= 0) {
         this.fragileIntact = false;
-        this.driving.spawnText('易碎蛋糕碎了!', this.driving.renderLaneX, 415, '#FCA5A5', 1.05);
+        this.driving.spawnText('易碎蛋糕碎了!', this.driving.renderLaneX, playerY - 67 * ws, '#FCA5A5', 1.05);
       }
     }
 
@@ -6521,7 +7581,7 @@ export class GameCore {
         : kind === 'darting_pet'
           ? `惊扰横穿萌宠! 连击清零 -${penalty.toFixed(1)}s`
           : `闯入交通管制! 连击清零 -${penalty.toFixed(1)}s`;
-    this.driving.spawnText(msg, this.driving.renderLaneX, 445, '#F87171', 1.08);
+    this.driving.spawnText(msg, this.driving.renderLaneX, playerY - 37 * ws, '#F87171', 1.08);
     track('collision', { level: levelCfg.level, type: kind, tier, crash });
   }
 
@@ -6624,7 +7684,8 @@ export class GameCore {
     this.todayEarnings += totalRun;
     this.todayDeliveries += this.runDeliveries;
     this.todayBestRun = Math.max(this.todayBestRun, totalRun);
-    this.todayMaxTower = Math.max(this.todayMaxTower, this.towerMaxLayers);
+    this.todayMaxTower = Math.max(this.todayMaxTower, this.runParcelCount);
+    this.todayBestTowerUnits = Math.max(this.todayBestTowerUnits, this.runTowerUnits);
     this.todayRuns++;
     if (this.runDeliveries > 0) {
       if (this.runCollisions === 0) this.todayCleanRuns++;
@@ -6633,7 +7694,7 @@ export class GameCore {
     const riderRank = getRiderRank(this.totalDeliveries).current;
     void leaderboard.submit({
       earnings: this.todayEarnings,
-      tower: this.todayMaxTower,
+      tower: this.todayBestTowerUnits,
       single: this.todayBestRun,
       clean: this.todayCleanRuns,
       intact: this.todayIntactRuns,
@@ -6793,10 +7854,11 @@ export class GameCore {
   public handlePointerMove(pos: PointerEventData): void {
     this.pointerCurrent = pos;
     if (!this.pointerDown) return;
+    const sf = viewportAdapter.scaleFactor;
 
     if (this.state === 'PACKING') {
       if ((this.dragTrayIdx !== null || this.dragPlacedIdx !== null) && !this.isDraggingParcel) {
-        if (Math.hypot(pos.x - this.pointerStart.x, pos.y - this.pointerStart.y) > 8) {
+        if (Math.hypot(pos.x - this.pointerStart.x, pos.y - this.pointerStart.y) > 8 * sf) {
           this.isDraggingParcel = true;
         }
       }
@@ -6808,7 +7870,7 @@ export class GameCore {
     ) {
       const dx = pos.x - this.pointerStart.x;
       const dy = pos.y - this.pointerStart.y;
-      if (Math.abs(dx) > 26 && Math.abs(dx) > Math.abs(dy)) {
+      if (Math.abs(dx) > 26 * sf && Math.abs(dx) > Math.abs(dy)) {
         const dir: -1 | 1 = dx < 0 ? -1 : 1;
         if (this.switchPlayerLane(dir)) platform.playSound('tap');
         this.swipeHandled = true;
@@ -6818,25 +7880,26 @@ export class GameCore {
 
   public handlePointerEnd(pos: PointerEventData): void {
     this.pointerCurrent = pos;
+    const sf = viewportAdapter.scaleFactor;
     const dist = Math.hypot(pos.x - this.pointerStart.x, pos.y - this.pointerStart.y);
 
     if (this.state === 'PACKING') {
-      this.handlePackingEnd(pos.x, pos.y, dist < 10);
+      this.handlePackingEnd(pos.x, pos.y, dist < 10 * sf);
     } else if (this.state === 'DRIVING') {
       this.holdAccelPointer = false;
       this.holdBrakePointer = false;
-      if (!this.swipeHandled && dist < 14) {
+      if (!this.swipeHandled && dist < 14 * sf) {
         this.handleDrivingTap(pos.x, pos.y);
       }
     } else if (this.state === 'PICKUP') {
-      if (dist < 20) this.handlePickupTap(pos.x, pos.y);
+      if (dist < 20 * sf) this.handlePickupTap(pos.x, pos.y);
     } else if (this.state === 'LEVEL_MAP') {
       this.handleLevelMapTap(pos.x, pos.y);
     } else if (this.state === 'FESTIVAL_SELECT') {
       this.handleFestivalSelectTap(pos.x, pos.y);
     } else if (this.state === 'CHALLENGE') {
-      if (dist < 18) this.handleChallengeHubTap(pos.x, pos.y);
-    } else if (dist < 18) {
+      if (dist < 18 * sf) this.handleChallengeHubTap(pos.x, pos.y);
+    } else if (dist < 18 * sf) {
       this.handleMenuTap(pos.x, pos.y);
     }
 
@@ -6926,63 +7989,83 @@ export class GameCore {
   }
 
   private getBoxLayout() {
-    const cellSize = this.packing.cols >= 3 ? 62 : 70;
-    const gap = 8;
+    const vm = this.getViewportMetrics();
+    const cellSize = vm.s(this.packing.cols >= 3 ? 62 : 70);
+    const gap = vm.s(8);
     const gridW = this.packing.cols * cellSize + (this.packing.cols - 1) * gap;
     const gridH = this.packing.rows * cellSize + (this.packing.rows - 1) * gap;
-    const boxX = (375 - gridW) / 2;
-    const boxY = 132 + Math.max(0, (290 - gridH) / 2);
+    const boxX = (vm.w - gridW) / 2;
+    const boxY =
+      vm.s(132) + vm.topPad + Math.max(0, (Math.max(vm.s(220), vm.safeHeight * 0.44) - gridH) / 2);
     return { boxX, boxY, cellSize, gap, gridW, gridH };
   }
 
   private getTrayItemRect(idx: number) {
+    const pk = this.getPackingLayout();
     const count = Math.max(1, this.packing.tray.length);
-    const w = count > 6 ? 37 : 52;
-    const h = count > 6 ? 52 : 58;
-    const gap = count > 6 ? 5 : 8;
+    const w = pk.s(count > 6 ? 37 : 52);
+    const h = pk.s(count > 6 ? 52 : 58);
+    const gap = pk.s(count > 6 ? 5 : 8);
     const totalW = Math.min(8, count) * w + Math.max(0, Math.min(8, count) - 1) * gap;
-    const startX = Math.max(18, (375 - totalW) / 2);
-    const y = count > 6 ? 479 : 476;
+    const startX = Math.max(pk.stageLeft + pk.s(18), pk.cx - totalW / 2);
+    const y = pk.trayPanelY - pk.s(count > 6 ? 37 : 40);
     return { x: startX + idx * (w + gap), y, w, h };
   }
 
   /** Responsive 2-column pickup shelf cards (supports 6, 8, 10 or 12 parcels cleanly). */
   private getPickupCardRect(idx: number) {
+    const pl = this.getPickupLayout();
     const total = this.pickup.candidates.length;
-    const w = 160;
-    const gapX = 12;
-    const startX = 20;
-    const startY = 112;
-    let h = 100;
-    let gapY = 10;
-    if (total > 10) {
-      h = 66;
-      gapY = 7;
-    } else if (total > 8) {
-      h = 80;
-      gapY = 8;
+    const rows = Math.max(1, Math.ceil(total / 2));
+    const padX = pl.s(16);
+    const gapX = pl.s(10);
+    const w = (pl.stageWidth - padX * 2 - gapX) / 2;
+    const startX = pl.stageLeft + padX;
+    let h = pl.s(total > 10 ? 66 : total > 8 ? 80 : 100);
+    let gapY = pl.s(total > 10 ? 7 : total > 8 ? 8 : 10);
+    const needed = rows * h + (rows - 1) * gapY;
+    if (needed > pl.cardsAvailH) {
+      h = Math.max(pl.s(38), Math.floor((pl.cardsAvailH - (rows - 1) * gapY) / rows));
+    } else if (pl.cardsAvailH - needed > pl.s(24) && rows > 1) {
+      const extraGap = Math.min(pl.s(8), Math.floor((pl.cardsAvailH - needed) / rows));
+      gapY += extraGap;
     }
     const col = idx % 2;
     const row = Math.floor(idx / 2);
-    return { x: startX + col * (w + gapX), y: startY + row * (h + gapY), w, h };
+    return { x: startX + col * (w + gapX), y: pl.cardsTop + row * (h + gapY), w, h };
   }
 
   private handlePickupTap(x: number, y: number): void {
     if (this.checkTutorialSkip(x, y)) return;
+    const pl = this.getPickupLayout();
     // Back to lobby
-    if (x >= 14 && x <= 56 && y >= 14 && y <= 56) {
+    if (
+      x >= pl.backRect.x - pl.s(2) &&
+      x <= pl.backRect.x + pl.backRect.w + pl.s(4) &&
+      y >= pl.backRect.y - pl.s(2) &&
+      y <= pl.backRect.y + pl.backRect.h + pl.s(4)
+    ) {
       this.state = 'LOBBY';
       platform.playSound('tap');
       return;
     }
     // "扫码装车" CTA
-    if (x >= 186 && x <= 357 && y >= 586 && y <= 638) {
-      const need = this.tutorialActive() ? (this.getActiveLevelConfig().level === 1 ? 1 : 2) : 1;
-      if (this.pickup.count >= need) {
-        this.startPacking();
-      } else {
-        this.showNotice(need === 1 ? '先挑 1 件包裹再上车' : `这一关先挑 ${need} 件包裹`);
+    if (
+      x >= pl.confirmCtaRect.x - pl.s(4) &&
+      x <= pl.confirmCtaRect.x + pl.confirmCtaRect.w + pl.s(4) &&
+      y >= pl.confirmCtaRect.y - pl.s(4) &&
+      y <= pl.confirmCtaRect.y + pl.confirmCtaRect.h + pl.s(4)
+    ) {
+      if (this.pickup.count < this.pickup.minSelect) {
+        if (this.pickup.minSelect >= 2) {
+          this.showNotice('至少带 2 件再出发（顺路单也算）');
+        } else {
+          this.showNotice('还没拿件呢，先挑几件包裹');
+        }
+        platform.playSound('timeout');
+        return;
       }
+      this.startPacking();
       return;
     }
     // Shelf cards
@@ -7084,21 +8167,40 @@ export class GameCore {
       this.packingPointerHandled = false;
       return;
     }
+    const pk = this.getPackingLayout();
     // Top-left back button
-    if (isClick && x >= 14 && x <= 56 && y >= 14 && y <= 56) {
+    if (
+      isClick &&
+      x >= pk.backRect.x - pk.s(2) &&
+      x <= pk.backRect.x + pk.backRect.w + pk.s(4) &&
+      y >= pk.backRect.y - pk.s(2) &&
+      y <= pk.backRect.y + pk.backRect.h + pk.s(4)
+    ) {
       this.state = 'LOBBY';
       platform.playSound('tap');
       return;
     }
 
     // Top-right strap button ("绑带"): trades packing seconds for a much steadier tower
-    if (isClick && x >= 265 && x <= 361 && y >= 14 && y <= 52) {
+    if (
+      isClick &&
+      x >= pk.strapRect.x - pk.s(2) &&
+      x <= pk.strapRect.x + pk.strapRect.w + pk.s(2) &&
+      y >= pk.strapRect.y - pk.s(2) &&
+      y <= pk.strapRect.y + pk.strapRect.h + pk.s(2)
+    ) {
       if (this.getActiveLevelConfig().mechanics.strap) this.toggleStrap();
       return;
     }
 
     // Bottom Rotate button ("↻ 旋转")
-    if (isClick && x >= 24 && x <= 124 && y >= 596 && y <= 646) {
+    if (
+      isClick &&
+      x >= pk.rotateRect.x - pk.s(2) &&
+      x <= pk.rotateRect.x + pk.rotateRect.w + pk.s(2) &&
+      y >= pk.rotateRect.y - pk.s(4) &&
+      y <= pk.rotateRect.y + pk.rotateRect.h + pk.s(4)
+    ) {
       if (this.rotateTowerSelectionPublic()) {
         platform.playSound('rotate');
       } else {
@@ -7108,13 +8210,24 @@ export class GameCore {
     }
 
     // Bottom Depart CTA ("出发派送！")
-    if (isClick && x >= 134 && x <= 351 && y >= 594 && y <= 648) {
+    if (
+      isClick &&
+      x >= pk.departRect.x - pk.s(2) &&
+      x <= pk.departRect.x + pk.departRect.w + pk.s(2) &&
+      y >= pk.departRect.y - pk.s(4) &&
+      y <= pk.departRect.y + pk.departRect.h + pk.s(4)
+    ) {
       this.startDriving();
       return;
     }
 
     // Drop a dragged tray parcel onto the tower stage.
-    if (this.isDraggingParcel && this.dragTrayIdx !== null && y >= 140 && y <= 515) {
+    if (
+      this.isDraggingParcel &&
+      this.dragTrayIdx !== null &&
+      y >= pk.summaryY + pk.summaryH &&
+      y <= pk.trayPanelY
+    ) {
       const idx = this.dragTrayIdx;
       if (this.placeSelectedTowerParcel(idx, x)) {
         this.packing.selectedTrayIndex =
@@ -7124,7 +8237,12 @@ export class GameCore {
     }
 
     // Tap the stage with a selected tray parcel.
-    if (isClick && y >= 140 && y <= 515 && this.packing.selectedTrayIndex !== null) {
+    if (
+      isClick &&
+      y >= pk.summaryY + pk.summaryH &&
+      y <= pk.trayPanelY &&
+      this.packing.selectedTrayIndex !== null
+    ) {
       const idx = this.packing.selectedTrayIndex;
       if (this.placeSelectedTowerParcel(idx, x)) {
         this.packing.selectedTrayIndex =
@@ -7152,15 +8270,16 @@ export class GameCore {
 
     if (this.departCountdown > 0 || this.pendingPickup.active) return;
 
+    const dl = this.getDrivingControlsLayout();
     // P2: optional rewarded-video repair prompt after a crash.
     if (
       this.repairOfferTimer > 0 &&
       REWARDED_AD_UNIT_ID &&
       !this.repairAdUsed &&
-      x >= 190 &&
-      x <= 340 &&
-      y >= 484 &&
-      y <= 512
+      x >= dl.repairRect.x &&
+      x <= dl.repairRect.x + dl.repairRect.w &&
+      y >= dl.repairRect.y &&
+      y <= dl.repairRect.y + dl.repairRect.h
     ) {
       this.showRepairAd();
       this.swipeHandled = true;
@@ -7169,7 +8288,7 @@ export class GameCore {
 
     // L4+: one context-sensitive action button (horn / brake / boost).
     const levelCfg = this.getActiveLevelConfig();
-    if (!levelCfg.isTutorial && Math.hypot(x - 318, y - 555) <= 46) {
+    if (!levelCfg.isTutorial && Math.hypot(x - dl.contextX, y - dl.contextY) <= dl.contextHitRadius) {
       this.triggerContextAction();
       this.swipeHandled = true;
     }
@@ -7178,8 +8297,14 @@ export class GameCore {
   private handleDrivingTap(x: number, y: number): void {
     if (this.adShowing) return;
     if (this.checkTutorialSkip(x, y)) return;
+    const dl = this.getDrivingControlsLayout();
     // Pause button (top-right, above the earnings ticket)
-    if (x >= 296 && x <= 368 && y >= 2 && y <= 40) {
+    if (
+      x >= dl.pauseRect.x - dl.s(4) &&
+      x <= dl.pauseRect.x + dl.pauseRect.w + dl.s(4) &&
+      y >= Math.max(0, dl.pauseRect.y - dl.s(4)) &&
+      y <= dl.pauseRect.y + dl.pauseRect.h + dl.s(4)
+    ) {
       this.state = 'PAUSED';
       platform.playSound('tap');
       return;
@@ -7187,7 +8312,13 @@ export class GameCore {
 
     // During pre-departure 5s countdown, allow optional "立即出发" button and lock road steering
     if (this.departCountdown > 0) {
-      if (this.departCountdown <= 4.65 && x >= 98 && x <= 277 && y >= 456 && y <= 506) {
+      if (
+        this.departCountdown <= 4.65 &&
+        x >= dl.countdownSkipRect.x &&
+        x <= dl.countdownSkipRect.x + dl.countdownSkipRect.w &&
+        y >= dl.countdownSkipRect.y - dl.s(2) &&
+        y <= dl.countdownSkipRect.y + dl.countdownSkipRect.h + dl.s(2)
+      ) {
         this.launchFromCountdown();
       }
       return;
@@ -7204,16 +8335,33 @@ export class GameCore {
     }
 
     // Optional spare strap pill button above brake button
-    if (!this.strapBound && this.strapsRemaining > 0 && x >= 14 && x <= 104 && y >= 500 && y <= 534) {
+    if (
+      !this.strapBound &&
+      this.strapsRemaining > 0 &&
+      x >= dl.strapRect.x - dl.s(2) &&
+      x <= dl.strapRect.x + dl.strapRect.w + dl.s(2) &&
+      y >= dl.strapRect.y - dl.s(2) &&
+      y <= dl.strapRect.y + dl.strapRect.h + dl.s(4)
+    ) {
       this.bindSpareStrapInRun();
       return;
     }
 
     // Bullet-time pickup popup
     if (this.pendingPickup.active) {
-      if (x >= 60 && x <= 182 && y >= 340 && y <= 386) {
+      if (
+        x >= dl.pendingAcceptRect.x &&
+        x <= dl.pendingAcceptRect.x + dl.pendingAcceptRect.w &&
+        y >= dl.pendingAcceptRect.y &&
+        y <= dl.pendingAcceptRect.y + dl.pendingAcceptRect.h
+      ) {
         this.acceptPickup();
-      } else if (x >= 193 && x <= 315 && y >= 340 && y <= 386) {
+      } else if (
+        x >= dl.pendingRejectRect.x &&
+        x <= dl.pendingRejectRect.x + dl.pendingRejectRect.w &&
+        y >= dl.pendingRejectRect.y &&
+        y <= dl.pendingRejectRect.y + dl.pendingRejectRect.h
+      ) {
         this.pendingPickup.active = false;
         platform.playSound('tap');
       }
@@ -7221,10 +8369,10 @@ export class GameCore {
     }
 
     // Tap left/right lanes to steer cleanly with one thumb
-    if (y < 520) {
-      if (x < 130) {
+    if (y < dl.contextY - dl.s(35)) {
+      if (x < dl.cx - dl.s(57.5)) {
         if (this.switchPlayerLane(-1)) platform.playSound('tap');
-      } else if (x > 245) {
+      } else if (x > dl.cx + dl.s(57.5)) {
         if (this.switchPlayerLane(1)) platform.playSound('tap');
       }
     }
@@ -7239,19 +8387,31 @@ export class GameCore {
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     this.drivingTime = Math.min(this.maxDrivingTime + 15, this.drivingTime + 2.0);
     platform.playSound('deliver');
-    this.driving.spawnText(`顺路加单 +¥${reward}!`, this.driving.renderLaneX, 420, '#FACC15', 1.15);
+    const ws = viewportAdapter.worldScale;
+    this.driving.spawnText(`顺路加单 +¥${reward}!`, this.driving.renderLaneX, this.driving.getPlayerScreenY() - 62 * ws, '#FACC15', 1.15);
   }
 
   private handleMenuTap(x: number, y: number): void {
     if (this.checkTutorialSkip(x, y)) return;
     if (this.state === 'LOBBY') {
+      const ll = this.getLobbyLayout();
       // Mute button top-right
-      if (x >= 325 && x <= 362 && y >= 16 && y <= 50) {
+      if (
+        x >= ll.muteRect.x - ll.s(2) &&
+        x <= ll.muteRect.x + ll.muteRect.w + ll.s(2) &&
+        y >= ll.muteRect.y - ll.s(2) &&
+        y <= ll.muteRect.y + ll.muteRect.h + ll.s(2)
+      ) {
         platform.setMuted(!platform.getMuted());
         return;
       }
-      // Festival Icon Button on the upper-left (x: 12..78, y: 252..330)
-      if (x >= 12 && x <= 78 && y >= 252 && y <= 330) {
+      // Festival Icon Button on the upper-left
+      if (
+        x >= ll.festivalBtnRect.x - ll.s(4) &&
+        x <= ll.festivalBtnRect.x + ll.festivalBtnRect.w + ll.s(4) &&
+        y >= ll.festivalBtnRect.y - ll.s(4) &&
+        y <= ll.festivalBtnRect.y + ll.festivalBtnRect.h + ll.s(4)
+      ) {
         this.isFestivalChallenge = false;
         this.activeFestival = null;
         this.showFestivalBoard = false;
@@ -7259,16 +8419,21 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Centered Level & District Selector Pill above CTA (y: 446..494, x: 55..320) -> Quick arrows or opens Level Map
-      if (y >= 446 && y <= 494 && x >= 55 && x <= 320) {
-        if (x <= 95 && this.currentLevel > 1) {
+      // Centered Level & District Selector Pill above CTA -> Quick arrows or opens Level Map
+      if (
+        y >= ll.levelPillRect.y - ll.s(4) &&
+        y <= ll.levelPillRect.y + ll.levelPillRect.h + ll.s(6) &&
+        x >= ll.levelPillRect.x &&
+        x <= ll.levelPillRect.x + ll.levelPillRect.w
+      ) {
+        if (x <= ll.levelPillRect.x + ll.s(38) && this.currentLevel > 1) {
           this.currentLevel--;
           this.syncPhaseWithLevel();
           this.saveProgress();
           platform.playSound('tap');
           return;
         }
-        if (x >= 280 && this.currentLevel < this.maxUnlockedLevel) {
+        if (x >= ll.levelPillRect.x + ll.levelPillRect.w - ll.s(38) && this.currentLevel < this.maxUnlockedLevel) {
           this.currentLevel++;
           this.syncPhaseWithLevel();
           this.saveProgress();
@@ -7280,32 +8445,45 @@ export class GameCore {
         return;
       }
       // Challenge hub top-right
-      if (x >= 301 && x <= 359 && y >= 258 && y <= 324) {
+      if (
+        x >= ll.challengeBtnRect.x - ll.s(4) &&
+        x <= ll.challengeBtnRect.x + ll.challengeBtnRect.w + ll.s(4) &&
+        y >= ll.challengeBtnRect.y - ll.s(4) &&
+        y <= ll.challengeBtnRect.y + ll.challengeBtnRect.h + ll.s(4)
+      ) {
         this.state = 'CHALLENGE';
         void leaderboard.refreshChallenge('daily');
         void leaderboard.refreshChallenge('endless');
         platform.playSound('tap');
         return;
       }
-      // Centered Main CTA: "准备接单" (67.5..307.5, 498..554)
-      if (x >= 65 && x <= 310 && y >= 496 && y <= 562) {
+      // Centered Main CTA: "准备接单"
+      if (
+        x >= ll.ctaRect.x - ll.s(4) &&
+        x <= ll.ctaRect.x + ll.ctaRect.w + ll.s(4) &&
+        y >= ll.ctaRect.y - ll.s(2) &&
+        y <= ll.ctaRect.y + ll.ctaRect.h + ll.s(6)
+      ) {
         this.startPicking();
         return;
       }
       // Symmetrical 3-column bottom dock: 车库升级 / 街坊图鉴 / 练习榜
-      if (y >= 570 && y <= 648) {
-        if (x >= 20 && x <= 128) {
+      if (y >= ll.dockY - ll.s(4) && y <= ll.dockY + ll.garageRect.h + ll.s(8)) {
+        if (x >= ll.garageRect.x - ll.s(2) && x <= ll.garageRect.x + ll.garageRect.w + ll.s(2)) {
           this.state = 'GARAGE';
           platform.playSound('tap');
           return;
         }
-        if (x >= 134 && x <= 241) {
+        if (x >= ll.codexRect.x - ll.s(2) && x <= ll.codexRect.x + ll.codexRect.w + ll.s(2)) {
           this.state = 'CODEX';
           this.codexSelectedIdx = -1;
           platform.playSound('tap');
           return;
         }
-        if (x >= 247 && x <= 355) {
+        if (
+          x >= ll.leaderboardRect.x - ll.s(2) &&
+          x <= ll.leaderboardRect.x + ll.leaderboardRect.w + ll.s(2)
+        ) {
           this.state = 'LEADERBOARD';
           void leaderboard.refresh(this.leaderboardTab);
           platform.playSound('tap');
@@ -7313,20 +8491,28 @@ export class GameCore {
         }
       }
     } else if (this.state === 'GARAGE') {
-      if (x >= 14 && x <= 56 && y >= 14 && y <= 56) {
+      const gl = this.getGarageLayout();
+      if (
+        x >= gl.backRect.x - gl.s(2) &&
+        x <= gl.backRect.x + gl.backRect.w + gl.s(4) &&
+        y >= gl.backRect.y - gl.s(2) &&
+        y <= gl.backRect.y + gl.backRect.h + gl.s(4)
+      ) {
         this.state = 'LOBBY';
         platform.playSound('tap');
         return;
       }
-      // Tabs (five 62px tickets at y 88..126)
-      if (y >= 88 && y <= 126) {
+      // Tabs (5 responsive tickets)
+      if (y >= gl.tabY - gl.s(2) && y <= gl.tabY + gl.tabH + gl.s(2)) {
         const tabKeys: GarageTab[] = ['box', 'vehicle', 'accessory', 'skin', 'tower'];
-        const idx = Math.floor((x - 20) / 66);
-        if (idx >= 0 && idx < tabKeys.length && x <= 20 + idx * 66 + 62) {
-          this.garageTab = tabKeys[idx];
-          this.garagePage = 0;
-          platform.playSound('tap');
-          return;
+        for (let idx = 0; idx < tabKeys.length; idx++) {
+          const tx = gl.tabStartX + idx * (gl.tabW + gl.tabGap);
+          if (x >= tx && x <= tx + gl.tabW) {
+            this.garageTab = tabKeys[idx];
+            this.garagePage = 0;
+            platform.playSound('tap');
+            return;
+          }
         }
       }
       // Upgrade items
@@ -7341,13 +8527,21 @@ export class GameCore {
           ? SCOOTER_SKINS
           : TOWER_SKINS;
       const pageCount = Math.max(1, Math.ceil(list.length / 4));
-      if (pageCount > 1 && y >= 604 && y <= 644) {
-        if (x >= 20 && x <= 116 && this.garagePage > 0) {
+      if (pageCount > 1 && y >= gl.pagerY - gl.s(6) && y <= gl.pagerY + gl.pagerH + gl.s(4)) {
+        if (
+          x >= gl.pagerPrevRect.x &&
+          x <= gl.pagerPrevRect.x + gl.pagerPrevRect.w &&
+          this.garagePage > 0
+        ) {
           this.garagePage--;
           platform.playSound('tap');
           return;
         }
-        if (x >= 259 && x <= 355 && this.garagePage < pageCount - 1) {
+        if (
+          x >= gl.pagerNextRect.x &&
+          x <= gl.pagerNextRect.x + gl.pagerNextRect.w &&
+          this.garagePage < pageCount - 1
+        ) {
           this.garagePage++;
           platform.playSound('tap');
           return;
@@ -7356,23 +8550,29 @@ export class GameCore {
       for (let i = 0; i < 4; i++) {
         const itemIndex = this.garagePage * 4 + i;
         if (itemIndex >= list.length) break;
-        const iy = 144 + i * 112;
-        if (x >= 20 && x <= 355 && y >= iy && y <= iy + 98) {
+        const iy = gl.listTop + i * gl.cardStride;
+        if (x >= gl.cardX && x <= gl.cardX + gl.cardW && y >= iy && y <= iy + gl.cardH) {
           this.handleGarageItemClick(this.garageTab, list[itemIndex].id, list[itemIndex].price);
           return;
         }
       }
     } else if (this.state === 'CODEX') {
-      if (x >= 14 && x <= 56 && y >= 14 && y <= 56) {
+      const cl = this.getCodexLayout();
+      if (
+        x >= cl.backRect.x - cl.s(2) &&
+        x <= cl.backRect.x + cl.backRect.w + cl.s(4) &&
+        y >= cl.backRect.y - cl.s(2) &&
+        y <= cl.backRect.y + cl.backRect.h + cl.s(4)
+      ) {
         this.state = 'LOBBY';
         platform.playSound('tap');
         return;
       }
-      // Three category tabs (y: 54..86)
-      if (y >= 54 && y <= 86) {
+      // Three category tabs
+      if (y >= cl.tabY - cl.s(2) && y <= cl.tabY + cl.tabH + cl.s(2)) {
         for (let i = 0; i < 3; i++) {
-          const tx = 20 + i * 116;
-          if (x >= tx && x <= tx + 108) {
+          const tx = cl.tabStartX + i * (cl.tabW + cl.tabGap);
+          if (x >= tx && x <= tx + cl.tabW) {
             this.codexPage = i;
             this.codexSelectedIdx = -1;
             platform.playSound('tap');
@@ -7380,18 +8580,21 @@ export class GameCore {
           }
         }
       }
-      // Action pose pills inside selected neighbor bio strip (y: 612..636)
+      // Action pose pills inside selected neighbor bio strip
       if (
         this.codexSelectedIdx >= 0 &&
         this.neighbors[this.codexSelectedIdx] &&
         this.isNeighborUnlocked(this.neighbors[this.codexSelectedIdx]) &&
-        y >= 610 &&
-        y <= 640
+        y >= cl.bioY + cl.bioH * 0.65 &&
+        y <= cl.bioY + cl.bioH
       ) {
         const modes: NpcActionMode[] = ['auto', 'wave', 'phone', 'signature'];
+        const pillGap = cl.s(8);
+        const pillPad = cl.s(14);
+        const pillW = (cl.bioRect.w - pillPad * 2 - pillGap * 3) / 4;
         for (let i = 0; i < modes.length; i++) {
-          const px = 34 + i * 78;
-          if (x >= px && x <= px + 70) {
+          const px = cl.bioRect.x + pillPad + i * (pillW + pillGap);
+          if (x >= px && x <= px + pillW) {
             this.codexActionMode = modes[i];
             platform.playSound('tap');
             return;
@@ -7405,23 +8608,28 @@ export class GameCore {
         if (globalIdx >= this.neighbors.length) break;
         const col = localIdx % 2;
         const row = Math.floor(localIdx / 2);
-        const cx = 20 + col * 172;
-        const cy = 96 + row * 214;
-        if (x >= cx && x <= cx + 163 && y >= cy && y <= cy + 198) {
+        const cx = cl.cardStartX + col * (cl.cardW + cl.cardGap);
+        const cy = cl.gridTop + row * cl.rowStride;
+        if (x >= cx && x <= cx + cl.cardW && y >= cy && y <= cy + cl.cardH) {
           this.codexSelectedIdx = this.codexSelectedIdx === globalIdx ? -1 : globalIdx;
           platform.playSound('tap');
           return;
         }
       }
     } else if (this.state === 'LEADERBOARD') {
-      // Back button (hitbox: 14..56 x 14..56)
-      if (x >= 14 && x <= 56 && y >= 14 && y <= 56) {
+      const lb = this.getLeaderboardLayout();
+      if (
+        x >= lb.backRect.x - lb.s(2) &&
+        x <= lb.backRect.x + lb.backRect.w + lb.s(4) &&
+        y >= lb.backRect.y - lb.s(2) &&
+        y <= lb.backRect.y + lb.backRect.h + lb.s(4)
+      ) {
         this.state = 'LOBBY';
         platform.playSound('tap');
         return;
       }
-      // Leaderboard Tabs (y: 54..88, five 63px tabs)
-      if (y >= 54 && y <= 88) {
+      // Leaderboard Tabs
+      if (y >= lb.tabY - lb.s(2) && y <= lb.tabY + lb.tabH + lb.s(2)) {
         const tabKeys: ('earnings' | 'tower' | 'single' | 'clean' | 'intact')[] = [
           'earnings',
           'tower',
@@ -7429,47 +8637,78 @@ export class GameCore {
           'clean',
           'intact',
         ];
-        const idx = Math.floor((x - 18) / 67);
-        if (idx >= 0 && idx < tabKeys.length && x <= 18 + idx * 67 + 63) {
-          this.leaderboardTab = tabKeys[idx];
-          void leaderboard.refresh(this.leaderboardTab);
-          platform.playSound('tap');
-          return;
+        for (let idx = 0; idx < tabKeys.length; idx++) {
+          const tx = lb.tabStartX + idx * (lb.tabW + lb.tabGap);
+          if (x >= tx && x <= tx + lb.tabW) {
+            this.leaderboardTab = tabKeys[idx];
+            void leaderboard.refresh(this.leaderboardTab);
+            platform.playSound('tap');
+            return;
+          }
         }
       }
-      // Bottom Dispatch CTA button: 🛵 立即出车冲榜 · 争夺今日单王 (y: 596..648, x: 24..351)
-      if (x >= 24 && x <= 351 && y >= 596 && y <= 648) {
+      // Bottom Dispatch CTA button
+      if (
+        x >= lb.ctaRect.x &&
+        x <= lb.ctaRect.x + lb.ctaRect.w &&
+        y >= lb.ctaRect.y - lb.s(2) &&
+        y <= lb.ctaRect.y + lb.ctaRect.h + lb.s(4)
+      ) {
         platform.playSound('upgrade');
         this.startPicking();
         return;
       }
     } else if (this.state === 'PAUSED') {
-      // Primary CTA: 继续派送 (x: 44..331, y: 148..200)
-      if (x >= 44 && x <= 331 && y >= 148 && y <= 202) {
+      const pm = this.getPausedModalLayout();
+      // Primary CTA: 继续派送
+      if (
+        x >= pm.resumeRect.x &&
+        x <= pm.resumeRect.x + pm.resumeRect.w &&
+        y >= pm.resumeRect.y &&
+        y <= pm.resumeRect.y + pm.resumeRect.h
+      ) {
         this.state = 'DRIVING';
         platform.playSound('tap');
         return;
       }
-      // Master sound + reduced motion toggles (y: 214..282)
-      if (y >= 214 && y <= 282) {
-        if (x >= 44 && x <= 182) {
-          platform.setMuted(!platform.getMuted());
-          platform.playSound('tap');
-          return;
-        }
-        if (x >= 193 && x <= 331) {
-          platform.setReducedMotion(!platform.getReducedMotion());
-          platform.playSound('tap');
-          return;
-        }
+      // Master sound + reduced motion toggles
+      if (
+        x >= pm.muteRect.x &&
+        x <= pm.muteRect.x + pm.muteRect.w &&
+        y >= pm.muteRect.y &&
+        y <= pm.muteRect.y + pm.muteRect.h
+      ) {
+        platform.setMuted(!platform.getMuted());
+        platform.playSound('tap');
+        return;
       }
-      // Secondary pill: 重新装车 (x: 44..331, y: 300..346)
-      if (x >= 44 && x <= 331 && y >= 300 && y <= 348) {
+      if (
+        x >= pm.motionRect.x &&
+        x <= pm.motionRect.x + pm.motionRect.w &&
+        y >= pm.motionRect.y &&
+        y <= pm.motionRect.y + pm.motionRect.h
+      ) {
+        platform.setReducedMotion(!platform.getReducedMotion());
+        platform.playSound('tap');
+        return;
+      }
+      // Secondary pill: 重新装车
+      if (
+        x >= pm.repackRect.x &&
+        x <= pm.repackRect.x + pm.repackRect.w &&
+        y >= pm.repackRect.y &&
+        y <= pm.repackRect.y + pm.repackRect.h
+      ) {
         this.startPicking();
         return;
       }
-      // Bottom button: 返回老街大厅 (x: 84..291, y: 386..432)
-      if (x >= 78 && x <= 297 && y >= 384 && y <= 434) {
+      // Bottom button: 返回老街大厅
+      if (
+        x >= pm.lobbyRect.x &&
+        x <= pm.lobbyRect.x + pm.lobbyRect.w &&
+        y >= pm.lobbyRect.y &&
+        y <= pm.lobbyRect.y + pm.lobbyRect.h
+      ) {
         this.state = 'LOBBY';
         platform.playSound('tap');
         return;
@@ -7480,17 +8719,29 @@ export class GameCore {
         this.handleReceiptPosterTap(x, y);
         return;
       }
+      const sm = this.getSummaryLayout();
 
       // Check receipt poster button tap: 📜 晒老街快递小票 (长条幽默账单)
-      if (x >= 44 && x <= 331 && y >= 448 && y <= 496) {
+      if (
+        x >= sm.posterBtnRect.x &&
+        x <= sm.posterBtnRect.x + sm.posterBtnRect.w &&
+        y >= sm.posterBtnRect.y - sm.s(2) &&
+        y <= sm.posterBtnRect.y + sm.posterBtnRect.h + sm.s(2)
+      ) {
         this.showReceiptPoster = true;
         platform.playSound('tap');
         return;
       }
 
       // Optional rewarded video: no ad unit => no button, no free bonus.
-      const adEnabled = REWARDED_AD_UNIT_ID.length > 0;
-      if (adEnabled && !this.adBonusClaimed && !this.adPending && x >= 44 && x <= 331 && y >= 498 && y <= 542) {
+      if (
+        sm.adEnabled &&
+        !this.adPending &&
+        x >= sm.adBtnRect.x &&
+        x <= sm.adBtnRect.x + sm.adBtnRect.w &&
+        y >= sm.adBtnRect.y - sm.s(2) &&
+        y <= sm.adBtnRect.y + sm.adBtnRect.h + sm.s(2)
+      ) {
         this.adPending = true;
         track('ad_request', { placement: 'double_tip', level: this.currentLevel });
         platform.showRewardedAd(REWARDED_AD_UNIT_ID, (ok) => {
@@ -7512,9 +8763,13 @@ export class GameCore {
         return;
       }
 
-      const actionY = adEnabled && !this.adBonusClaimed ? 548 : 504;
       // Next Level / Replay Level / Festival restart
-      if (x >= 44 && x <= 202 && y >= actionY && y <= actionY + 54) {
+      if (
+        x >= sm.nextBtnRect.x &&
+        x <= sm.nextBtnRect.x + sm.nextBtnRect.w &&
+        y >= sm.nextBtnRect.y &&
+        y <= sm.nextBtnRect.y + sm.nextBtnRect.h
+      ) {
         if (this.challengeMode) {
           const mode = this.challengeMode;
           platform.playSound('upgrade');
@@ -7536,7 +8791,12 @@ export class GameCore {
         return;
       }
       // Return to Lobby
-      if (x >= 212 && x <= 331 && y >= actionY && y <= actionY + 54) {
+      if (
+        x >= sm.lobbyBtnRect.x &&
+        x <= sm.lobbyBtnRect.x + sm.lobbyBtnRect.w &&
+        y >= sm.lobbyBtnRect.y &&
+        y <= sm.lobbyBtnRect.y + sm.lobbyBtnRect.h
+      ) {
         if (!this.isFestivalChallenge && !this.challengeMode && this.levelPassed) {
           this.currentLevel++;
           this.syncPhaseWithLevel();
@@ -7694,77 +8954,56 @@ export class GameCore {
     }
 
     // Tap feedback ring: confirms the canvas is receiving touch coordinates.
+    const vm = this.getViewportMetrics();
     if (this.animTime < this.tapFeedbackUntil) {
       const t = Math.max(0, Math.min(1, (this.tapFeedbackUntil - this.animTime) / 0.35));
       ctx.save();
       ctx.strokeStyle = `rgba(250, 204, 21, ${0.25 + t * 0.65})`;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = vm.lw(2);
       ctx.beginPath();
-      ctx.arc(this.tapFeedbackX, this.tapFeedbackY, 9 + (1 - t) * 14, 0, Math.PI * 2);
+      ctx.arc(this.tapFeedbackX, this.tapFeedbackY, vm.s(9) + (1 - t) * vm.s(14), 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
 
     // Floating notice toast
     if (this.lobbyNotice.timer > 0) {
+      const toastY = Math.round(vm.h * 0.45);
+      const toastW = Math.min(vm.stageWidth - vm.s(32), vm.s(248));
+      const toastH = vm.s(38);
       ctx.save();
       ctx.globalAlpha = Math.min(1, this.lobbyNotice.timer * 2);
       ctx.fillStyle = 'rgba(74, 44, 24, 0.9)';
       ctx.beginPath();
-      ctx.roundRect(72, 290, 231, 38, 19);
+      ctx.roundRect(vm.cx - toastW * 0.5, toastY, toastW, toastH, toastH * 0.5);
       ctx.fill();
       ctx.fillStyle = '#FFFDF5';
-      ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${vm.font(13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(this.lobbyNotice.text, 187.5, 309);
+      ctx.fillText(this.lobbyNotice.text, vm.cx, toastY + toastH * 0.5, toastW - vm.s(20));
       ctx.restore();
     }
   }
 
-  /** Extends a 375x667 backdrop into the portrait letterbox so the phone edges are filled. */
+  /** Draws a full-bleed backdrop sized to the active logical viewport. */
   private drawFullBleedBackdrop(ctx: CanvasRenderingContext2D, image: CanvasImageSource): void {
-    const extra = platform.getLetterboxLogicalY();
-    if (extra > 0) {
-      ctx.drawImage(image, 0, -extra, 375, 667 + extra * 2);
-      // Warm top band + lantern dots so the notch/letterbox area is visibly filled.
-      const topGlow = ctx.createLinearGradient(0, -extra, 0, 6);
-      topGlow.addColorStop(0, 'rgba(43, 25, 58, 0.98)');
-      topGlow.addColorStop(0.55, 'rgba(104, 52, 34, 0.72)');
-      topGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = topGlow;
-      ctx.fillRect(0, -extra, 375, extra + 6);
-      for (let i = 0; i < 6; i++) {
-        const lx = 26 + i * 65 + Math.sin(this.visualTime * 0.8 + i) * 3;
-        const ly = -extra + 18 + (i % 2) * 10;
-        ctx.fillStyle = i % 2 === 0 ? '#F59E0B' : '#EF4444';
-        ctx.strokeStyle = 'rgba(43, 25, 18, 0.8)';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-      const bottomGlow = ctx.createLinearGradient(0, 661, 0, 667 + extra);
-      bottomGlow.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      bottomGlow.addColorStop(1, 'rgba(28, 19, 28, 0.9)');
-      ctx.fillStyle = bottomGlow;
-      ctx.fillRect(0, 661, 375, extra + 6);
-    }
-    ctx.drawImage(image, 0, 0, 375, 667);
+    const { w, h } = this.getViewportMetrics();
+    ctx.drawImage(image, 0, 0, w, h);
   }
 
-  /** Flat page backgrounds also need to reach the phone edges. */
+  /** Flat page backgrounds cover the full logical viewport. */
   private fillLetterbox(ctx: CanvasRenderingContext2D, color: string): void {
-    const extra = platform.getLetterboxLogicalY();
-    if (extra <= 0) return;
+    const { w, h } = this.getViewportMetrics();
     ctx.fillStyle = color;
-    ctx.fillRect(0, -extra, 375, extra);
-    ctx.fillRect(0, 667, 375, extra);
+    ctx.fillRect(0, 0, w, h);
   }
 
   private renderLobby(ctx: CanvasRenderingContext2D): void {
     this.tutorialSkipHit = null;
+    const ll = this.getLobbyLayout();
+    const { w, h, cx, sceneShift, titleY, heroY, heroScale } = ll;
+
     // Baked, fully layered lobby scene (base alley + midground + shops + lighting)
     const bg = ResourceManager.getLobbyBackdrop();
     if (bg) this.drawFullBleedBackdrop(ctx, bg);
@@ -7772,21 +9011,21 @@ export class GameCore {
     // Warm dust motes drift in the sunbeams
     ctx.fillStyle = 'rgba(255, 250, 220, 0.5)';
     for (let i = 0; i < 12; i++) {
-      const mx = (i * 53 + this.visualTime * 14) % 375;
-      const my = 60 + Math.sin(this.visualTime * 0.9 + i) * 35 + i * 24;
+      const mx = (i * ll.s(53) + this.visualTime * 14) % w;
+      const my = ll.topPad + ll.s(60) + Math.sin(this.visualTime * 0.9 + i) * ll.s(35) + (i % 6) * ll.s(42);
       ctx.beginPath();
-      ctx.arc(mx, my, 2 + (i % 2), 0, Math.PI * 2);
+      ctx.arc(mx, Math.min(h - ll.botPad, my), ll.s(2 + (i % 2)), 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Swaying cloth banners at the edges of the hero stage
-    ResourceManager.drawLobbyBanners(ctx, this.visualTime, true);
+    ResourceManager.drawLobbyBanners(ctx, this.visualTime, true, w, h);
 
     // Hero standing beside the loaded scooter
     const veh = this.getCurrentVehicle();
     ctx.save();
-    ctx.translate(188, 396);
-    ctx.scale(1.2, 1.2);
+    ctx.translate(cx + 0.5, heroY);
+    ctx.scale(heroScale, heroScale);
     ResourceManager.drawLobbyHero(
       ctx,
       0,
@@ -7801,140 +9040,160 @@ export class GameCore {
     ctx.restore();
 
     // Foreground depth: lanterns placed neatly at the outer flanks
-    ResourceManager.drawLantern(ctx, 26, 444, 13, true);
-    ResourceManager.drawLantern(ctx, 349, 434, 13, true);
+    const lanternY1 = Math.min(ll.pillY - ll.s(20), heroY + ll.s(50) + sceneShift * 0.15);
+    const lanternY2 = Math.min(ll.pillY - ll.s(24), heroY + ll.s(42) + sceneShift * 0.15);
+    ResourceManager.drawLantern(ctx, ll.stageLeft + ll.s(24), lanternY1, ll.s(12), true);
+    ResourceManager.drawLantern(ctx, ll.stageRight - ll.s(24), lanternY2, ll.s(12), true);
 
     // Top Status Capsules (Cel-Shaded Toon Style)
     const rank = getRiderRank(this.totalDeliveries).current;
-    spriteManager.drawCelPanel(ctx, 14, 16, 186, 32, 16, '#FFFBF0', '#EFE3CC', 2.4);
+    const rk = ll.rankPillRect;
+    spriteManager.drawCelPanel(ctx, rk.x, rk.y, rk.w, rk.h, rk.h * 0.5, '#FFFBF0', '#EFE3CC', ll.lw(2.4));
     ctx.fillStyle = INK;
-    ctx.font = 'bold 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${ll.font(11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`★ Lv.${rank.level} ${rank.title} · ${this.totalDeliveries}单`, 24, 32, 168);
+    ctx.fillText(
+      `★ Lv.${rank.level} ${rank.title} · ${this.totalDeliveries}单`,
+      rk.x + ll.s(10),
+      rk.y + rk.h * 0.5,
+      rk.w - ll.s(18)
+    );
 
-    spriteManager.drawCelPanel(ctx, 216, 16, 102, 32, 16, '#FFFBF0', '#EFE3CC', 2.4);
+    const cp = ll.coinPillRect;
+    spriteManager.drawCelPanel(ctx, cp.x, cp.y, cp.w, cp.h, cp.h * 0.5, '#FFFBF0', '#EFE3CC', ll.lw(2.4));
     ctx.fillStyle = '#B45309';
     ctx.textAlign = 'center';
-    ctx.fillText(`🪙 ${this.coins}`, 267, 32);
+    ctx.fillText(`🪙 ${this.coins}`, cp.x + cp.w * 0.5, cp.y + cp.h * 0.5, cp.w - ll.s(10));
 
-    spriteManager.drawCelPanel(ctx, 326, 16, 35, 32, 12, '#FFFBF0', '#EFE3CC', 2.4);
+    const mr = ll.muteRect;
+    spriteManager.drawCelPanel(ctx, mr.x, mr.y, mr.w, mr.h, ll.s(12), '#FFFBF0', '#EFE3CC', ll.lw(2.4));
     ctx.fillStyle = INK;
-    ctx.fillText(platform.getMuted() ? '🔇' : '🔊', 343.5, 32);
+    ctx.fillText(platform.getMuted() ? '🔇' : '🔊', mr.x + mr.w * 0.5, mr.y + mr.h * 0.5);
 
     // Game title (kept above the art for branding)
     ctx.save();
-    ctx.font = '900 26px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `900 ${ll.font(26, 18)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.lineWidth = 5;
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = ll.lw(5);
     ctx.strokeStyle = INK;
-    ctx.strokeText('这单真装不下了', 187.5, 92);
-    const titleGrad = ctx.createLinearGradient(0, 74, 0, 108);
+    ctx.strokeText('这单真装不下了', cx, titleY, ll.stageWidth - ll.s(28));
+    const titleGrad = ctx.createLinearGradient(0, titleY - ll.s(18), 0, titleY + ll.s(16));
     titleGrad.addColorStop(0, '#FFFDF0');
     titleGrad.addColorStop(1, '#FDE047');
     ctx.fillStyle = titleGrad;
-    ctx.fillText('这单真装不下了', 187.5, 92);
+    ctx.fillText('这单真装不下了', cx, titleY, ll.stageWidth - ll.s(28));
     ctx.restore();
 
     // Festival + challenge are always visible from the first launch.
-    this.drawLobbyDockButton(ctx, 16, 258, 58, 66, 'festival', '节日事件', '#FEF08A', '#D97706');
+    const fb = ll.festivalBtnRect;
+    this.drawLobbyDockButton(ctx, fb.x, fb.y, fb.w, fb.h, 'festival', '节日事件', '#FEF08A', '#D97706');
     const activeFestival = getActiveFestival(
       new Date(),
       platform.loadData<string>('festivalOverride', '')
     );
     if (activeFestival) {
+      const bx = fb.x + fb.w - ll.s(5);
+      const by = fb.y + ll.s(5);
       ctx.fillStyle = '#DC2626';
       ctx.strokeStyle = '#FFFDF5';
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = ll.lw(1.6);
       ctx.beginPath();
-      ctx.arc(69, 263, 6.5, 0, Math.PI * 2);
+      ctx.arc(bx, by, ll.s(6.5), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 8px sans-serif';
+      ctx.font = `bold ${ll.font(8, 7)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('!', 69, 263.5);
+      ctx.fillText('!', bx, by + ll.s(0.5));
     }
-    this.drawLobbyDockButton(ctx, 301, 258, 58, 66, 'challenge', '挑战', '#FCE7F3', '#DB2777');
+    const cb = ll.challengeBtnRect;
+    this.drawLobbyDockButton(ctx, cb.x, cb.y, cb.w, cb.h, 'challenge', '挑战', '#FCE7F3', '#DB2777');
 
-    // Centered Level & District Selector Pill pointing down onto main CTA (x: 60..315, y: 450..488)
+    // Centered Level & District Selector Pill pointing down onto main CTA
     const levelCfg = this.getActiveLevelConfig();
     const district = this.getActiveDistrict();
+    const lp = ll.levelPillRect;
     ctx.save();
     ctx.fillStyle = 'rgba(74, 44, 24, 0.22)';
     ctx.beginPath();
-    ctx.roundRect(62, 453, 255, 38, 19);
+    ctx.roundRect(lp.x + ll.s(2), lp.y + ll.s(3), lp.w, lp.h, lp.h * 0.5);
     ctx.fill();
 
     ctx.fillStyle = '#FFFDF5';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = ll.lw(2.2);
     ctx.beginPath();
-    ctx.roundRect(60, 450, 255, 38, 19);
+    ctx.roundRect(lp.x, lp.y, lp.w, lp.h, lp.h * 0.5);
     ctx.fill();
     ctx.stroke();
 
-    // Speech pointer tail centered at 187.5
+    // Speech pointer tail centered at cx
     ctx.beginPath();
-    ctx.moveTo(180, 487.5);
-    ctx.lineTo(187.5, 496);
-    ctx.lineTo(195, 487.5);
+    ctx.moveTo(cx - ll.s(7.5), lp.y + lp.h - 0.5);
+    ctx.lineTo(cx, lp.y + lp.h + ll.s(8));
+    ctx.lineTo(cx + ll.s(7.5), lp.y + lp.h - 0.5);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
     if (this.maxUnlockedLevel > 1) {
       ctx.fillStyle = this.currentLevel > 1 ? '#B45309' : 'rgba(140, 98, 57, 0.32)';
-      ctx.font = 'bold 14px sans-serif';
+      ctx.font = `bold ${ll.font(14)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('◀', 79, 469);
+      ctx.fillText('◀', lp.x + ll.s(19), lp.y + lp.h * 0.5);
 
       ctx.fillStyle = this.currentLevel < this.maxUnlockedLevel ? '#B45309' : 'rgba(140, 98, 57, 0.32)';
-      ctx.fillText('▶', 296, 469);
+      ctx.fillText('▶', lp.x + lp.w - ll.s(19), lp.y + lp.h * 0.5);
     }
 
     ctx.fillStyle = INK;
-    ctx.font = 'bold 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${ll.font(11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const stageTag = levelCfg.isTutorial ? '新手引导' : district.badgeText;
     ctx.fillText(
       `第${levelCfg.level}关 · ${district.name} (${stageTag})`,
-      187.5,
-      464,
-      194
+      cx,
+      lp.y + lp.h * 0.36,
+      lp.w - ll.s(60)
     );
     ctx.fillStyle = district.accentColor;
-    ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${ll.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.fillText(
       `通关目标: 送达 ${levelCfg.goalDeliveries} 单`,
-      187.5,
-      478.5,
-      194
+      cx,
+      lp.y + lp.h * 0.74,
+      lp.w - ll.s(60)
     );
     ctx.restore();
 
     // Centered Main CTA ("准备接单")
-    ResourceManager.drawCandyButton(ctx, 67.5, 498, 240, 56, '准备接单', 'gold', 21, false);
+    const cr = ll.ctaRect;
+    ResourceManager.drawCandyButton(ctx, cr.x, cr.y, cr.w, cr.h, '准备接单', 'gold', ll.font(21, 15), false);
 
     // Symmetrical 3-Column Bottom Tool Dock, always available.
     const unlockedCount = this.neighbors.filter((n) => this.isNeighborUnlocked(n)).length;
-    this.drawLobbyDockButton(ctx, 24, 574, 101, 68, 'garage', '车库升级', '#BAE6FD', '#0284C7');
+    const gr = ll.garageRect;
+    const cdr = ll.codexRect;
+    const lbr = ll.leaderboardRect;
+    this.drawLobbyDockButton(ctx, gr.x, gr.y, gr.w, gr.h, 'garage', '车库升级', '#BAE6FD', '#0284C7');
     this.drawLobbyDockButton(
       ctx,
-      137,
-      574,
-      101,
-      68,
+      cdr.x,
+      cdr.y,
+      cdr.w,
+      cdr.h,
       'codex',
       '街坊图鉴',
       '#FCE7F3',
       '#DB2777',
       `${unlockedCount}/${this.neighbors.length}`
     );
-    this.drawLobbyDockButton(ctx, 250, 574, 101, 68, 'leaderboard', '练习榜', '#FEF08A', '#D97706');
+    this.drawLobbyDockButton(ctx, lbr.x, lbr.y, lbr.w, lbr.h, 'leaderboard', '练习榜', '#FEF08A', '#D97706');
   }
 
   private drawLobbyDockButton(
@@ -7949,6 +9208,11 @@ export class GameCore {
     accent: string,
     badge?: string
   ): void {
+    const sf = viewportAdapter.scaleFactor;
+    const rad = Math.min(14 * sf, w * 0.24, h * 0.24);
+    const bandH = Math.max(15 * sf, Math.round(h * 0.32));
+    const lipOff = Math.max(2, 4 * sf);
+    const iconScale = Math.max(0.55, Math.min(1.45, Math.min(w / 82, (h - bandH) / 42) * 0.88));
     ctx.save();
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
@@ -7956,62 +9220,63 @@ export class GameCore {
     // Ground cast shadow
     ctx.fillStyle = 'rgba(74, 44, 24, 0.28)';
     ctx.beginPath();
-    ctx.roundRect(x + 1, y + 6, w, h, 14);
+    ctx.roundRect(x + 1 * sf, y + lipOff + 2 * sf, w, h, rad);
     ctx.fill();
 
     // 3D bottom lip matching drawCandyButton cel style
     ctx.fillStyle = accent;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = Math.max(1.5, 2.4 * sf);
     ctx.beginPath();
-    ctx.roundRect(x, y + 4, w, h, 14);
+    ctx.roundRect(x, y + lipOff, w, h, rad);
     ctx.fill();
     ctx.stroke();
 
     // Warm cream main card face
     ctx.fillStyle = '#FFFDF5';
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 14);
+    ctx.roundRect(x, y, w, h, rad);
     ctx.fill();
 
     // Colored top icon zone + ribbon footer inside clipped card
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 14);
+    ctx.roundRect(x, y, w, h, rad);
     ctx.clip();
 
     ctx.fillStyle = tint;
-    ctx.fillRect(x, y, w, h - 22);
+    ctx.fillRect(x, y, w, h - bandH);
 
     // Subtle top glossy shine
     ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
     ctx.beginPath();
-    ctx.roundRect(x + 8, y + 4, w - 16, 12, 6);
+    ctx.roundRect(x + 6 * sf, y + 4 * sf, Math.max(4, w - 12 * sf), Math.max(6, h * 0.17), 5 * sf);
     ctx.fill();
 
     // Lower label band
     ctx.fillStyle = '#FFF7E6';
-    ctx.fillRect(x, y + h - 22, w, 22);
+    ctx.fillRect(x, y + h - bandH, w, bandH);
     ctx.strokeStyle = 'rgba(74, 44, 24, 0.22)';
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = Math.max(1, 1.4 * sf);
     ctx.beginPath();
-    ctx.moveTo(x, y + h - 22);
-    ctx.lineTo(x + w, y + h - 22);
+    ctx.moveTo(x, y + h - bandH);
+    ctx.lineTo(x + w, y + h - bandH);
     ctx.stroke();
     ctx.restore();
 
     // Crisp outer ink outline
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = Math.max(1.5, 2.4 * sf);
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, 14);
+    ctx.roundRect(x, y, w, h, rad);
     ctx.stroke();
 
     // Custom Guochao cel-shaded vector icons
     const cx = x + w * 0.5;
-    const cy = y + 23;
+    const cy = y + (h - bandH) * 0.5;
     ctx.save();
     ctx.translate(cx, cy);
+    ctx.scale(iconScale, iconScale);
     if (kind === 'challenge') {
       // Trophy cup icon
       ctx.fillStyle = '#FACC15';
@@ -8187,26 +9452,29 @@ export class GameCore {
 
     // Optional compact count badge in top-right corner
     if (badge) {
+      const bw = Math.max(22 * sf, 26 * sf);
+      const bh = 13 * sf;
       ctx.fillStyle = '#FFFDF5';
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = Math.max(1.2, 1.6 * sf);
       ctx.beginPath();
-      ctx.roundRect(x + w - 31, y + 4, 27, 14, 7);
+      ctx.roundRect(x + w - bw - 3 * sf, y + 3 * sf, bw, bh, bh * 0.5);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = accent;
-      ctx.font = 'bold 8.5px sans-serif';
+      ctx.font = `bold ${Math.max(8, Math.round(8.5 * sf))}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(badge, x + w - 17.5, y + 11.2);
+      ctx.fillText(badge, x + w - bw * 0.5 - 3 * sf, y + 3 * sf + bh * 0.52);
     }
 
     // Card title
     ctx.fillStyle = INK;
-    ctx.font = w < 70 ? 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif' : 'bold 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    const labelPx = w < 64 * sf ? Math.max(8.5, Math.round(10 * sf)) : Math.max(9.5, Math.round(11.5 * sf));
+    ctx.font = `bold ${labelPx}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, cx, y + h - 11);
+    ctx.fillText(label, cx, y + h - bandH * 0.5, Math.max(20, w - 6 * sf));
     ctx.restore();
   }
 
@@ -8214,31 +9482,38 @@ export class GameCore {
 
   private renderPickup(ctx: CanvasRenderingContext2D): void {
     this.tutorialSkipHit = null;
+    const pl = this.getPickupLayout();
     const bg = ResourceManager.getStreetBackdrop(this.phase);
     if (bg) this.drawFullBleedBackdrop(ctx, bg);
-    const letterboxY = platform.getLetterboxLogicalY();
     ctx.fillStyle = 'rgba(42, 26, 16, 0.6)';
-    ctx.fillRect(0, -letterboxY, 375, 667 + letterboxY * 2);
+    ctx.fillRect(0, 0, pl.w, pl.h);
 
-    ResourceManager.drawBackButton(ctx, 14, 14, 38);
+    ResourceManager.drawBackButton(ctx, pl.backRect.x, pl.backRect.y, pl.backRect.w);
 
     // Header ticket
     const box = this.getCurrentBox();
     const levelCfg = this.getActiveLevelConfig();
     const district = this.getActiveDistrict();
-    this.hudManager.drawLogisticsTicket(ctx, 62, 11, 299, 58, '#FF6B1A', 18, 29);
+    const tk = pl.ticketRect;
+    const hdrBand = Math.round(tk.h * 0.33);
+    this.hudManager.drawLogisticsTicket(ctx, tk.x, tk.y, tk.w, tk.h, '#FF6B1A', hdrBand, tk.y + hdrBand);
     ctx.fillStyle = '#FFFDF5';
-    ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${pl.font(9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${levelCfg.isTutorial ? 'TUTORIAL' : 'STAGE'} · ${district.name}`, 73, 21);
+    ctx.fillText(
+      `${levelCfg.isTutorial ? 'TUTORIAL' : 'STAGE'} · ${district.name}`,
+      tk.x + pl.s(11),
+      tk.y + hdrBand * 0.52,
+      tk.w * 0.52
+    );
     ctx.fillStyle = INK;
-    ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(levelCfg.name, 73, 43, 210);
-    ctx.fillStyle = '#B45309';
-    ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${pl.font(15, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText(levelCfg.name, tk.x + pl.s(11), tk.y + hdrBand + (tk.h - hdrBand) * 0.5, tk.w - pl.s(22));
+    ctx.fillStyle = '#FFFDF5';
+    ctx.font = `bold ${pl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText(`货架 ${box.towerWidth}宽×${box.towerHeight}高`, 348, 21);
+    ctx.fillText(`货架 ${box.towerWidth}宽×${box.towerHeight}高`, tk.x + tk.w - pl.s(10), tk.y + hdrBand * 0.52);
 
     // Level Tutorial / tower rule strip
     const rank = getRiderRank(this.totalDeliveries).current;
@@ -8247,24 +9522,26 @@ export class GameCore {
     if (pickupTip) {
       this.renderTutorialHint(ctx, pickupTip);
     } else {
+      const tr = pl.tipRect;
       spriteManager.drawCelPanel(
         ctx,
-        20,
-        78,
-        335,
-        26,
-        10,
+        tr.x,
+        tr.y,
+        tr.w,
+        tr.h,
+        pl.s(10),
         levelCfg.isTutorial ? '#DCFCE7' : '#FFF7D6',
         levelCfg.isTutorial ? '#86EFAC' : '#EFE3CC',
-        2
+        pl.lw(2)
       );
       ctx.fillStyle = levelCfg.isTutorial ? '#166534' : '#8C6239';
-      ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${pl.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       const hintMsg = levelCfg.tutorialSteps
         ? levelCfg.tutorialSteps.pickup
         : `Lv.${rank.level} ${rank.title} · 目标${levelCfg.goalDeliveries}单 · 货架${box.towerWidth}宽×${box.towerHeight}高 · 急件${urgentOddsPct}%`;
-      ctx.fillText(hintMsg, 187.5, 91, 320);
+      ctx.fillText(hintMsg, pl.cx, tr.y + tr.h * 0.5, tr.w - pl.s(16));
       this.tutorialSkipHit = null;
     }
 
@@ -8275,26 +9552,30 @@ export class GameCore {
     // Footer: selection summary + confirm
     const picked = this.pickup.getSelected();
     const estimate = picked.reduce((sum, p) => sum + p.baseFee + p.tip, 0);
-    spriteManager.drawCelPanel(ctx, 16, 558, 343, 94, 14, '#FFFDF5', '#EADBC0', 2.5);
+    const fr = pl.footerRect;
+    const cta = pl.confirmCtaRect;
+    spriteManager.drawCelPanel(ctx, fr.x, fr.y, fr.w, fr.h, pl.s(14), '#FFFDF5', '#EADBC0', pl.lw(2.5));
+    const textMaxW = Math.max(40, cta.x - fr.x - pl.s(22));
     ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = INK;
-    ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`已选 ${this.pickup.count}/${this.pickup.maxSelect} 件`, 32, 584);
+    ctx.font = `bold ${pl.font(15, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText(`已选 ${this.pickup.count}/${this.pickup.maxSelect} 件`, fr.x + pl.s(14), fr.y + fr.h * 0.27, textMaxW);
     ctx.fillStyle = '#8C6239';
-    ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`预估运费 ¥${estimate}`, 32, 606);
+    ctx.font = `bold ${pl.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText(`预估运费 ¥${estimate}`, fr.x + pl.s(14), fr.y + fr.h * 0.53, textMaxW);
     ctx.fillStyle = '#B45309';
-    ctx.fillText('⚡加急 / ★优先 高小费但超时扣钱', 32, 626);
+    ctx.fillText('⚡加急 / ★优先 高小费但超时扣钱', fr.x + pl.s(14), fr.y + fr.h * 0.77, textMaxW);
 
     ResourceManager.drawCandyButton(
       ctx,
-      182,
-      584,
-      169,
-      50,
+      cta.x,
+      cta.y,
+      cta.w,
+      cta.h,
       '扫码装车 →',
-      this.pickup.count > 0 ? 'gold' : 'gray',
-      17,
+      this.pickup.count >= this.pickup.minSelect ? 'gold' : 'gray',
+      pl.font(17, 12),
       false
     );
   }
@@ -8302,17 +9583,18 @@ export class GameCore {
   private drawPickupCard(ctx: CanvasRenderingContext2D, idx: number): void {
     const parcel = this.pickup.candidates[idx];
     if (!parcel) return;
+    const vm = this.getViewportMetrics();
     const selected = this.pickup.selected[idx];
     const r = this.getPickupCardRect(idx);
     const urgency = parcel.urgency ?? 'normal';
     const uProf = URGENCY_PROFILES[urgency];
-    const compact = r.h < 90;
-    const ultraCompact = r.h < 75;
+    const compact = r.h < vm.s(90);
+    const ultraCompact = r.h < vm.s(72);
 
     // Hard shadow + card
     ctx.fillStyle = 'rgba(35, 24, 17, 0.3)';
     ctx.beginPath();
-    ctx.roundRect(r.x + 2, r.y + 4, r.w, r.h, 12);
+    ctx.roundRect(r.x + vm.s(2), r.y + vm.s(4), r.w, r.h, vm.s(12));
     ctx.fill();
 
     ctx.fillStyle = selected
@@ -8329,67 +9611,69 @@ export class GameCore {
       : urgency === 'priority'
       ? '#D97706'
       : '#E3CFA8';
-    ctx.lineWidth = selected ? 3 : urgency !== 'normal' ? 2.2 : 2;
+    ctx.lineWidth = vm.lw(selected ? 3 : urgency !== 'normal' ? 2.2 : 2);
     ctx.beginPath();
-    ctx.roundRect(r.x, r.y, r.w, r.h, 12);
+    ctx.roundRect(r.x, r.y, r.w, r.h, vm.s(12));
     ctx.fill();
     ctx.stroke();
 
-    // Parcel illustration (scales cleanly for 6/8/10/12 card shelves)
-    const artScale = ultraCompact ? 0.68 : compact ? 0.82 : 1.0;
-    const artW = Math.round(Math.min(62, 32 + parcel.w * 12) * artScale);
-    const artH = Math.round(Math.min(62, 32 + parcel.h * 10) * artScale);
-    const artX = r.x + (ultraCompact ? 8 : 11);
-    const artY = r.y + (r.h - artH) * (ultraCompact ? 0.38 : 0.5);
+    // Parcel illustration (scales cleanly for 6/8/10/12 card shelves and landscape)
+    const artScale = (ultraCompact ? 0.68 : compact ? 0.82 : 1.0) * vm.sf;
+    const artW = Math.round(Math.min(vm.s(56), (32 + parcel.w * 12) * artScale));
+    const artH = Math.round(Math.min(r.h * 0.62, (32 + parcel.h * 10) * artScale));
+    const artX = r.x + vm.s(ultraCompact ? 8 : 10);
+    const artY = r.y + (r.h - artH) * (ultraCompact ? 0.36 : 0.48);
     ResourceManager.drawParcelArt(ctx, artX, artY, artW, artH, parcel, selected, false);
 
     if (!ultraCompact) {
       ResourceManager.drawParcelMoodBadge(
         ctx,
-        artX + artW - 6,
-        artY + artH - 6,
-        compact ? 7 : 8.5,
+        artX + artW - vm.s(5),
+        artY + artH - vm.s(5),
+        vm.s(compact ? 6.5 : 8),
         this.parcelMood(parcel.type, urgency)
       );
     }
 
-    const textX = artX + artW + 8;
+    const textX = artX + artW + vm.s(8);
+    const textMaxW = Math.max(24, r.x + r.w - textX - vm.s(10));
 
     // Texts
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = INK;
-    ctx.font = `bold ${ultraCompact ? 11 : compact ? 12 : 13}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(parcel.name, textX, r.y + (ultraCompact ? 17 : compact ? 22 : 28), r.w - (textX - r.x) - 20);
+    ctx.font = `bold ${vm.font(ultraCompact ? 11 : compact ? 12 : 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText(parcel.name, textX, r.y + r.h * (ultraCompact ? 0.24 : 0.23), Math.max(20, textMaxW - vm.s(12)));
 
     ctx.fillStyle = urgency === 'express' ? '#B91C1C' : '#8C6239';
-    ctx.font = `bold ${ultraCompact ? 9 : 10}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `bold ${vm.font(ultraCompact ? 9 : 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.fillText(
       `${parcel.w}×${parcel.h}格 · ¥${parcel.baseFee + parcel.tip}`,
       textX,
-      r.y + (ultraCompact ? 33 : compact ? 40 : 47),
-      r.w - (textX - r.x) - 6
+      r.y + r.h * (ultraCompact ? 0.5 : 0.44),
+      textMaxW
     );
 
     // Priority / Express urgency badge OR Parcel personality line
-    if (urgency !== 'normal') {
-      const tagW = ultraCompact ? 82 : 88;
-      const tagH = ultraCompact ? 15 : 18;
-      const tagY = r.y + (ultraCompact ? 42 : compact ? 50 : 58);
+    const tagY = r.y + r.h * 0.62;
+    const tagH = Math.max(vm.s(13), Math.min(vm.s(18), r.h * 0.19));
+    if (urgency !== 'normal' && r.h >= vm.s(56)) {
+      const tagW = Math.min(textMaxW, vm.s(ultraCompact ? 80 : 88));
       ctx.fillStyle = uProf.badgeBg;
       ctx.strokeStyle = uProf.badgeBorder;
-      ctx.lineWidth = 1.3;
+      ctx.lineWidth = vm.lw(1.3);
       ctx.beginPath();
-      ctx.roundRect(textX, tagY, tagW, tagH, tagH / 2);
+      ctx.roundRect(textX, tagY - tagH * 0.5, tagW, tagH, tagH * 0.5);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = uProf.badgeText;
-      ctx.font = `bold ${ultraCompact ? 8 : 9}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${vm.font(ultraCompact ? 8 : 9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.fillText(
         `${uProf.shortTag} 罚-¥${parcel.timeoutPenalty ?? 0}`,
         textX + tagW * 0.5,
-        tagY + tagH * 0.53
+        tagY + vm.s(0.5),
+        tagW - vm.s(4)
       );
     } else if (!ultraCompact) {
       const quipText =
@@ -8403,18 +9687,18 @@ export class GameCore {
         long: '#FEF3C7',
         fan: '#E2E8F0',
       };
-      const tagW = Math.min(r.x + r.w - textX - 6, Math.max(54, quipText.length * 10 + 12));
+      const tagW = Math.min(textMaxW, Math.max(vm.s(52), quipText.length * vm.s(10) + vm.s(12)));
       ctx.fillStyle = tagColors[parcel.type];
       ctx.strokeStyle = 'rgba(74, 44, 24, 0.35)';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = vm.lw(1.2);
       ctx.beginPath();
-      ctx.roundRect(textX, r.y + (compact ? 50 : 58), tagW, compact ? 16 : 19, 8);
+      ctx.roundRect(textX, tagY - tagH * 0.5, tagW, tagH, tagH * 0.45);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = INK;
-      ctx.font = `bold ${compact ? 8.5 : 9.5}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${vm.font(compact ? 8.5 : 9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(quipText, textX + tagW * 0.5, r.y + (compact ? 58 : 68), tagW - 6);
+      ctx.fillText(quipText, textX + tagW * 0.5, tagY + vm.s(0.5), tagW - vm.s(6));
     }
 
     // Destination: where this parcel has to go (visible before the player commits)
@@ -8422,53 +9706,56 @@ export class GameCore {
     if (dest) {
       ctx.textAlign = 'left';
       ctx.fillStyle = '#8C6239';
-      ctx.font = `bold ${ultraCompact ? 8 : 8.5}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${vm.font(ultraCompact ? 8 : 8.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.fillText(
         `→ ${dest.dest} · ${parcel.customPatience ?? PARCEL_PATIENCE[parcel.type]}s`,
-        r.x + 10,
-        r.y + r.h - (ultraCompact ? 8 : 10),
-        r.w - 20
+        r.x + vm.s(10),
+        r.y + r.h - vm.s(ultraCompact ? 7 : 9),
+        r.w - vm.s(20)
       );
     }
 
     // Selected check
     if (selected) {
-      const chkR = ultraCompact ? 8 : 10;
-      const cx = r.x + r.w - (ultraCompact ? 12 : 15);
-      const cy = r.y + (ultraCompact ? 12 : 15);
+      const chkR = vm.s(ultraCompact ? 8 : 10);
+      const cx = r.x + r.w - vm.s(ultraCompact ? 12 : 15);
+      const cy = r.y + vm.s(ultraCompact ? 12 : 15);
       ctx.fillStyle = '#16A34A';
       ctx.strokeStyle = '#FFFDF5';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = vm.lw(1.8);
       ctx.beginPath();
       ctx.arc(cx, cy, chkR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = vm.lw(2.2);
       ctx.beginPath();
-      ctx.moveTo(cx - 4, cy);
-      ctx.lineTo(cx - 1, cy + 3);
-      ctx.lineTo(cx + 4.5, cy - 3.5);
+      ctx.moveTo(cx - chkR * 0.4, cy);
+      ctx.lineTo(cx - chkR * 0.1, cy + chkR * 0.3);
+      ctx.lineTo(cx + chkR * 0.45, cy - chkR * 0.35);
       ctx.stroke();
     }
   }
 
   private getTowerLayout() {
-    const centerX = 187.5;
-    const baseY = 505;
-    const unit = 50;
+    const pk = this.getPackingLayout();
+    const centerX = pk.cx;
+    const baseY = pk.baseY;
+    const unit = pk.unit;
     const platformW = this.packing.towerWidth * unit;
     const maxH = this.packing.towerHeightLimit * unit;
     return { centerX, baseY, unit, platformW, maxH, towerTopY: baseY - maxH };
   }
 
   private getTowerTrayRect(idx: number) {
+    const pk = this.getPackingLayout();
     const count = Math.min(8, Math.max(1, this.packing.tray.length));
-    const size = 40;
-    const gap = 4;
+    const gap = pk.s(4);
+    const availW = pk.trayPanelRect.w - pk.s(18);
+    const size = Math.min(pk.s(40), Math.floor((availW - (count - 1) * gap) / count));
     const totalW = count * size + (count - 1) * gap;
-    const startX = (375 - totalW) / 2;
-    return { x: startX + idx * (size + gap), y: 530, w: size, h: size };
+    const startX = pk.cx - totalW * 0.5;
+    return { x: startX + idx * (size + gap), y: pk.trayItemY, w: size, h: size };
   }
 
   private getTowerParcelRect(item: PlacedParcel) {
@@ -8515,29 +9802,31 @@ export class GameCore {
 
   private renderPacking(ctx: CanvasRenderingContext2D): void {
     this.tutorialSkipHit = null;
+    const pk = this.getPackingLayout();
+    const { w, h, cx, topPad } = pk;
     const bg = ResourceManager.getStreetBackdrop(this.phase);
     if (bg) this.drawFullBleedBackdrop(ctx, bg);
-    const letterboxY = platform.getLetterboxLogicalY();
     ctx.fillStyle = 'rgba(74, 44, 24, 0.36)';
-    ctx.fillRect(0, -letterboxY, 375, 667 + letterboxY * 2);
-    this.renderDistrictAtmosphere(ctx, 375, 667);
+    ctx.fillRect(0, 0, w, h);
+    this.renderDistrictAtmosphere(ctx, w, h);
 
-    ResourceManager.drawBackButton(ctx, 14, 14, 38);
+    ResourceManager.drawBackButton(ctx, pk.backRect.x, pk.backRect.y, pk.backRect.w);
     if (this.getActiveLevelConfig().mechanics.strap) {
       const strapLabel = this.strapBound
         ? `已绑(${this.strapsRemaining})`
         : this.strapsRemaining > 0
           ? `绑带×${this.strapsRemaining} -4s`
           : '无绑带';
+      const sr = pk.strapRect;
       ResourceManager.drawCandyButton(
         ctx,
-        264,
-        14,
-        97,
-        38,
+        sr.x,
+        sr.y,
+        sr.w,
+        sr.h,
         strapLabel,
         this.strapBound ? 'green' : this.strapsRemaining > 0 ? 'cream' : 'gray',
-        12.5,
+        pk.font(12, 9.5),
         false
       );
     }
@@ -8560,6 +9849,8 @@ export class GameCore {
       colorBonusRate: effectiveColorBonus,
       capacityLabel: '余高',
       showSummary: false,
+      width: w,
+      topPad,
     });
 
     // Coaching strip (tutorial hint replaces the static hint while active)
@@ -8567,23 +9858,24 @@ export class GameCore {
     if (packingTip) {
       this.renderTutorialHint(ctx, packingTip);
     } else {
+      const cr = pk.coachRect;
       spriteManager.drawCelPanel(
         ctx,
-        14,
-        62,
-        347,
-        24,
-        10,
+        cr.x,
+        cr.y,
+        cr.w,
+        cr.h,
+        pk.s(10),
         levelCfg.isTutorial ? '#DCFCE7' : '#FFFDF5',
         levelCfg.isTutorial ? '#86EFAC' : '#EADBC0',
-        2.2
+        pk.lw(2.2)
       );
       ctx.fillStyle = levelCfg.isTutorial ? '#166534' : INK;
-      ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${pk.font(9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const coach = levelCfg.tutorialSteps?.packing ?? '点选包裹 → 点货架位置叠上去 · 轻点已放件可取下';
-      ctx.fillText(coach, 187.5, 74, 334);
+      ctx.fillText(coach, cx, cr.y + cr.h * 0.5, cr.w - pk.s(12));
       this.tutorialSkipHit = null;
     }
 
@@ -8591,50 +9883,55 @@ export class GameCore {
     const com = this.packing.getCenterOfMass();
     const comNorm = this.packing.towerWidth > 0 ? com / (this.packing.towerWidth / 2) : 0;
     const balColor = Math.abs(comNorm) > 0.62 ? '#DC2626' : Math.abs(comNorm) > 0.34 ? '#D97706' : '#15803D';
-    spriteManager.drawCelPanel(ctx, 14, 92, 347, 38, 12, '#FFFDF5', '#EADBC0', 2.2);
+    const smr = pk.summaryRect;
+    spriteManager.drawCelPanel(ctx, smr.x, smr.y, smr.w, smr.h, pk.s(12), '#FFFDF5', '#EADBC0', pk.lw(2.2));
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = INK;
-    ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`塔高 ${towerH}/${limit}`, 24, 104);
+    ctx.font = `bold ${pk.font(11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const count = this.packing.placed.length;
+    const towerTxt = `塔高 ${towerH}/${limit} 格 · ${count} 件 · `;
+    ctx.fillText(towerTxt, smr.x + pk.s(10), smr.y + smr.h * 0.34);
+    const tw = ctx.measureText(towerTxt).width;
     ctx.fillStyle = balColor;
-    ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${pk.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     const balTxt = Math.abs(comNorm) < 0.12 ? '重心居中' : comNorm < 0 ? '重心偏左' : '重心偏右';
-    ctx.fillText(balTxt, 92, 104);
+    ctx.fillText(balTxt, smr.x + pk.s(10) + tw, smr.y + smr.h * 0.34);
     ctx.fillStyle = '#15803D';
     ctx.textAlign = 'right';
-    ctx.font = 'bold 11px sans-serif';
-    ctx.fillText(`预估 ¥${stats.totalEstimate}`, 351, 104);
+    ctx.font = `bold ${pk.font(11)}px sans-serif`;
+    ctx.fillText(`预估 ¥${stats.totalEstimate}`, smr.x + smr.w - pk.s(10), smr.y + smr.h * 0.34);
 
     // Balance meter
-    const barX = 24;
-    const barY = 116;
-    const barW = 158;
+    const barX = smr.x + pk.s(10);
+    const barY = smr.y + smr.h * 0.66;
+    const barW = Math.min(pk.s(164), smr.w * 0.46);
+    const barH = pk.s(5);
     ctx.fillStyle = 'rgba(74, 44, 24, 0.14)';
     ctx.beginPath();
-    ctx.roundRect(barX, barY, barW, 5, 2.5);
+    ctx.roundRect(barX, barY, barW, barH, barH * 0.5);
     ctx.fill();
     ctx.fillStyle = balColor;
     ctx.beginPath();
-    ctx.roundRect(barX + barW / 2 - 1, barY, 2, 5, 1);
+    ctx.roundRect(barX + barW / 2 - 1, barY, 2, barH, 1);
     ctx.fill();
-    const markerX = barX + barW / 2 + Math.max(-1, Math.min(1, comNorm)) * (barW / 2 - 5);
+    const markerX = barX + barW / 2 + Math.max(-1, Math.min(1, comNorm)) * (barW / 2 - pk.s(5));
     ctx.fillStyle = balColor;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = pk.lw(1.2);
     ctx.beginPath();
-    ctx.arc(markerX, barY + 2.5, 4, 0, Math.PI * 2);
+    ctx.arc(markerX, barY + barH * 0.5, pk.s(4), 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     // ---------- TOWER STAGE ----------
-    const { centerX, baseY, unit, platformW, maxH, towerTopY } = this.getTowerLayout();
+    const { centerX, baseY, unit, platformW, towerTopY } = this.getTowerLayout();
     const towerSkin = this.getTowerSkin();
 
     // Vertical guides + height limit
     ctx.strokeStyle = 'rgba(74, 44, 24, 0.18)';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 5]);
+    ctx.lineWidth = pk.lw(1);
+    ctx.setLineDash([pk.s(4), pk.s(5)]);
     ctx.beginPath();
     ctx.moveTo(centerX - platformW / 2, baseY);
     ctx.lineTo(centerX - platformW / 2, towerTopY);
@@ -8642,63 +9939,90 @@ export class GameCore {
     ctx.lineTo(centerX + platformW / 2, towerTopY);
     ctx.stroke();
     ctx.strokeStyle = 'rgba(220, 38, 38, 0.55)';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = pk.lw(2);
     ctx.beginPath();
-    ctx.moveTo(centerX - platformW / 2 - 10, towerTopY);
-    ctx.lineTo(centerX + platformW / 2 + 10, towerTopY);
+    ctx.moveTo(centerX - platformW / 2 - pk.s(10), towerTopY);
+    ctx.lineTo(centerX + platformW / 2 + pk.s(10), towerTopY);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = '#B91C1C';
-    ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${pk.font(9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('高度上限', centerX + platformW / 2 + 8, towerTopY + 2);
+    ctx.fillText('高度上限', centerX + platformW / 2 + pk.s(8), towerTopY + pk.s(2));
 
-    // Platform / scooter rear
-    ctx.fillStyle = 'rgba(74, 44, 24, 0.24)';
+    // Platform / scooter rear & cargo rack design
+    ctx.fillStyle = 'rgba(120, 53, 15, 0.35)';
     ctx.beginPath();
-    ctx.ellipse(centerX, baseY + 10, platformW / 2 + 24, 10, 0, 0, Math.PI * 2);
+    ctx.roundRect(centerX - pk.s(36), baseY - pk.s(22), pk.s(72), pk.s(18), pk.s(9));
     ctx.fill();
+    ctx.fillStyle = '#EA580C';
+    ctx.beginPath();
+    ctx.roundRect(centerX - pk.s(28), baseY - pk.s(32), pk.s(56), pk.s(14), pk.s(7));
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = pk.lw(1.8);
+    ctx.stroke();
+
+    ctx.fillStyle = '#EF4444';
+    ctx.beginPath();
+    ctx.arc(centerX, baseY - pk.s(14), pk.s(5), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFFDF5';
+    ctx.fillRect(centerX - pk.s(16), baseY - pk.s(4), pk.s(32), pk.s(10));
+    ctx.strokeRect(centerX - pk.s(16), baseY - pk.s(4), pk.s(32), pk.s(10));
+    ctx.fillStyle = INK;
+    ctx.font = `bold ${pk.font(8)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🛵 快递01', centerX, baseY + pk.s(1));
+
+    ctx.fillStyle = 'rgba(74, 44, 24, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(centerX, baseY + pk.s(12), platformW / 2 + pk.s(28), pk.s(12), 0, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.fillStyle = towerSkin.platformColor;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = pk.lw(2.4);
     ctx.beginPath();
-    ctx.roundRect(centerX - platformW / 2 - 10, baseY - 8, platformW + 20, 12, 4);
+    ctx.roundRect(centerX - platformW / 2 - pk.s(12), baseY - pk.s(10), platformW + pk.s(24), pk.s(16), pk.s(6));
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = towerSkin.topColor;
-    ctx.fillRect(centerX - platformW / 2 - 6, baseY - 5, platformW + 12, 3);
+    ctx.fillRect(centerX - platformW / 2 - pk.s(8), baseY - pk.s(7), platformW + pk.s(16), pk.s(4));
     // wheels
     ctx.fillStyle = '#2B2B2B';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2;
-    [centerX - platformW / 2 + 4, centerX + platformW / 2 - 4].forEach((wx) => {
+    ctx.lineWidth = pk.lw(2);
+    [centerX - platformW / 2 + pk.s(4), centerX + platformW / 2 - pk.s(4)].forEach((wx) => {
       ctx.beginPath();
-      ctx.arc(wx, baseY + 4, 8, 0, Math.PI * 2);
+      ctx.arc(wx, baseY + pk.s(4), pk.s(8), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#6B7280';
       ctx.beginPath();
-      ctx.arc(wx, baseY + 4, 3, 0, Math.PI * 2);
+      ctx.arc(wx, baseY + pk.s(4), pk.s(3), 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#2B2B2B';
     });
 
     // Cosmetic rack pennant
-    const flagX = centerX + platformW / 2 + 14;
-    const flagY = baseY - this.packing.getTowerHeight() * unit - 26;
+    const flagX = centerX + platformW / 2 + pk.s(14);
+    const flagY = baseY - this.packing.getTowerHeight() * unit - pk.s(26);
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = pk.lw(2);
     ctx.beginPath();
-    ctx.moveTo(flagX, baseY - 2);
+    ctx.moveTo(flagX, baseY - pk.s(2));
     ctx.lineTo(flagX, flagY);
     ctx.stroke();
     ctx.fillStyle = towerSkin.accentColor;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = pk.lw(1.4);
     ctx.beginPath();
     ctx.moveTo(flagX, flagY);
-    ctx.lineTo(flagX + 22, flagY + 5);
-    ctx.lineTo(flagX, flagY + 13);
+    ctx.lineTo(flagX + pk.s(22), flagY + pk.s(5));
+    ctx.lineTo(flagX, flagY + pk.s(13));
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -8720,29 +10044,50 @@ export class GameCore {
       );
       // subtle remove affordance on the top parcel
       if (idx === this.packing.placed.length - 1) {
+        const rx = r.x + r.w - pk.s(9);
+        const ry = r.y + pk.s(9);
         ctx.fillStyle = 'rgba(74, 44, 24, 0.62)';
         ctx.strokeStyle = '#FFFDF5';
-        ctx.lineWidth = 1.2;
+        ctx.lineWidth = pk.lw(1.2);
         ctx.beginPath();
-        ctx.arc(r.x + r.w - 9, r.y + 9, 7, 0, Math.PI * 2);
+        ctx.arc(rx, ry, pk.s(7), 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
         ctx.strokeStyle = '#FFFDF5';
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = pk.lw(1.6);
+        const cr = pk.s(3);
         ctx.beginPath();
-        ctx.moveTo(r.x + r.w - 12, r.y + 6);
-        ctx.lineTo(r.x + r.w - 6, r.y + 12);
-        ctx.moveTo(r.x + r.w - 6, r.y + 6);
-        ctx.lineTo(r.x + r.w - 12, r.y + 12);
+        ctx.moveTo(rx - cr, ry - cr);
+        ctx.lineTo(rx + cr, ry + cr);
+        ctx.moveTo(rx + cr, ry - cr);
+        ctx.lineTo(rx - cr, ry + cr);
         ctx.stroke();
       }
     });
 
     if (towerH === 0) {
-      ctx.fillStyle = '#78553A';
-      ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+      const zoneW = platformW - pk.s(16);
+      const zoneH = pk.s(52);
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = pk.lw(2.2);
+      ctx.setLineDash([pk.s(5), pk.s(4)]);
+      ctx.beginPath();
+      ctx.roundRect(centerX - zoneW * 0.5, baseY - zoneH - pk.s(6), zoneW, zoneH, pk.s(10));
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#92400E';
+      ctx.font = `bold ${pk.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('从下面选一件包裹，点货架位置叠上去', centerX, baseY - 34);
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🛵 电动车货架 · 请在此叠放装车', centerX, baseY - zoneH * 0.5 - pk.s(6));
+
+      const bounceOffset = Math.sin(this.visualTime * 6) * pk.s(4);
+      ctx.fillStyle = '#D97706';
+      ctx.font = `bold ${pk.font(16)}px sans-serif`;
+      ctx.fillText('👇', centerX, baseY - zoneH - pk.s(18) + bounceOffset);
     }
 
     // Dragged parcel ghost / snap preview
@@ -8761,25 +10106,27 @@ export class GameCore {
       ctx.globalAlpha = this.isDraggingParcel ? 0.55 : 0.22;
       ctx.fillStyle = fits ? 'rgba(74, 222, 128, 0.35)' : 'rgba(248, 113, 113, 0.42)';
       ctx.strokeStyle = fits ? '#16A34A' : '#DC2626';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = pk.lw(2.5);
       ctx.beginPath();
-      ctx.roundRect(px, py, pw, ph, 8);
+      ctx.roundRect(px, py, pw, ph, pk.s(8));
       ctx.fill();
       ctx.stroke();
       ctx.restore();
     }
 
     // ---------- TRAY ----------
-    ResourceManager.drawCreamPanel(ctx, 14, 516, 347, 76, 14);
+    const tr = pk.trayPanelRect;
+    ResourceManager.drawCreamPanel(ctx, tr.x, tr.y, tr.w, tr.h, pk.s(14));
     if (this.packing.tray.length === 0) {
       ctx.fillStyle = stats.isFull ? '#15803D' : '#8C6239';
-      ctx.font = 'bold 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${pk.font(11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
         stats.isFull ? '货塔已到上限！点击下方出发' : '剩下的件留在驿站，可以出发了',
-        187.5,
-        552
+        cx,
+        tr.y + tr.h * 0.48,
+        tr.w - pk.s(20)
       );
     } else {
       const maxTray = Math.min(8, this.packing.tray.length);
@@ -8789,7 +10136,7 @@ export class GameCore {
         if (this.isDraggingParcel && this.dragTrayIdx === i) {
           ctx.fillStyle = 'rgba(74, 44, 24, 0.16)';
           ctx.beginPath();
-          ctx.roundRect(r.x, r.y, r.w, r.h, 6);
+          ctx.roundRect(r.x, r.y, r.w, r.h, pk.s(6));
           ctx.fill();
           continue;
         }
@@ -8807,36 +10154,39 @@ export class GameCore {
         if (p.urgency && p.urgency !== 'normal') {
           ctx.fillStyle = p.urgency === 'express' ? '#DC2626' : '#D97706';
           ctx.beginPath();
-          ctx.roundRect(r.x + 1, r.y + 1, 14, 11, 3);
+          ctx.roundRect(r.x + 1, r.y + 1, pk.s(13), pk.s(10), pk.s(3));
           ctx.fill();
           ctx.fillStyle = '#FFFFFF';
-          ctx.font = 'bold 7.5px sans-serif';
+          ctx.font = `bold ${pk.font(7.5, 7)}px sans-serif`;
           ctx.textAlign = 'center';
-          ctx.fillText(p.urgency === 'express' ? '⚡' : '★', r.x + 8, r.y + 6.5);
+          ctx.textBaseline = 'middle';
+          ctx.fillText(p.urgency === 'express' ? '⚡' : '★', r.x + pk.s(7.5), r.y + pk.s(6));
         }
         ctx.fillStyle = INK;
-        ctx.font = `bold ${maxTray > 6 ? 7.5 : 9}px sans-serif`;
+        ctx.font = `bold ${pk.font(maxTray > 6 ? 7.5 : 9, 7.5)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'alphabetic';
-        ctx.fillText(`${p.w}×${p.h}`, r.x + r.w / 2, r.y + r.h + 11);
+        ctx.fillText(`${p.w}×${p.h}`, r.x + r.w / 2, r.y + r.h + pk.s(10));
       }
       ctx.fillStyle = '#8C6239';
-      ctx.font = '8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `${pk.font(8.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'right';
-      ctx.fillText('轻点货架放下 · 轻点已放件取下', 351, 586);
+      ctx.fillText('轻点货架放下 · 轻点已放件取下', tr.x + tr.w - pk.s(10), tr.y + tr.h - pk.s(5));
     }
 
     // Bottom actions
-    ResourceManager.drawCandyButton(ctx, 24, 600, 98, 46, '↻ 旋转', 'cream', 14, false);
+    const rot = pk.rotateRect;
+    const dep = pk.departRect;
+    ResourceManager.drawCandyButton(ctx, rot.x, rot.y, rot.w, rot.h, '↻ 旋转', 'cream', pk.font(14, 11), false);
     ResourceManager.drawCandyButton(
       ctx,
-      134,
-      598,
-      217,
-      50,
+      dep.x,
+      dep.y,
+      dep.w,
+      dep.h,
       '出发派送！',
       this.packing.placed.length > 0 ? 'gold' : 'gray',
-      18,
+      pk.font(18, 13),
       false
     );
 
@@ -8864,6 +10214,10 @@ export class GameCore {
   ): void {
     const district = this.getActiveDistrict();
     if (!district.specialMechanic) return;
+    const vm = this.getViewportMetrics();
+    const cx = w * 0.5;
+    const hz = vm.horizonY;
+    const ws = (v: number) => viewportAdapter.ws(v);
     ctx.save();
     if (district.specialMechanic === 'crosswind') {
       const tint = ctx.createLinearGradient(0, 0, 0, h);
@@ -8874,91 +10228,93 @@ export class GameCore {
       ctx.fillRect(0, 0, w, h);
 
       // Water strips along the road edges
+      const stripW = ws(34);
       for (const [wx, dir] of [
         [0, 1],
-        [w - 34, -1],
+        [w - stripW, -1],
       ] as const) {
         ctx.fillStyle = 'rgba(14, 116, 144, 0.2)';
-        ctx.fillRect(wx, 300, 34, h - 300);
+        ctx.fillRect(wx, hz + ws(140), stripW, Math.max(0, h - hz - ws(140)));
         ctx.strokeStyle = 'rgba(224, 242, 254, 0.38)';
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = vm.lw(1.4);
         for (let i = 0; i < 7; i++) {
-          const yy = 330 + i * 44 + Math.sin(this.visualTime * 1.8 + i) * 3;
+          const yy = hz + ws(165) + i * ws(44) + Math.sin(this.visualTime * 1.8 + i) * ws(3);
           ctx.beginPath();
-          ctx.moveTo(wx + 5, yy);
-          ctx.quadraticCurveTo(wx + 17 * dir, yy - 3, wx + 29, yy);
+          ctx.moveTo(wx + ws(5), yy);
+          ctx.quadraticCurveTo(wx + ws(17) * dir, yy - ws(3), wx + ws(29), yy);
           ctx.stroke();
         }
       }
 
       // Simple container cranes in the upper corners
       ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
-      ctx.lineWidth = 3;
-      for (const [cx, dir] of [
-        [44, 1],
-        [w - 44, -1],
+      ctx.lineWidth = vm.lw(3);
+      for (const [kx, dir] of [
+        [ws(44), 1],
+        [w - ws(44), -1],
       ] as const) {
         ctx.beginPath();
-        ctx.moveTo(cx, 168);
-        ctx.lineTo(cx, 262);
-        ctx.moveTo(cx - 20 * dir, 262);
-        ctx.lineTo(cx + 20 * dir, 262);
-        ctx.moveTo(cx, 178);
-        ctx.lineTo(cx + 36 * dir, 178);
-        ctx.lineTo(cx + 36 * dir, 196);
+        ctx.moveTo(kx, hz + ws(10));
+        ctx.lineTo(kx, hz + ws(102));
+        ctx.moveTo(kx - ws(20) * dir, hz + ws(102));
+        ctx.lineTo(kx + ws(20) * dir, hz + ws(102));
+        ctx.moveTo(kx, hz + ws(20));
+        ctx.lineTo(kx + ws(36) * dir, hz + ws(20));
+        ctx.lineTo(kx + ws(36) * dir, hz + ws(38));
         ctx.stroke();
         ctx.fillStyle = 'rgba(245, 158, 11, 0.55)';
-        ctx.fillRect(cx + 18 * dir, 196, 18 * dir, 10);
+        ctx.fillRect(kx + ws(18) * dir, hz + ws(38), ws(18) * dir, ws(10));
       }
 
       // Gulls
       ctx.strokeStyle = 'rgba(255, 253, 245, 0.75)';
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = vm.lw(1.6);
       for (let i = 0; i < 3; i++) {
-        const gx = 80 + i * 86 + Math.sin(this.visualTime * 0.6 + i) * 8;
-        const gy = 214 + i * 14 + Math.cos(this.visualTime * 0.8 + i) * 3;
+        const gx = cx - ws(108) + i * ws(86) + Math.sin(this.visualTime * 0.6 + i) * ws(8);
+        const gy = hz + ws(54) + i * ws(14) + Math.cos(this.visualTime * 0.8 + i) * ws(3);
         ctx.beginPath();
-        ctx.arc(gx, gy, 5, Math.PI * 1.1, Math.PI * 1.9);
-        ctx.arc(gx + 10, gy, 5, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.arc(gx, gy, ws(5), Math.PI * 1.1, Math.PI * 1.9);
+        ctx.arc(gx + ws(10), gy, ws(5), Math.PI * 1.1, Math.PI * 1.9);
         ctx.stroke();
       }
 
       // Wet plank walkway on the left edge
       ctx.fillStyle = 'rgba(120, 83, 58, 0.45)';
-      ctx.fillRect(8, 330, 58, 126);
+      ctx.fillRect(ws(8), hz + ws(170), ws(58), ws(126));
       ctx.strokeStyle = 'rgba(58, 33, 17, 0.42)';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = vm.lw(1.5);
       for (let i = 0; i < 5; i++) {
         ctx.beginPath();
-        ctx.moveTo(10, 342 + i * 24);
-        ctx.lineTo(64, 342 + i * 24);
+        ctx.moveTo(ws(10), hz + ws(182) + i * ws(24));
+        ctx.lineTo(ws(64), hz + ws(182) + i * ws(24));
         ctx.stroke();
       }
 
       // Fish cart + dock worker
+      const dockPropY = Math.min(h - vm.botPad - ws(120), hz + ws(318));
       ctx.fillStyle = 'rgba(15, 118, 110, 0.8)';
       ctx.strokeStyle = 'rgba(15, 23, 42, 0.65)';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = vm.lw(2);
       ctx.beginPath();
-      ctx.roundRect(12, 478, 72, 32, 8);
+      ctx.roundRect(ws(12), dockPropY, ws(72), ws(32), ws(8));
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#FDBA74';
       ctx.beginPath();
-      ctx.arc(40, 470, 10, 0, Math.PI * 2);
+      ctx.arc(ws(40), dockPropY - ws(8), ws(10), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#FFFDF5';
-      ctx.font = 'bold 8px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${vm.font(8, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('鲜鱼', 48, 498);
+      ctx.fillText('鲜鱼', ws(48), dockPropY + ws(20));
       ctx.fillStyle = '#E0F2FE';
-      ctx.fillRect(72, 506, 12, 12);
+      ctx.fillRect(ws(72), dockPropY + ws(28), ws(12), ws(12));
 
       ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
-      ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${vm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText('江边码头', 10, 292);
+      ctx.fillText('江边码头', ws(10), hz + ws(132));
     } else {
       const tint = ctx.createLinearGradient(0, 0, 0, h);
       tint.addColorStop(0, 'rgba(120, 63, 4, 0.2)');
@@ -8967,77 +10323,80 @@ export class GameCore {
       ctx.fillStyle = tint;
       ctx.fillRect(0, 0, w, h);
 
-      // Distant mountain ridges
+      // Distant mountain ridges spanning full viewport width
       ctx.fillStyle = 'rgba(30, 41, 59, 0.32)';
       ctx.beginPath();
-      ctx.moveTo(0, 250);
-      ctx.lineTo(48, 196);
-      ctx.lineTo(98, 232);
-      ctx.lineTo(148, 178);
-      ctx.lineTo(206, 232);
-      ctx.lineTo(262, 186);
-      ctx.lineTo(322, 230);
-      ctx.lineTo(375, 198);
-      ctx.lineTo(375, 300);
-      ctx.lineTo(0, 300);
+      ctx.moveTo(0, hz + ws(90));
+      ctx.lineTo(w * 0.13, hz + ws(36));
+      ctx.lineTo(w * 0.26, hz + ws(72));
+      ctx.lineTo(w * 0.4, hz + ws(18));
+      ctx.lineTo(w * 0.55, hz + ws(72));
+      ctx.lineTo(w * 0.7, hz + ws(26));
+      ctx.lineTo(w * 0.86, hz + ws(70));
+      ctx.lineTo(w, hz + ws(38));
+      ctx.lineTo(w, hz + ws(140));
+      ctx.lineTo(0, hz + ws(140));
       ctx.closePath();
       ctx.fill();
 
       // Station roof and platform sign on the right edge
       ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
-      ctx.fillRect(w - 46, 262, 46, 8);
-      ctx.fillRect(w - 42, 270, 5, 52);
-      ctx.fillRect(w - 14, 270, 5, 52);
+      ctx.fillRect(w - ws(46), hz + ws(102), ws(46), ws(8));
+      ctx.fillRect(w - ws(42), hz + ws(110), ws(5), ws(52));
+      ctx.fillRect(w - ws(14), hz + ws(110), ws(5), ws(52));
       ctx.fillStyle = 'rgba(253, 230, 138, 0.85)';
-      ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${vm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'right';
-      ctx.fillText('山城站', w - 10, 258);
+      ctx.fillText('山城站', w - ws(10), hz + ws(98));
 
       // Distant train + platform crowd
+      const trainW = Math.min(w * 0.7, ws(218));
+      const trainX = cx - trainW * 0.5;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.62)';
       ctx.beginPath();
-      ctx.roundRect(78, 176, 218, 30, 8);
+      ctx.roundRect(trainX, hz + ws(16), trainW, ws(30), ws(8));
       ctx.fill();
       ctx.fillStyle = 'rgba(253, 230, 138, 0.65)';
-      for (let i = 0; i < 6; i++) ctx.fillRect(88 + i * 34, 185, 20, 10);
+      for (let i = 0; i < 6; i++) ctx.fillRect(trainX + ws(10) + i * (trainW / 6.4), hz + ws(25), ws(18), ws(10));
       ctx.fillStyle = 'rgba(15, 23, 42, 0.62)';
-      ctx.fillRect(70, 200, 234, 4);
+      ctx.fillRect(trainX - ws(8), hz + ws(40), trainW + ws(16), ws(4));
 
       for (let i = 0; i < 3; i++) {
-        const px = w - 88 + i * 20;
-        const py = 304 + (i % 2) * 7;
+        const px = w - ws(88) + i * ws(20);
+        const py = hz + ws(144) + (i % 2) * ws(7);
         ctx.fillStyle = i === 1 ? '#FDE68A' : '#E0F2FE';
         ctx.beginPath();
-        ctx.arc(px, py, 5, 0, Math.PI * 2);
+        ctx.arc(px, py, ws(5), 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
-        ctx.fillRect(px - 4, py + 5, 8, 15);
+        ctx.fillRect(px - ws(4), py + ws(5), ws(8), ws(15));
       }
 
       // Luggage cart
+      const cartY = Math.min(h - vm.botPad - ws(120), hz + ws(330));
       ctx.fillStyle = 'rgba(120, 83, 58, 0.85)';
       ctx.strokeStyle = 'rgba(15, 23, 42, 0.7)';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = vm.lw(2);
       ctx.beginPath();
-      ctx.roundRect(18, 490, 58, 30, 7);
+      ctx.roundRect(ws(18), cartY, ws(58), ws(30), ws(7));
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#B45309';
-      ctx.fillRect(24, 474, 16, 18);
-      ctx.fillRect(44, 478, 18, 14);
-      ctx.strokeRect(24, 474, 16, 18);
-      ctx.strokeRect(44, 478, 18, 14);
+      ctx.fillRect(ws(24), cartY - ws(16), ws(16), ws(18));
+      ctx.fillRect(ws(44), cartY - ws(12), ws(18), ws(14));
+      ctx.strokeRect(ws(24), cartY - ws(16), ws(16), ws(18));
+      ctx.strokeRect(ws(44), cartY - ws(12), ws(18), ws(14));
 
       // Slope chevrons on both road edges
       ctx.strokeStyle = 'rgba(253, 230, 138, 0.55)';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = vm.lw(2);
       for (let i = 0; i < 4; i++) {
-        const yy = 338 + i * 54 + Math.sin(this.visualTime * 1.2 + i) * 2;
-        for (const xx of [42, w - 42]) {
+        const yy = hz + ws(178) + i * ws(54) + Math.sin(this.visualTime * 1.2 + i) * ws(2);
+        for (const xx of [ws(42), w - ws(42)]) {
           ctx.beginPath();
-          ctx.moveTo(xx - 7, yy + 7);
+          ctx.moveTo(xx - ws(7), yy + ws(7));
           ctx.lineTo(xx, yy);
-          ctx.lineTo(xx + 7, yy + 7);
+          ctx.lineTo(xx + ws(7), yy + ws(7));
           ctx.stroke();
         }
       }
@@ -9047,6 +10406,8 @@ export class GameCore {
 
   private renderDriving(ctx: CanvasRenderingContext2D): void {
     this.tutorialSkipHit = null;
+    this.syncDrivingViewport();
+    const dl = this.getDrivingControlsLayout();
     const veh = this.getCurrentVehicle();
     const packedParcels = this.packing.placed.map((p) => p.parcel);
 
@@ -9065,9 +10426,8 @@ export class GameCore {
       );
     }
     this.renderTrackSystem(this.driving.trackScrollY, this.phase, this.weather);
-    const surface = platform.getCanvas();
-    const logicalW = surface ? surface.width : 375;
-    const logicalH = surface ? surface.height : 667;
+    const logicalW = dl.w;
+    const logicalH = dl.h;
     const roadBounds = this.roadRenderer.getPerspectiveBounds(logicalW);
     if (!reducedMotion) {
       this.weatherLayer.renderRoadSurfaceEffects(
@@ -9126,16 +10486,16 @@ export class GameCore {
     // Subtle peripheral focus vignette centering eye on the bright-yellow protagonist
     const vig = ctx.createRadialGradient(
       this.driving.renderLaneX + camX,
-      450,
+      dl.playerY - 32,
       125,
-      187.5,
-      390,
-      360
+      dl.cx,
+      Math.round(dl.h * 0.58),
+      Math.max(dl.w, dl.h) * 0.65
     );
     vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
     vig.addColorStop(1, this.phase === 'phase2' ? 'rgba(15, 12, 32, 0.34)' : 'rgba(58, 33, 17, 0.16)');
     ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, 375, 667);
+    ctx.fillRect(0, 0, dl.w, dl.h);
 
     // --- Top Logistics-Ticket HUD via HUDManager (drawn 100% on Canvas) ---
     this.hudManager.renderDrivingHUD(ctx, {
@@ -9155,22 +10515,25 @@ export class GameCore {
       phase: this.phase,
       weather: this.weather,
       roadTraction: this.roadTraction,
+      width: dl.w,
+      topPad: dl.topPad,
     });
 
     if (this.districtTutorialTimer > 0 && this.departCountdown <= 0) {
-      this.renderTutorialHint(ctx, { text: this.districtTutorialText, y: 402 });
+      this.renderTutorialHint(ctx, { text: this.districtTutorialText, y: dl.playerY - viewportAdapter.ws(80) });
     }
 
     // Starting grid checkered line while waiting on the departure countdown
     if (this.departCountdown > 0) {
       ctx.save();
-      const startY = 514;
-      const sqW = 18;
+      const startY = dl.playerY + viewportAdapter.ws(32);
+      const sqW = viewportAdapter.ws(18);
+      const lineStartX = dl.cx - 6 * sqW;
       for (let i = 0; i < 12; i++) {
         ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 253, 245, 0.88)' : 'rgba(74, 44, 24, 0.85)';
-        ctx.fillRect(79 + i * sqW, startY, sqW, 7);
+        ctx.fillRect(lineStartX + i * sqW, startY, sqW, viewportAdapter.ws(7));
         ctx.fillStyle = i % 2 === 0 ? 'rgba(74, 44, 24, 0.85)' : 'rgba(255, 253, 245, 0.88)';
-        ctx.fillRect(79 + i * sqW, startY + 7, sqW, 7);
+        ctx.fillRect(lineStartX + i * sqW, startY + viewportAdapter.ws(7), sqW, viewportAdapter.ws(7));
       }
       ctx.restore();
     }
@@ -9178,17 +10541,20 @@ export class GameCore {
     // Dynamic weather shift alert pill & sudden road emergency alert banner
     if (this.departCountdown <= 0) {
       if (this.suddenEventManager.event.active) {
-        this.suddenEventManager.renderAlertBanner(ctx);
+        this.suddenEventManager.renderAlertBanner(ctx, dl.w, dl.topPad + dl.s(114));
       } else if (this.weatherAlert) {
         const a = Math.min(1, this.weatherAlert.timer * 2.5);
+        const wy = dl.topPad + dl.s(118);
+        const ww = Math.min(dl.stageWidth - dl.s(36), dl.s(291));
+        const wh = dl.s(22);
         ctx.save();
         ctx.globalAlpha = a;
-        spriteManager.drawCelPanel(ctx, 42, 118, 291, 22, 11, '#FFFDF5', '#FDE68A', 2);
+        spriteManager.drawCelPanel(ctx, dl.cx - ww * 0.5, wy, ww, wh, wh * 0.5, '#FFFDF5', '#FDE68A', dl.lw(2));
         ctx.fillStyle = this.weatherAlert.color;
-        ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.font = `bold ${dl.font(10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(this.weatherAlert.text, 187.5, 129);
+        ctx.fillText(this.weatherAlert.text, dl.cx, wy + wh * 0.5, ww - dl.s(16));
         ctx.restore();
       }
     }
@@ -9197,14 +10563,17 @@ export class GameCore {
     const levelCfg = this.getActiveLevelConfig();
     const safeRem = this.obstacleManager.getSafeRemaining();
     if (this.departCountdown <= 0 && safeRem > 0) {
+      const sy = dl.topPad + dl.s(204);
+      const sw = Math.min(dl.stageWidth - dl.s(40), dl.s(199));
+      const sh = dl.s(22);
       ctx.save();
       ctx.globalAlpha = Math.min(1, safeRem * 2.2);
-      spriteManager.drawCelPanel(ctx, 88, 204, 199, 22, 11, '#ECFDF5', '#86EFAC', 1.8);
+      spriteManager.drawCelPanel(ctx, dl.cx - sw * 0.5, sy, sw, sh, sh * 0.5, '#ECFDF5', '#86EFAC', dl.lw(1.8));
       ctx.fillStyle = '#15803D';
-      ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${dl.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`🛡 起步安全区 · 无路障 ${safeRem.toFixed(1)}s`, 187.5, 215);
+      ctx.fillText(`🛡 起步安全区 · 无路障 ${safeRem.toFixed(1)}s`, dl.cx, sy + sh * 0.5, sw - dl.s(12));
       ctx.restore();
     } else if (
       this.departCountdown <= 0 &&
@@ -9217,19 +10586,22 @@ export class GameCore {
       if (driveTip) {
         this.renderTutorialHint(ctx, driveTip);
       } else {
-      ctx.save();
-      const tutText =
-        levelCfg.level === 3 && this.runRoadPickups > 0
-          ? `✅ 已成功揽收临时单！共送达 ${this.runDeliveries}/${levelCfg.goalDeliveries} 单通关`
-          : levelCfg.tutorialSteps.driving;
-      spriteManager.drawCelPanel(ctx, 24, 146, 327, 26, 12, '#ECFDF5', '#4ADE80', 2.0);
-      ctx.fillStyle = '#166534';
-      ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(tutText, 187.5, 159, 310);
-      ctx.restore();
-      this.tutorialSkipHit = null;
+        const ty = dl.topPad + dl.s(146);
+        const tw = Math.min(dl.stageWidth - dl.s(36), dl.s(327));
+        const th = dl.s(26);
+        ctx.save();
+        const tutText =
+          levelCfg.level === 3 && this.runRoadPickups > 0
+            ? `✅ 已成功揽收临时单！共送达 ${this.runDeliveries}/${levelCfg.goalDeliveries} 单通关`
+            : levelCfg.tutorialSteps.driving;
+        spriteManager.drawCelPanel(ctx, dl.cx - tw * 0.5, ty, tw, th, dl.s(12), '#ECFDF5', '#4ADE80', dl.lw(2));
+        ctx.fillStyle = '#166534';
+        ctx.font = `bold ${dl.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tutText, dl.cx, ty + th * 0.5, tw - dl.s(16));
+        ctx.restore();
+        this.tutorialSkipHit = null;
       }
     }
 
@@ -9237,9 +10609,14 @@ export class GameCore {
     const gate = this.driving.gateBanner;
     if (gate && this.departCountdown <= 0) {
       const alpha = Math.max(0, Math.min(1, gate.timer * 3));
+      const gy = dl.topPad + dl.s(146);
+      const gw = Math.min(dl.stageWidth - dl.s(32), dl.s(327));
+      const gh = dl.s(52);
+      const gx = dl.cx - gw * 0.5;
+      const sideColW = gw * 0.44;
       ctx.save();
       ctx.globalAlpha = alpha;
-      ResourceManager.drawCreamPanel(ctx, 24, 146, 327, 52, 14);
+      ResourceManager.drawCreamPanel(ctx, gx, gy, gw, gh, dl.s(14));
 
       if (gate.left) {
         const leftSecs = this.orderPatienceSec(gate.left.orderId);
@@ -9247,12 +10624,12 @@ export class GameCore {
         const leftPrefix = leftUrgency === 'express' ? '⚡加急 ' : leftUrgency === 'priority' ? '★优先 ' : '';
         ctx.textAlign = 'left';
         ctx.fillStyle = leftUrgency === 'express' ? '#DC2626' : INK;
-        ctx.font = 'bold 14px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.fillText(`← ${leftPrefix}${gate.left.customerName || gate.left.label}`, 38, 166, 144);
+        ctx.font = `bold ${dl.font(14, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.fillText(`← ${leftPrefix}${gate.left.customerName || gate.left.label}`, gx + dl.s(14), gy + gh * 0.38, sideColW);
         ctx.fillStyle = leftSecs <= 6 || leftUrgency === 'express' ? '#DC2626' : '#8C6239';
-        ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.font = `bold ${dl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         const fineTxt = gate.left.timeoutPenalty ? ` 罚-¥${gate.left.timeoutPenalty}` : '';
-        ctx.fillText(`${gate.left.parcelName} ¥${gate.left.reward} · ${leftSecs}s${fineTxt}`, 38, 182, 144);
+        ctx.fillText(`${gate.left.parcelName} ¥${gate.left.reward} · ${leftSecs}s${fineTxt}`, gx + dl.s(14), gy + gh * 0.69, sideColW);
       }
       if (gate.right) {
         const rightSecs = this.orderPatienceSec(gate.right.orderId);
@@ -9260,32 +10637,32 @@ export class GameCore {
         const rightPrefix = rightUrgency === 'express' ? '⚡加急 ' : rightUrgency === 'priority' ? '★优先 ' : '';
         ctx.textAlign = 'right';
         ctx.fillStyle = rightUrgency === 'express' ? '#DC2626' : INK;
-        ctx.font = 'bold 14px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.fillText(`${rightPrefix}${gate.right.customerName || gate.right.label} →`, 337, 166, 144);
+        ctx.font = `bold ${dl.font(14, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.fillText(`${rightPrefix}${gate.right.customerName || gate.right.label} →`, gx + gw - dl.s(14), gy + gh * 0.38, sideColW);
         ctx.fillStyle = rightSecs <= 6 || rightUrgency === 'express' ? '#DC2626' : '#8C6239';
-        ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.font = `bold ${dl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         const fineTxt = gate.right.timeoutPenalty ? ` 罚-¥${gate.right.timeoutPenalty}` : '';
-        ctx.fillText(`${gate.right.parcelName} ¥${gate.right.reward} · ${rightSecs}s${fineTxt}`, 337, 182, 144);
+        ctx.fillText(`${gate.right.parcelName} ¥${gate.right.reward} · ${rightSecs}s${fineTxt}`, gx + gw - dl.s(14), gy + gh * 0.69, sideColW);
       }
 
       // Divider between the two doors
       ctx.strokeStyle = 'rgba(74, 44, 24, 0.22)';
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([3, 4]);
+      ctx.lineWidth = dl.lw(1.5);
+      ctx.setLineDash([dl.s(3), dl.s(4)]);
       ctx.beginPath();
-      ctx.moveTo(187.5, 156);
-      ctx.lineTo(187.5, 184);
+      ctx.moveTo(dl.cx, gy + dl.s(10));
+      ctx.lineTo(dl.cx, gy + gh - dl.s(14));
       ctx.stroke();
       ctx.setLineDash([]);
 
       ctx.fillStyle = '#8C6239';
-      ctx.font = 'bold 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${dl.font(8.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       const singleGate = !gate.left || !gate.right;
       ctx.fillText(
         singleGate ? '最后一单 · 走对应车道送达' : '左右变道送货 · 中间跳过',
-        187.5,
-        193
+        dl.cx,
+        gy + gh - dl.s(5)
       );
       ctx.restore();
     }
@@ -9302,35 +10679,41 @@ export class GameCore {
       const appear = Math.min(1, elapsed * 4.5);
       const fade = Math.min(1, d.timer * 2.4);
       const alpha = Math.max(0, Math.min(appear, fade));
-      const yLift = (1 - appear) * 10;
+      const yLift = (1 - appear) * dl.s(10);
       const isUnboxBeat = elapsed >= 1.05;
+      const dy = dl.topPad + dl.s(144);
+      const dw = Math.min(dl.stageWidth - dl.s(28), dl.s(335));
+      const dh = dl.s(72);
+      const dx = dl.cx - dw * 0.5;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(0, yLift);
 
-      ResourceManager.drawCreamPanel(ctx, 20, 144, 335, 72, 14);
+      ResourceManager.drawCreamPanel(ctx, dx, dy, dw, dh, dl.s(14));
 
       // Doorplate / Landmark header badge
+      const badgeX = dx + dl.s(68);
+      const badgeW = Math.min(dl.s(142), dw - dl.s(126));
       ctx.fillStyle = d.unboxOutcome === 'oops' ? '#FEE2E2' : d.unboxOutcome === 'cat_hijack' ? '#FFEDD5' : '#FEF3C7';
       ctx.strokeStyle = d.unboxOutcome === 'oops' ? '#DC2626' : '#D97706';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = dl.lw(1.4);
       ctx.beginPath();
-      ctx.roundRect(88, 150, 142, 17, 8.5);
+      ctx.roundRect(badgeX, dy + dl.s(6), badgeW, dl.s(17), dl.s(8.5));
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = d.unboxOutcome === 'oops' ? '#B91C1C' : '#92400E';
-      ctx.font = 'bold 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${dl.font(8.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`🚪 ${d.landmarkLabel} · ${d.storyTitle}`, 159, 158.8, 134);
+      ctx.fillText(`🚪 ${d.landmarkLabel} · ${d.storyTitle}`, badgeX + badgeW * 0.5, dy + dl.s(14.8), badgeW - dl.s(8));
 
       // Customer portrait at doorstep: waves on arrival, signature pose on unbox beat
       ResourceManager.drawNeighborCharacter(
         ctx,
-        54,
-        214,
+        dx + dl.s(34),
+        dy + dh - dl.s(2),
         d.customerId,
-        1.04,
+        1.04 * dl.sf,
         true,
         this.visualTime,
         isUnboxBeat ? 'signature' : 'wave'
@@ -9338,12 +10721,12 @@ export class GameCore {
 
       ctx.textAlign = 'left';
       ctx.fillStyle = INK;
-      ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${dl.font(12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.fillText(
         isUnboxBeat ? `${d.name} · 开箱现场` : `${d.name} 签收了${d.parcelName}`,
-        88,
-        179,
-        186
+        badgeX,
+        dy + dh * 0.49,
+        dw - dl.s(144)
       );
 
       if (isUnboxBeat) {
@@ -9354,21 +10737,21 @@ export class GameCore {
             ? '💥 破损!'
             : '✨ 惊喜!';
         ctx.fillStyle = d.unboxOutcome === 'oops' ? '#DC2626' : '#B45309';
-        ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.fillText(`${outcomeTag} ${d.unboxLine}`, 88, 199, 252);
+        ctx.font = `bold ${dl.font(10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.fillText(`${outcomeTag} ${d.unboxLine}`, badgeX, dy + dh * 0.76, dw - dl.s(84));
       } else {
         ctx.fillStyle = '#6B4226';
-        ctx.font = '10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.fillText(`“${d.line}”`, 88, 199, 252);
+        ctx.font = `${dl.font(10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.fillText(`“${d.line}”`, badgeX, dy + dh * 0.76, dw - dl.s(84));
       }
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#15803D';
-      ctx.font = 'bold 14px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(`+¥${d.payout}`, 342, 162);
+      ctx.font = `bold ${dl.font(14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(`+¥${d.payout}`, dx + dw - dl.s(12), dy + dl.s(18));
       ctx.fillStyle = '#8C6239';
-      ctx.font = 'bold 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(d.door || '已签收', 342, 179);
+      ctx.font = `bold ${dl.font(8.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(d.door || '已签收', dx + dw - dl.s(12), dy + dl.s(35));
       ctx.restore();
     }
 
@@ -9378,19 +10761,24 @@ export class GameCore {
       if (catchRem > 0) {
         const ratio = Math.max(0, Math.min(1, catchRem / TOWER_PHYSICS.catchWindow));
         const flash = platform.getReducedMotion() ? 1 : 0.85 + Math.sin(this.visualTime * 22) * 0.15;
+        const tdy = Math.round(dl.h * 0.37);
+        const tdw = Math.min(dl.stageWidth - dl.s(40), dl.s(247));
+        const tdh = dl.s(50);
+        const tdx = dl.cx - tdw * 0.5;
         ctx.save();
         ctx.globalAlpha = flash;
-        spriteManager.drawCelPanel(ctx, 64, 244, 247, 50, 14, '#FEF08A', '#F59E0B', 2.8);
+        spriteManager.drawCelPanel(ctx, tdx, tdy, tdw, tdh, dl.s(14), '#FEF08A', '#F59E0B', dl.lw(2.8));
         ctx.fillStyle = '#B91C1C';
-        ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.font = `bold ${dl.font(15, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`🖐 点屏幕扑救！(${this.towerDrop.parcel.name})`, 187.5, 263, 232);
+        ctx.fillText(`🖐 点屏幕扑救！(${this.towerDrop.parcel.name})`, dl.cx, tdy + tdh * 0.38, tdw - dl.s(16));
         // Rescue countdown bar
+        const barW = tdw - dl.s(40);
         ctx.fillStyle = 'rgba(74, 44, 24, 0.25)';
-        ctx.fillRect(84, 279, 207, 6);
+        ctx.fillRect(dl.cx - barW * 0.5, tdy + tdh * 0.7, barW, dl.s(6));
         ctx.fillStyle = '#DC2626';
-        ctx.fillRect(84, 279, 207 * ratio, 6);
+        ctx.fillRect(dl.cx - barW * 0.5, tdy + tdh * 0.7, barW * ratio, dl.s(6));
         ctx.restore();
       }
     }
@@ -9400,42 +10788,46 @@ export class GameCore {
 
     const driveMech = this.getActiveLevelConfig().mechanics;
     const festivalRun = this.isFestivalChallenge ? getFestivalById(this.activeFestival) : null;
+    const topBadgeY = dl.topPad + dl.s(96);
+    const topBadgeW = Math.min(dl.stageWidth - dl.s(44), dl.s(211));
+    const topBadgeX = dl.cx - topBadgeW * 0.5;
+    const topBadgeH = dl.s(20);
     if (festivalRun && this.departCountdown <= 0) {
-      spriteManager.drawCelPanel(ctx, 82, 96, 211, 20, 10, festivalRun.bg, festivalRun.border, 1.8);
+      spriteManager.drawCelPanel(ctx, topBadgeX, topBadgeY, topBadgeW, topBadgeH, topBadgeH * 0.5, festivalRun.bg, festivalRun.border, dl.lw(1.8));
       ctx.fillStyle = festivalRun.border;
-      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${dl.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`🎉 ${festivalRun.name} · 目标 5 单`, 187.5, 106, 200);
+      ctx.fillText(`🎉 ${festivalRun.name} · 目标 5 单`, dl.cx, topBadgeY + topBadgeH * 0.5, topBadgeW - dl.s(12));
     } else if (this.challengeMode) {
-      spriteManager.drawCelPanel(ctx, 82, 96, 211, 20, 10, '#FCE7F3', '#DB2777', 1.8);
+      spriteManager.drawCelPanel(ctx, topBadgeX, topBadgeY, topBadgeW, topBadgeH, topBadgeH * 0.5, '#FCE7F3', '#DB2777', dl.lw(1.8));
       ctx.fillStyle = '#9D174D';
-      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${dl.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
         this.challengeMode === 'daily'
           ? '🎯 每日挑战 · 目标 5 单'
           : '🏁 无尽冲分 · 时间随送达增加',
-        187.5,
-        106,
-        200
+        dl.cx,
+        topBadgeY + topBadgeH * 0.5,
+        topBadgeW - dl.s(12)
       );
     } else {
       const special = this.getActiveDistrict();
       if (special.specialMechanic && this.departCountdown <= 0) {
-        spriteManager.drawCelPanel(ctx, 82, 96, 211, 20, 10, '#ECFEFF', special.accentColor, 1.8);
+        spriteManager.drawCelPanel(ctx, topBadgeX, topBadgeY, topBadgeW, topBadgeH, topBadgeH * 0.5, '#ECFEFF', special.accentColor, dl.lw(1.8));
         ctx.fillStyle = special.accentColor;
-        ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.font = `bold ${dl.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(
           special.specialMechanic === 'crosswind'
             ? '🌊 码头横风 · 路面湿滑'
             : '⛰ 山城坡道 · 重心漂移',
-          187.5,
-          106,
-          200
+          dl.cx,
+          topBadgeY + topBadgeH * 0.5,
+          topBadgeW - dl.s(12)
         );
       }
     }
@@ -9444,64 +10836,72 @@ export class GameCore {
     const queued = this.activeDeliveryOrders.filter((o) => !o.delivered && !o.patienceStarted);
     if (queued.length > 0 && this.departCountdown <= 0) {
       const next = queued[0];
-      const qy = this.driving.gateBanner ? 202 : 178;
+      const qy = dl.topPad + dl.s(this.driving.gateBanner ? 202 : 178);
+      const qw = Math.min(dl.stageWidth - dl.s(36), dl.s(259));
+      const qh = dl.s(22);
+      const qx = dl.cx - qw * 0.5;
       ctx.fillStyle = 'rgba(74, 44, 24, 0.28)';
       ctx.beginPath();
-      ctx.roundRect(58, qy + 2, 259, 22, 11);
+      ctx.roundRect(qx, qy + dl.s(2), qw, qh, qh * 0.5);
       ctx.fill();
-      spriteManager.drawCelPanel(ctx, 58, qy, 259, 22, 11, '#FFFDF5', '#EADBC0', 1.8);
+      spriteManager.drawCelPanel(ctx, qx, qy, qw, qh, qh * 0.5, '#FFFDF5', '#EADBC0', dl.lw(1.8));
       ctx.fillStyle = '#78553A';
-      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${dl.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`排队中 ${queued.length} 单 · 下一单：${next.customerName}（耐心未开始）`, 187.5, qy + 11, 246);
+      ctx.fillText(`排队中 ${queued.length} 单 · 下一单：${next.customerName}（耐心未开始）`, dl.cx, qy + qh * 0.5, qw - dl.s(14));
     }
 
     if (this.assistBonusActive && this.departCountdown <= 0) {
-      spriteManager.drawCelPanel(ctx, 108, 232, 159, 20, 10, '#ECFDF5', '#4ADE80', 1.8);
+      const ay = dl.topPad + dl.s(232);
+      const aw = Math.min(dl.stageWidth - dl.s(60), dl.s(159));
+      const ah = dl.s(20);
+      spriteManager.drawCelPanel(ctx, dl.cx - aw * 0.5, ay, aw, ah, ah * 0.5, '#ECFDF5', '#4ADE80', dl.lw(1.8));
       ctx.fillStyle = '#15803D';
-      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${dl.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('💪 熟练加成 · 本局 +5s', 187.5, 242);
+      ctx.fillText('💪 熟练加成 · 本局 +5s', dl.cx, ay + ah * 0.5);
     }
 
     // Optional spare strap pill button above brake circle
     if (driveMech.strap && !this.strapBound && this.strapsRemaining > 0 && this.departCountdown <= 0) {
+      const sr = dl.strapRect;
       ResourceManager.drawCandyButton(
         ctx,
-        14,
-        502,
-        90,
-        30,
+        sr.x,
+        sr.y,
+        sr.w,
+        sr.h,
         `🪢 绑带(${this.strapsRemaining})`,
         'green',
-        11,
+        dl.font(11, 9.5),
         false
       );
     }
 
     if (this.repairOfferTimer > 0 && REWARDED_AD_UNIT_ID && !this.repairAdUsed) {
-      ResourceManager.drawCandyButton(ctx, 190, 484, 150, 28, '🎬 修车保货', 'green', 10.5, false);
+      const rr = dl.repairRect;
+      ResourceManager.drawCandyButton(ctx, rr.x, rr.y, rr.w, rr.h, '🎬 修车保货', 'green', dl.font(10.5, 9), false);
     }
 
     // Auto-cruise + one context-sensitive action (L4+).
     const showContext = !levelCfg.isTutorial;
     if (showContext) {
-      const cx = 318;
-      const cy = 555;
-      const r = 40;
+      const cx = dl.contextX;
+      const cy = dl.contextY;
+      const r = dl.contextRadius;
       const action = this.getContextAction();
       const actionColor =
         this.crashTimer > 0 ? '#F87171' : action === 'horn' ? '#FACC15' : action === 'brake' ? '#F87171' : '#4ADE80';
       ctx.fillStyle = 'rgba(74, 44, 24, 0.3)';
       ctx.beginPath();
-      ctx.arc(cx, cy + 4, r, 0, Math.PI * 2);
+      ctx.arc(cx, cy + dl.s(4), r, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.fillStyle = '#FFFDF5';
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = dl.lw(3);
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fill();
@@ -9509,59 +10909,66 @@ export class GameCore {
 
       ctx.fillStyle = actionColor;
       ctx.beginPath();
-      ctx.arc(cx, cy, r - 7, 0, Math.PI * 2);
+      ctx.arc(cx, cy, Math.max(4, r - dl.s(7)), 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = 'rgba(74, 44, 24, 0.35)';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = dl.lw(2);
       ctx.stroke();
 
       if (this.contextCooldown > 0) {
         const ready = 1 - Math.min(1, this.contextCooldown / 1.1);
         ctx.strokeStyle = '#FFFDF5';
-        ctx.lineWidth = 4;
+        ctx.lineWidth = dl.lw(4);
         ctx.beginPath();
-        ctx.arc(cx, cy, r - 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ready);
+        ctx.arc(cx, cy, Math.max(4, r - dl.s(3)), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ready);
         ctx.stroke();
       }
 
       ctx.fillStyle = INK;
-      ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${dl.font(14, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(this.getContextActionLabel(), cx, cy - 2);
-      ctx.font = 'bold 7.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText('情境键', cx, cy + 19);
+      ctx.fillText(this.getContextActionLabel(), cx, cy - dl.s(2));
+      ctx.font = `bold ${dl.font(7.5, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText('情境键', cx, cy + dl.s(17));
     }
 
-    ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.lineWidth = 3;
+    ctx.font = `bold ${dl.font(12, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.lineWidth = dl.lw(3);
     ctx.strokeStyle = INK;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     const cruiseText = showContext
       ? '自动巡航 · 左右滑切道 · 点右侧情境键'
       : '自动巡航 · 左右滑切道';
-    ctx.strokeText(cruiseText, 187.5, 613);
+    ctx.strokeText(cruiseText, dl.cx, dl.cruiseY, dl.stageWidth - dl.s(24));
     ctx.fillStyle = '#FFFDF5';
-    ctx.fillText(cruiseText, 187.5, 613);
+    ctx.fillText(cruiseText, dl.cx, dl.cruiseY, dl.stageWidth - dl.s(24));
 
     // Bullet-time Pickup Popup Modal
     if (this.pendingPickup.active) {
       ctx.fillStyle = 'rgba(42, 26, 16, 0.45)';
-      ctx.fillRect(0, 0, 375, 667);
+      ctx.fillRect(0, 0, dl.w, dl.h);
 
-      ResourceManager.drawCreamPanel(ctx, 42, 232, 291, 174, 18);
+      ResourceManager.drawCreamPanel(ctx, dl.pendingX, dl.pendingY, dl.pendingW, dl.pendingH, dl.s(18));
       ctx.fillStyle = '#B45309';
-      ctx.font = 'bold 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${dl.font(17, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('🙋 街坊招手顺路寄件！', 187.5, 268);
+      ctx.fillText('🙋 街坊招手顺路寄件！', dl.cx, dl.pendingY + dl.pendingH * 0.21, dl.pendingW - dl.s(20));
 
       ctx.fillStyle = INK;
-      ctx.font = '14px sans-serif';
-      ctx.fillText(`顺路捎带新包裹，立即获得 +¥${this.pendingPickup.reward} & +2.0s`, 187.5, 304);
+      ctx.font = `${dl.font(14, 11)}px sans-serif`;
+      ctx.fillText(
+        `顺路捎带新包裹，立即获得 +¥${this.pendingPickup.reward} & +2.0s`,
+        dl.cx,
+        dl.pendingY + dl.pendingH * 0.42,
+        dl.pendingW - dl.s(28)
+      );
 
-      ResourceManager.drawCandyButton(ctx, 60, 340, 122, 44, '顺路接下', 'green', 15, false);
-      ResourceManager.drawCandyButton(ctx, 193, 340, 122, 44, '跳过', 'cream', 15, false);
+      const pa = dl.pendingAcceptRect;
+      const pr = dl.pendingRejectRect;
+      ResourceManager.drawCandyButton(ctx, pa.x, pa.y, pa.w, pa.h, '顺路接下', 'green', dl.font(15, 11), false);
+      ResourceManager.drawCandyButton(ctx, pr.x, pr.y, pr.w, pr.h, '跳过', 'cream', dl.font(15, 11), false);
     }
 
     ctx.restore();
@@ -9572,20 +10979,21 @@ export class GameCore {
    * showing approximate customer positions (前段/中段/后段 + 靠左/靠右道).
    */
   private renderDepartureCountdownOverlay(ctx: CanvasRenderingContext2D): void {
+    const dl = this.getDrivingControlsLayout();
     ctx.save();
     ctx.fillStyle = 'rgba(42, 26, 16, 0.36)';
-    ctx.fillRect(0, 114, 375, 412);
+    ctx.fillRect(0, dl.countdownTop, dl.w, dl.h - dl.countdownTop - dl.botPad);
 
     const secNum = Math.max(1, Math.ceil(this.departCountdown));
     const frac = this.departCountdown - Math.floor(this.departCountdown);
     const pulse = 1 + Math.max(0, frac - 0.65) * 0.24;
 
     // Top-center animated countdown badge
-    const dialX = 187.5;
-    const dialY = 148;
+    const dialX = dl.cx;
+    const dialY = dl.countdownPanelY - dl.s(36);
     ctx.save();
     ctx.translate(dialX, dialY);
-    ctx.scale(pulse, pulse);
+    ctx.scale(pulse * dl.sf, pulse * dl.sf);
 
     ctx.fillStyle = 'rgba(74, 44, 24, 0.32)';
     ctx.beginPath();
@@ -9617,152 +11025,153 @@ export class GameCore {
     ctx.restore();
 
     // Route Dispatch Board Panel
-    const px = 22;
-    const py = 184;
-    const pw = 331;
-    const ph = 264;
+    const px = dl.countdownPanelX;
+    const py = dl.countdownPanelY;
+    const pw = dl.countdownPanelW;
+    const ph = dl.countdownPanelH;
     const levelCfg = this.getActiveLevelConfig();
     const district = this.getActiveDistrict();
-    ResourceManager.drawCreamPanel(ctx, px, py, pw, ph, 16);
+    ResourceManager.drawCreamPanel(ctx, px, py, pw, ph, dl.s(16));
 
     ctx.fillStyle = '#B45309';
-    ctx.font = 'bold 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${dl.font(11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(
       `🗺 ${levelCfg.name} · 目标送达 ≥ ${levelCfg.goalDeliveries} 单`,
-      187.5,
-      py + 17,
-      pw - 24
+      dl.cx,
+      py + dl.s(17),
+      pw - dl.s(24)
     );
 
     // Subtle 3-lane vertical street schematic behind the order pins
-    const mapX = px + 14;
-    const mapY = py + 32;
-    const mapW = pw - 28;
-    const mapH = 188;
+    const mapX = px + dl.s(14);
+    const mapY = py + dl.s(30);
+    const mapW = pw - dl.s(28);
+    const mapH = Math.max(dl.s(80), ph - dl.s(64));
     ctx.fillStyle = '#F5EBDC';
     ctx.strokeStyle = '#D6C2A3';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = dl.lw(1.6);
     ctx.beginPath();
-    ctx.roundRect(mapX, mapY, mapW, mapH, 10);
+    ctx.roundRect(mapX, mapY, mapW, mapH, dl.s(10));
     ctx.fill();
     ctx.stroke();
 
     // Center dashed lane divider (Left street vs Right street)
     ctx.strokeStyle = 'rgba(140, 98, 57, 0.35)';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = dl.lw(1.5);
+    ctx.setLineDash([dl.s(4), dl.s(4)]);
     ctx.beginPath();
-    ctx.moveTo(mapX + mapW * 0.5, mapY + 20);
-    ctx.lineTo(mapX + mapW * 0.5, mapY + mapH - 6);
+    ctx.moveTo(mapX + mapW * 0.5, mapY + dl.s(20));
+    ctx.lineTo(mapX + mapW * 0.5, mapY + mapH - dl.s(6));
     ctx.stroke();
     ctx.setLineDash([]);
 
     // Lane header labels
     ctx.fillStyle = '#8C6239';
-    ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${dl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('← 左侧车道门面', mapX + 10, mapY + 12);
+    ctx.fillText('← 左侧车道门面', mapX + dl.s(10), mapY + dl.s(12));
     ctx.textAlign = 'right';
-    ctx.fillText('右侧车道门面 →', mapX + mapW - 10, mapY + 12);
+    ctx.fillText('右侧车道门面 →', mapX + mapW - dl.s(10), mapY + dl.s(12));
 
     // Plot each packed order onto its approximate wave (前段 / 中段 / 后段) and side (左 / 右)
     const waveLabels = ['前段 · 约120m', '中段 · 约260m', '后段 · 约400m', '末段 · 约520m'];
     const waveCount = Math.max(1, Math.min(4, Math.ceil(this.activeDeliveryOrders.length / 2)));
-    const rowH = (mapH - 26) / waveCount;
+    const rowH = (mapH - dl.s(24)) / waveCount;
 
     for (let w = 0; w < waveCount; w++) {
-      const rowY = mapY + 24 + w * rowH;
+      const rowY = mapY + dl.s(22) + w * rowH;
       if (w > 0) {
         ctx.strokeStyle = 'rgba(140, 98, 57, 0.16)';
-        ctx.lineWidth = 1;
+        ctx.lineWidth = dl.lw(1);
         ctx.beginPath();
-        ctx.moveTo(mapX + 8, rowY);
-        ctx.lineTo(mapX + mapW - 8, rowY);
+        ctx.moveTo(mapX + dl.s(8), rowY);
+        ctx.lineTo(mapX + mapW - dl.s(8), rowY);
         ctx.stroke();
       }
       ctx.fillStyle = 'rgba(140, 98, 57, 0.72)';
-      ctx.font = 'bold 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${dl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(waveLabels[w] || `第${w + 1}段`, mapX + mapW * 0.5, rowY + 9);
+      ctx.fillText(waveLabels[w] || `第${w + 1}段`, mapX + mapW * 0.5, rowY + dl.s(8));
     }
 
     for (let i = 0; i < this.activeDeliveryOrders.length; i++) {
       const order = this.activeDeliveryOrders[i];
       const wIdx = order.waveIndex ?? Math.floor(i / 2);
       const isLeft = (order.plannedLane ?? (i % 2 === 0 ? 0 : 2)) === 0;
-      const cardW = (mapW - 26) * 0.5;
-      const cardH = Math.min(38, Math.max(24, rowH - 16));
-      const cx = isLeft ? mapX + 8 : mapX + mapW - cardW - 8;
-      const cy = mapY + 24 + wIdx * rowH + 14;
+      const cardW = (mapW - dl.s(24)) * 0.5;
+      const cardH = Math.min(dl.s(38), Math.max(dl.s(20), rowH - dl.s(15)));
+      const cx = isLeft ? mapX + dl.s(8) : mapX + mapW - cardW - dl.s(8);
+      const cy = mapY + dl.s(22) + wIdx * rowH + dl.s(13);
       const colInfo = ROUTE_COLOR_NAMES[order.routeColor];
       const urg = order.urgency ?? 'normal';
 
       ctx.fillStyle = urg === 'express' ? '#FEF2F2' : urg === 'priority' ? '#FFFBEB' : '#FFFDF5';
       ctx.strokeStyle = urg === 'express' ? '#DC2626' : urg === 'priority' ? '#D97706' : isLeft ? '#0284C7' : '#D97706';
-      ctx.lineWidth = urg !== 'normal' ? 2.1 : 1.6;
+      ctx.lineWidth = dl.lw(urg !== 'normal' ? 2.1 : 1.6);
       ctx.beginPath();
-      ctx.roundRect(cx, cy, cardW, cardH, 8);
+      ctx.roundRect(cx, cy, cardW, cardH, dl.s(8));
       ctx.fill();
       ctx.stroke();
 
       // Route color dot
       ctx.fillStyle = urg === 'express' ? '#DC2626' : colInfo.primary;
       ctx.beginPath();
-      ctx.arc(cx + 9, cy + cardH * 0.5, 4, 0, Math.PI * 2);
+      ctx.arc(cx + dl.s(9), cy + cardH * 0.5, dl.s(3.8), 0, Math.PI * 2);
       ctx.fill();
 
       const urgPrefix = urg === 'express' ? '⚡' : urg === 'priority' ? '★' : '';
       ctx.textAlign = 'left';
       ctx.fillStyle = urg === 'express' ? '#B91C1C' : INK;
-      ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${dl.font(10, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.fillText(
         `${isLeft ? '←' : ''} ${urgPrefix}${order.destLabel}${!isLeft ? ' →' : ''}`,
-        cx + 16,
+        cx + dl.s(15),
         cy + cardH * 0.34,
-        cardW - 20
+        cardW - dl.s(18)
       );
 
       ctx.fillStyle = urg !== 'normal' ? '#B45309' : '#6B4226';
-      ctx.font = '8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `${dl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.fillText(
         `${order.parcelName} · 限${Math.ceil(order.patience)}s`,
-        cx + 16,
+        cx + dl.s(15),
         cy + cardH * 0.72,
-        cardW - 20
+        cardW - dl.s(18)
       );
     }
 
     // Bottom safety + district rule + weather note inside panel
     const weatherMod = WEATHER_MODIFIERS[this.weather];
     ctx.fillStyle = '#15803D';
-    ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${dl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.fillText(
       levelCfg.level === 3
         ? '📦 本关注意黄色【顺路揽件】!'
         : `🛡 ${district.name} (${district.badgeText})`,
-      px + 14,
-      py + ph - 16,
-      192
+      px + dl.s(14),
+      py + ph - dl.s(14),
+      pw * 0.56
     );
 
     ctx.fillStyle = '#92400E';
     ctx.textAlign = 'right';
-    ctx.fillText(`首发: ${weatherMod.label}`, px + pw - 14, py + ph - 16);
+    ctx.fillText(`首发: ${weatherMod.label}`, px + pw - dl.s(14), py + ph - dl.s(14), pw * 0.38);
 
     // Optional early departure button ("立即出发 →")
     const canSkip = this.departCountdown <= 4.65;
+    const sk = dl.countdownSkipRect;
     ResourceManager.drawCandyButton(
       ctx,
-      103.5,
-      458,
-      168,
-      42,
+      sk.x,
+      sk.y,
+      sk.w,
+      sk.h,
       '立即出发 →',
       canSkip ? 'green' : 'gray',
-      15,
+      dl.font(15, 11),
       false
     );
 
@@ -9815,8 +11224,10 @@ export class GameCore {
       squashY = 1 - turnSquash * 0.35;
     }
 
+    const ws = viewportAdapter.worldScale;
     ctx.save();
     ctx.translate(x, y);
+    ctx.scale(ws, ws);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     if (this.crashTimer > 0) {
@@ -10692,149 +12103,139 @@ export class GameCore {
   }
 
   private renderPausedOverlay(ctx: CanvasRenderingContext2D): void {
+    const pm = this.getPausedModalLayout();
     ctx.save();
     ctx.fillStyle = 'rgba(24, 15, 9, 0.72)';
-    ctx.fillRect(0, 0, 375, 667);
+    ctx.fillRect(0, 0, pm.w, pm.h);
 
-    // Outer warm dark-espresso modal matching reference layout
-    const px = 24;
-    const py = 114;
-    const pw = 327;
-    const ph = 344;
+    const { px, py, pw, ph, resumeRect, muteRect, motionRect, repackRect, lobbyRect } = pm;
+    const modalR = pm.s(22);
 
     ctx.fillStyle = 'rgba(15, 9, 5, 0.55)';
     ctx.beginPath();
-    ctx.roundRect(px + 2, py + 5, pw, ph, 22);
+    ctx.roundRect(px + pm.s(2), py + pm.s(5), pw, ph, modalR);
     ctx.fill();
 
     ctx.fillStyle = '#3B2416';
     ctx.strokeStyle = '#FFF7E0';
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = pm.lw(2.4);
     ctx.beginPath();
-    ctx.roundRect(px, py, pw, ph, 22);
+    ctx.roundRect(px, py, pw, ph, modalR);
     ctx.fill();
     ctx.stroke();
 
     // Top overlapping badge: "配送暂停"
+    const badgeW = Math.min(pw * 0.56, pm.s(150));
+    const badgeH = pm.s(34);
     ctx.fillStyle = '#6B3A18';
     ctx.strokeStyle = '#F59E0B';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = pm.lw(2);
     ctx.beginPath();
-    ctx.roundRect(112.5, py - 18, 150, 36, 18);
+    ctx.roundRect(pm.cx - badgeW * 0.5, py - badgeH * 0.5, badgeW, badgeH, badgeH * 0.5);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#FACC15';
-    ctx.font = 'bold 16px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${pm.font(16, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('配送暂停', 187.5, py);
+    ctx.fillText('配送暂停', pm.cx, py);
 
     // Primary CTA: "▶ 继续派送"
-    const bx = 44;
-    const bw = 287;
-    const by = 148;
-    const bh = 52;
+    const resumeR = resumeRect.h * 0.5;
     ctx.fillStyle = '#FFF3DC';
     ctx.beginPath();
-    ctx.roundRect(bx, by + 3, bw, bh, 26);
+    ctx.roundRect(resumeRect.x, resumeRect.y + pm.s(3), resumeRect.w, resumeRect.h, resumeR);
     ctx.fill();
 
-    const ctaGrad = ctx.createLinearGradient(0, by, 0, by + bh);
+    const ctaGrad = ctx.createLinearGradient(0, resumeRect.y, 0, resumeRect.y + resumeRect.h);
     ctaGrad.addColorStop(0, '#FB923C');
     ctaGrad.addColorStop(1, '#EA580C');
     ctx.fillStyle = ctaGrad;
     ctx.strokeStyle = '#FFF7E0';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = pm.lw(2.2);
     ctx.beginPath();
-    ctx.roundRect(bx, by, bw, bh, 26);
+    ctx.roundRect(resumeRect.x, resumeRect.y, resumeRect.w, resumeRect.h, resumeR);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#FFFFFF';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 3.5;
-    ctx.font = 'bold 20px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.strokeText('▶  继续派送', 187.5, by + bh * 0.52);
-    ctx.fillText('▶  继续派送', 187.5, by + bh * 0.52);
+    ctx.lineWidth = pm.lw(3.5);
+    ctx.font = `bold ${pm.font(20, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.strokeText('▶  继续派送', pm.cx, resumeRect.y + resumeRect.h * 0.52);
+    ctx.fillText('▶  继续派送', pm.cx, resumeRect.y + resumeRect.h * 0.52);
 
-    // Explicit switch semantics avoid the ambiguity of a "mute" label plus 开/关.
-    // 声音: 开 = audible, 关 = muted. 减弱动效: 开 = reduced motion active.
-    const toggles: Array<{
-      x: number;
-      y: number;
-      icon: string;
-      label: string;
-      enabled: boolean;
-    }> = [
-      { x: 44, y: 214, icon: '🔊', label: '声音', enabled: !platform.getMuted() },
-      { x: 193, y: 214, icon: '≈', label: '减弱动效', enabled: platform.getReducedMotion() },
+    // Explicit switch semantics: 声音 (开=audible), 减弱动效 (开=reduced motion active)
+    const toggles = [
+      { rect: muteRect, icon: '🔊', label: '声音', enabled: !platform.getMuted() },
+      { rect: motionRect, icon: '≈', label: '减弱动效', enabled: platform.getReducedMotion() },
     ];
 
     for (const item of toggles) {
-      const tw = 138;
-      const th = 68;
+      const { x, y, w, h } = item.rect;
       ctx.fillStyle = '#4A2E1B';
       ctx.strokeStyle = item.enabled ? '#F59E0B' : '#78553A';
-      ctx.lineWidth = item.enabled ? 2 : 1.5;
+      ctx.lineWidth = pm.lw(item.enabled ? 2 : 1.5);
       ctx.beginPath();
-      ctx.roundRect(item.x, item.y, tw, th, 14);
+      ctx.roundRect(x, y, w, h, pm.s(14));
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#FFFDF5';
-      ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${pm.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(`${item.icon} ${item.label}`, item.x + tw * 0.5, item.y + 23);
+      ctx.fillText(`${item.icon} ${item.label}`, x + w * 0.5, y + h * 0.34, w - pm.s(10));
 
-      // Pill status indicator ("开" / "关")
-      const pillW = 68;
-      const pillH = 21;
-      const pillX = item.x + (tw - pillW) * 0.5;
-      const pillY = item.y + 39;
+      const pillW = Math.min(w * 0.62, pm.s(68));
+      const pillH = Math.min(h * 0.34, pm.s(21));
+      const pillX = x + (w - pillW) * 0.5;
+      const pillY = y + h * 0.57;
       ctx.fillStyle = item.enabled ? '#16A34A' : '#52647A';
       ctx.beginPath();
       ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(item.enabled ? '开' : '关', item.x + tw * 0.5, pillY + pillH * 0.53);
+      ctx.font = `bold ${pm.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(item.enabled ? '开' : '关', x + w * 0.5, pillY + pillH * 0.53);
     }
 
     // Secondary pill button: "↻ 重新装车"
     ctx.fillStyle = '#4A2E1B';
     ctx.strokeStyle = '#D97706';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = pm.lw(2);
     ctx.beginPath();
-    ctx.roundRect(44, 300, 287, 46, 23);
+    ctx.roundRect(repackRect.x, repackRect.y, repackRect.w, repackRect.h, repackRect.h * 0.5);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#FFFDF5';
-    ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('↻  重新装车', 187.5, 324);
+    ctx.font = `bold ${pm.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText('↻  重新装车', pm.cx, repackRect.y + repackRect.h * 0.52);
 
     // Run progress summary text
+    const infoY = (repackRect.y + repackRect.h + lobbyRect.y) * 0.5;
     ctx.fillStyle = '#D6C2A3';
-    ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${pm.font(12, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.fillText(
       `本趟收益 ¥${this.getRunTotal()} · 已送 ${this.runDeliveries}/${this.runTotalOrders} 单`,
-      187.5,
-      366
+      pm.cx,
+      infoY,
+      pw - pm.s(24)
     );
 
     // Bottom button: "返回老街大厅"
-    const botGrad = ctx.createLinearGradient(0, 386, 0, 432);
+    const botGrad = ctx.createLinearGradient(0, lobbyRect.y, 0, lobbyRect.y + lobbyRect.h);
     botGrad.addColorStop(0, '#5B6C82');
     botGrad.addColorStop(1, '#3D4C5F');
     ctx.fillStyle = botGrad;
     ctx.strokeStyle = '#78553A';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = pm.lw(2);
     ctx.beginPath();
-    ctx.roundRect(84, 386, 207, 46, 14);
+    ctx.roundRect(lobbyRect.x, lobbyRect.y, lobbyRect.w, lobbyRect.h, pm.s(14));
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('返回老街大厅', 187.5, 410);
+    ctx.font = `bold ${pm.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText('返回老街大厅', pm.cx, lobbyRect.y + lobbyRect.h * 0.52);
 
     ctx.restore();
   }
@@ -10872,46 +12273,45 @@ export class GameCore {
   }
 
   private renderSummary(ctx: CanvasRenderingContext2D): void {
+    const sm = this.getSummaryLayout();
     const bg = ResourceManager.getStreetBackdrop(this.phase);
     if (bg) this.drawFullBleedBackdrop(ctx, bg);
-    const letterboxY = platform.getLetterboxLogicalY();
     ctx.fillStyle = 'rgba(42, 26, 16, 0.55)';
-    ctx.fillRect(0, -letterboxY, 375, 667 + letterboxY * 2);
+    ctx.fillRect(0, 0, sm.w, sm.h);
 
-    // Thermal Express Receipt Card ("热敏纸快递面单")
-    const rx = 30;
-    const ry = 62;
-    const rw = 315;
-    const rh = 382;
+    const { rx, ry, rw, rh, posterBtnRect, adBtnRect, nextBtnRect, lobbyBtnRect } = sm;
+    const ky = rh / 382;
+    const jagStep = Math.max(8, sm.s(15));
+    const jagDepth = Math.max(3, Math.min(sm.s(6), 6 * ky));
 
     ctx.save();
     ctx.fillStyle = 'rgba(42, 26, 16, 0.3)';
-    ctx.fillRect(rx + 4, ry + 6, rw, rh);
+    ctx.fillRect(rx + sm.s(4), ry + sm.s(6), rw, rh);
 
     ctx.fillStyle = '#FFFDF7';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = sm.lw(2.5);
     ctx.beginPath();
     ctx.moveTo(rx, ry);
-    // Jagged perforated receipt top edge
-    for (let x = rx; x < rx + rw; x += 15) {
-      ctx.lineTo(x + 7.5, ry + 6);
-      ctx.lineTo(x + 15, ry);
+    for (let x = rx; x < rx + rw; x += jagStep) {
+      const nextX = Math.min(rx + rw, x + jagStep);
+      ctx.lineTo((x + nextX) * 0.5, ry + jagDepth);
+      ctx.lineTo(nextX, ry);
     }
     ctx.lineTo(rx + rw, ry + rh);
-    for (let x = rx + rw; x > rx; x -= 15) {
-      ctx.lineTo(x - 7.5, ry + rh - 6);
-      ctx.lineTo(x - 15, ry + rh);
+    for (let x = rx + rw; x > rx; x -= jagStep) {
+      const prevX = Math.max(rx, x - jagStep);
+      ctx.lineTo((x + prevX) * 0.5, ry + rh - jagDepth);
+      ctx.lineTo(prevX, ry + rh);
     }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Receipt Header
     const levelCfg = this.getActiveLevelConfig();
     const district = this.getActiveDistrict();
     ctx.fillStyle = INK;
-    ctx.font = 'bold 20px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${Math.max(12, Math.min(sm.font(20, 14), 20 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.fillText(
       this.challengeMode
@@ -10927,54 +12327,53 @@ export class GameCore {
           : this.levelPassed
             ? `第 ${levelCfg.level} 关 通关！`
             : `第 ${levelCfg.level} 关 未达标`,
-      187.5,
-      ry + 35
+      sm.cx,
+      ry + 35 * ky,
+      rw - sm.s(24)
     );
 
     ctx.fillStyle = this.levelPassed ? '#15803D' : '#B91C1C';
-    ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11, 9), 11 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.fillText(
       `${levelCfg.name} · ${district.name} (${this.runDeliveries}/${levelCfg.goalDeliveries}单)`,
-      187.5,
-      ry + 55,
-      rw - 28
+      sm.cx,
+      ry + 55 * ky,
+      rw - sm.s(28)
     );
 
-    // Dashed tear line
-    ctx.setLineDash([5, 5]);
+    ctx.setLineDash([sm.s(5), sm.s(5)]);
     ctx.strokeStyle = '#D6C2A3';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = sm.lw(1.5);
     ctx.beginPath();
-    ctx.moveTo(rx + 18, ry + 72);
-    ctx.lineTo(rx + rw - 18, ry + 72);
+    ctx.moveTo(rx + sm.s(18), ry + 72 * ky);
+    ctx.lineTo(rx + rw - sm.s(18), ry + 72 * ky);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Peak Cargo Tower Silhouette Badge on left margin of receipt header
-    this.drawSummaryTowerSilhouette(ctx, rx + 40, ry + 132);
+    const silScale = Math.max(0.55, Math.min(sm.sf, ky * 1.08));
+    this.drawSummaryTowerSilhouette(ctx, rx + Math.max(sm.s(36), rw * 0.13), ry + 132 * ky, silScale);
 
-    // Big Total Payout
     ctx.fillStyle = '#D97706';
-    ctx.font = '900 34px sans-serif';
-    ctx.fillText(`+¥${this.getRunTotal()}`, 196, ry + 110);
+    ctx.font = `900 ${Math.max(18, Math.min(sm.font(34, 22), 34 * ky))}px sans-serif`;
+    ctx.fillText(`+¥${this.getRunTotal()}`, sm.cx + sm.s(8), ry + 110 * ky);
 
-    // 超时评级：三颗星（准时评价）
+    const starR = Math.max(4.5, Math.min(sm.s(8), 8 * ky));
+    const starStep = starR * 3.1;
     for (let i = 0; i < 3; i++) {
-      this.drawRatingStar(ctx, 196 + (i - 1) * 25, ry + 132, 8, i < this.runRating);
+      this.drawRatingStar(ctx, sm.cx + sm.s(8) + (i - 1) * starStep, ry + 132 * ky, starR, i < this.runRating);
     }
 
     ctx.fillStyle = '#6B4226';
-    ctx.font = 'bold 11.5px sans-serif';
+    ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
     const catchTxt = this.towerCatchCount > 0 ? ` · 扑救 ${this.towerCatchCount}次` : '';
     const pickupTxt = this.runRoadPickups > 0 ? ` · 临时单 ${this.runRoadPickups}` : '';
     ctx.fillText(
       `送达 ${this.runDeliveries} 单 · 连击 ${this.maxCombo}${catchTxt}${pickupTxt}`,
-      187.5,
-      ry + 154,
-      rw - 24
+      sm.cx,
+      ry + 154 * ky,
+      rw - sm.s(24)
     );
 
-    // Itemized Breakdown Rows
     const rows: [string, string][] = [
       ['基础运费收入', `¥${this.runFreightEarned}`],
       ['顺路/小费/防护奖', `¥${this.runTipEarned}`],
@@ -10993,6 +12392,8 @@ export class GameCore {
       rows.push(['节日限定奖励', `+¥${this.runFestivalReward}`]);
     }
     rows.push(['装车填满率', `${Math.round(this.packingStats.fillRatio * 100)}%`]);
+    rows.push(['本局货塔', `${this.runTowerUnits} 格 · ${this.runParcelCount} 件`]);
+    rows.push(['今日最佳', `${this.todayBestTowerUnits} 格 · ${this.todayMaxTower} 件`]);
     if (
       this.runCargoLoss > 0 ||
       this.towerLostCount > 0 ||
@@ -11008,69 +12409,93 @@ export class GameCore {
     }
     rows.push([`准时评价 ${this.runRatingLabel} 级`, `+¥${this.runRatingBonus}`]);
 
-    const rowSpacing = rows.length >= 9 ? 13 : rows.length >= 8 ? 15 : rows.length >= 6 ? 17.5 : 21;
+    const hasBadge =
+      this.newlyUnlockedNames.length > 0 ||
+      (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode);
+    const rowsTop = ry + 174 * ky;
+    const rowsBottom = ry + (hasBadge ? 286 : 326) * ky;
+    const rowSpacing = Math.min(sm.s(21), (rowsBottom - rowsTop) / Math.max(1, rows.length));
+    const rowFont = Math.max(8, Math.min(sm.font(13, 9), rowSpacing * 0.78));
+    const rowPadX = Math.max(sm.s(18), rw * 0.08);
     rows.forEach(([label, val], idx) => {
-      const y = ry + 176 + idx * rowSpacing;
+      const y = rowsTop + idx * rowSpacing;
       ctx.textAlign = 'left';
       ctx.fillStyle = '#6B4226';
-      ctx.font = '13px sans-serif';
-      ctx.fillText(label, rx + 26, y);
+      ctx.font = `${rowFont}px sans-serif`;
+      ctx.fillText(label, rx + rowPadX, y, rw * 0.54);
       ctx.textAlign = 'right';
       ctx.fillStyle = INK;
-      ctx.font = 'bold 13px sans-serif';
-      ctx.fillText(val, rx + rw - 26, y);
+      ctx.font = `bold ${rowFont}px sans-serif`;
+      ctx.fillText(val, rx + rw - rowPadX, y, rw * 0.42);
     });
 
-    // Newly unlocked neighbor OR Level unlock celebration badge
     if (this.newlyUnlockedNames.length > 0) {
+      const badgeH = Math.max(18, 30 * ky);
+      const badgeY = ry + 292 * ky;
       ctx.fillStyle = '#DCFCE7';
       ctx.strokeStyle = '#16A34A';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = sm.lw(1.5);
       ctx.beginPath();
-      ctx.roundRect(rx + 22, ry + 292, rw - 44, 30, 8);
+      ctx.roundRect(rx + sm.s(18), badgeY, rw - sm.s(36), badgeH, sm.s(8));
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#15803D';
-      ctx.font = 'bold 12px sans-serif';
+      ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(12, 9), 12 * ky))}px sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(`🎉 解锁街坊图鉴：${this.newlyUnlockedNames.join('、')}`, 187.5, ry + 311);
+      ctx.fillText(
+        `🎉 解锁街坊图鉴：${this.newlyUnlockedNames.join('、')}`,
+        sm.cx,
+        badgeY + badgeH * 0.64,
+        rw - sm.s(46)
+      );
     } else if (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode) {
+      const badgeH = Math.max(18, 30 * ky);
+      const badgeY = ry + 292 * ky;
       ctx.fillStyle = '#FEF3C7';
       ctx.strokeStyle = '#D97706';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = sm.lw(1.5);
       ctx.beginPath();
-      ctx.roundRect(rx + 22, ry + 292, rw - 44, 30, 8);
+      ctx.roundRect(rx + sm.s(18), badgeY, rw - sm.s(36), badgeH, sm.s(8));
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#92400E';
-      ctx.font = 'bold 11.5px sans-serif';
+      ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.fillText(
         levelCfg.level === 3
           ? '🎓 新手毕业！第4关起开启三维递增正常挑战！'
           : `🔓 已解锁第 ${levelCfg.level + 1} 关 · 难度升级`,
-        187.5,
-        ry + 311
+        sm.cx,
+        badgeY + badgeH * 0.64,
+        rw - sm.s(46)
       );
     }
 
-    // Barcode strip at receipt bottom
+    const barMargin = Math.min(rw * 0.22, sm.s(65));
+    const barStep = Math.max(3, sm.s(6));
+    const barH = Math.max(8, 22 * ky);
+    const barY = ry + 332 * ky;
     ctx.fillStyle = INK;
-    for (let bx = rx + 65; bx < rx + rw - 65; bx += 6) {
-      ctx.fillRect(bx, ry + 332, bx % 12 === 0 ? 3 : 1.5, 22);
+    for (let bx = rx + barMargin; bx < rx + rw - barMargin; bx += barStep) {
+      ctx.fillRect(
+        bx,
+        barY,
+        Math.round(bx) % 2 === 0 ? sm.s(3) : sm.s(1.5),
+        barH
+      );
     }
 
-    // Red/Green Rubber Stamp ("通关!" / "重跑")
     ctx.save();
-    ctx.translate(299, ry + 96);
+    const stampR = Math.max(14, Math.min(sm.s(25), 25 * ky));
+    ctx.translate(rx + rw - sm.s(44), ry + 96 * ky);
     ctx.rotate(-0.22);
     ctx.strokeStyle = this.levelPassed ? 'rgba(22, 163, 74, 0.85)' : 'rgba(220, 38, 38, 0.82)';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = sm.lw(3);
     ctx.beginPath();
-    ctx.arc(0, 0, 25, 0, Math.PI * 2);
+    ctx.arc(0, 0, stampR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = this.levelPassed ? 'rgba(22, 163, 74, 0.9)' : 'rgba(220, 38, 38, 0.85)';
-    ctx.font = 'bold 13px sans-serif';
+    ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(13, 9.5), stampR * 0.52))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(this.levelPassed ? `${this.runRatingLabel} 通关` : '未达标', 0, 0);
@@ -11078,36 +12503,67 @@ export class GameCore {
 
     ctx.restore();
 
-    // Bottom Buttons
-    ResourceManager.drawCandyButton(ctx, 44, 452, 287, 42, '📜 晒老街快递小票 (长条幽默账单)', 'gold', 14.5, false);
-
-    const adEnabled = REWARDED_AD_UNIT_ID.length > 0;
-    if (adEnabled && !this.adBonusClaimed) {
-      ResourceManager.drawCandyButton(ctx, 44, 500, 287, 40, '🎬 看广告 · 本单小费 +60%', 'cream', 13.5, false);
-    }
-    const actionY = adEnabled && !this.adBonusClaimed ? 548 : 504;
     ResourceManager.drawCandyButton(
       ctx,
-      44,
-      actionY,
-      158,
-      50,
-      this.challengeMode ? '再冲一局' : this.isFestivalChallenge ? '再跑一局' : this.levelPassed ? `第 ${this.currentLevel + 1} 关 →` : '重玩本关',
-      'green',
-      16,
+      posterBtnRect.x,
+      posterBtnRect.y,
+      posterBtnRect.w,
+      posterBtnRect.h,
+      '📜 晒老街快递小票 (长条幽默账单)',
+      'gold',
+      sm.font(14, 10.5),
       false
     );
-    ResourceManager.drawCandyButton(ctx, 212, actionY, 119, 50, '回老街', 'cream', 15.5, false);
 
-    // If receipt poster modal is open, overlay full-screen humorous waybill
+    if (sm.adEnabled) {
+      ResourceManager.drawCandyButton(
+        ctx,
+        adBtnRect.x,
+        adBtnRect.y,
+        adBtnRect.w,
+        adBtnRect.h,
+        '🎬 看广告 · 本单小费 +60%',
+        'cream',
+        sm.font(13.5, 10),
+        false
+      );
+    }
+    ResourceManager.drawCandyButton(
+      ctx,
+      nextBtnRect.x,
+      nextBtnRect.y,
+      nextBtnRect.w,
+      nextBtnRect.h,
+      this.challengeMode
+        ? '再冲一局'
+        : this.isFestivalChallenge
+          ? '再跑一局'
+          : this.levelPassed
+            ? `第 ${this.currentLevel + 1} 关 →`
+            : '重玩本关',
+      'green',
+      sm.font(16, 12),
+      false
+    );
+    ResourceManager.drawCandyButton(
+      ctx,
+      lobbyBtnRect.x,
+      lobbyBtnRect.y,
+      lobbyBtnRect.w,
+      lobbyBtnRect.h,
+      '回老街',
+      'cream',
+      sm.font(15.5, 11.5),
+      false
+    );
+
     if (this.showReceiptPoster) {
       this.renderReceiptPoster(ctx);
     }
   }
 
   private getComedicReceiptTitle(): { title: string; tag: string; quip: string } {
-    const tower = Math.max(this.towerMaxLayers, this.todayMaxTower);
-    if (tower >= 8) {
+    if (this.runTowerUnits >= 7) {
       return {
         title: '危楼建筑大师',
         tag: '物理引擎受害者',
@@ -11164,201 +12620,280 @@ export class GameCore {
   }
 
   private renderReceiptPoster(ctx: CanvasRenderingContext2D): void {
+    const rp = this.getReceiptPosterLayout();
     ctx.save();
-    // Dimmed dark background
     ctx.fillStyle = 'rgba(24, 14, 8, 0.88)';
-    ctx.fillRect(0, 0, 375, 667);
+    ctx.fillRect(0, 0, rp.w, rp.h);
 
-    // Thermal paper body
-    const px = 24;
-    const py = 48;
-    const pw = 327;
-    const ph = 488;
+    const { px, py, pw, ph, closeRect, shareBtnRect, saveBtnRect } = rp;
+    const ky = ph / 488;
+    const jagStep = Math.max(8, rp.s(15));
+    const jagDepth = Math.max(2.5, Math.min(rp.s(5), 5 * ky));
 
-    // Drop shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-    ctx.fillRect(px + 4, py + 6, pw, ph);
+    ctx.fillRect(px + rp.s(4), py + rp.s(6), pw, ph);
 
-    // Cream thermal receipt paper with jagged perforated edges
     ctx.fillStyle = '#FFFDF7';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = rp.lw(2.5);
     ctx.beginPath();
     ctx.moveTo(px, py);
-    for (let x = px; x < px + pw; x += 15) {
-      ctx.lineTo(x + 7.5, py + 5);
-      ctx.lineTo(x + 15, py);
+    for (let x = px; x < px + pw; x += jagStep) {
+      const nextX = Math.min(px + pw, x + jagStep);
+      ctx.lineTo((x + nextX) * 0.5, py + jagDepth);
+      ctx.lineTo(nextX, py);
     }
     ctx.lineTo(px + pw, py + ph);
-    for (let x = px + pw; x > px; x -= 15) {
-      ctx.lineTo(x - 7.5, py + ph - 5);
-      ctx.lineTo(x - 15, py + ph);
+    for (let x = px + pw; x > px; x -= jagStep) {
+      const prevX = Math.max(px, x - jagStep);
+      ctx.lineTo((x + prevX) * 0.5, py + ph - jagDepth);
+      ctx.lineTo(prevX, py + ph);
     }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
     // Close button (✖) at top right
-    spriteManager.drawCelPanel(ctx, px + pw - 34, py + 12, 26, 26, 8, '#FEE2E2', '#DC2626', 1.8);
+    spriteManager.drawCelPanel(
+      ctx,
+      closeRect.x,
+      closeRect.y,
+      closeRect.w,
+      closeRect.h,
+      rp.s(8),
+      '#FEE2E2',
+      '#DC2626',
+      rp.lw(1.8)
+    );
     ctx.fillStyle = '#DC2626';
-    ctx.font = 'bold 15px sans-serif';
+    ctx.font = `bold ${rp.font(15, 11)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('✕', px + pw - 21, py + 25);
+    ctx.fillText('✕', closeRect.x + closeRect.w * 0.5, closeRect.y + closeRect.h * 0.52);
 
     // Receipt Brand Header
     ctx.fillStyle = '#B45309';
-    ctx.font = '900 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `900 ${Math.max(9, Math.min(rp.font(12, 9.5), 12 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('★ 老街速递 · 骑手练习账单 ★', 187.5, py + 24);
+    ctx.fillText('★ 老街速递 · 骑手练习账单 ★', rp.cx, py + 24 * ky, pw - rp.s(84));
 
     ctx.fillStyle = '#78553A';
-    ctx.font = '10px sans-serif';
-    ctx.fillText(`单号: EXP-${this.todayDate.replace(/-/g, '')}-${1000 + (this.todayRuns % 9000)} · 真实签收`, 187.5, py + 40);
+    ctx.font = `${Math.max(8, Math.min(rp.font(10, 8.5), 10 * ky))}px sans-serif`;
+    ctx.fillText(
+      `单号: EXP-${this.todayDate.replace(/-/g, '')}-${1000 + (this.todayRuns % 9000)} · 真实签收`,
+      rp.cx,
+      py + 40 * ky,
+      pw - rp.s(40)
+    );
 
-    // Barcode lines
-    for (let bx = px + 40; bx < px + pw - 40; bx += 5) {
-      ctx.fillStyle = bx % 10 === 0 ? INK : '#8C6239';
-      ctx.fillRect(bx, py + 48, bx % 15 === 0 ? 2.5 : 1.2, 14);
+    const barMargin = Math.min(pw * 0.14, rp.s(40));
+    const barStep = Math.max(3, rp.s(5));
+    const barH = Math.max(6, 14 * ky);
+    for (let bx = px + barMargin; bx < px + pw - barMargin; bx += barStep) {
+      ctx.fillStyle = Math.round(bx) % 2 === 0 ? INK : '#8C6239';
+      ctx.fillRect(bx, py + 48 * ky, Math.round(bx) % 3 === 0 ? rp.s(2.5) : rp.s(1.2), barH);
     }
 
-    // Dashed line
-    ctx.setLineDash([4, 4]);
+    ctx.setLineDash([rp.s(4), rp.s(4)]);
     ctx.strokeStyle = '#D6C2A3';
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = rp.lw(1.4);
     ctx.beginPath();
-    ctx.moveTo(px + 14, py + 70);
-    ctx.lineTo(px + pw - 14, py + 70);
+    ctx.moveTo(px + rp.s(14), py + 70 * ky);
+    ctx.lineTo(px + pw - rp.s(14), py + 70 * ky);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Comedic Headline Section
     const funny = this.getComedicReceiptTitle();
-    const towerLayers = Math.max(this.towerMaxLayers, this.todayMaxTower);
     ctx.fillStyle = INK;
-    ctx.font = '900 15px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `900 ${Math.max(10, Math.min(rp.font(13.5, 10), 13.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(`当前骑手：${this.getPlayerShareName()} · 货塔 ${towerLayers} 层`, 187.5, py + 92);
+    ctx.fillText(
+      `当前骑手：${this.getPlayerShareName()}（${funny.title}）`,
+      rp.cx,
+      py + 86 * ky,
+      pw - rp.s(28)
+    );
 
-    ctx.fillStyle = '#D97706';
-    ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`（${funny.title}）`, 187.5, py + 110);
+    ctx.fillStyle = '#B45309';
+    ctx.font = `bold ${Math.max(9.5, Math.min(rp.font(12, 9.5), 12 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText(
+      `本局货塔 ${this.runTowerUnits} 格 · ${this.runParcelCount} 件`,
+      rp.cx,
+      py + 102 * ky,
+      pw - rp.s(28)
+    );
 
-    // Funny Quip Bubble
+    ctx.fillStyle = '#78553A';
+    ctx.font = `${Math.max(8, Math.min(rp.font(9.5, 7.5), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText(
+      `今日最佳 ${this.todayBestTowerUnits} 格 · ${this.todayMaxTower} 件`,
+      rp.cx,
+      py + 116 * ky,
+      pw - rp.s(28)
+    );
+
+    const padX = rp.s(16);
+    const quipY = py + 126 * ky;
+    const quipH = Math.max(20, 28 * ky);
     ctx.fillStyle = '#FEF3C7';
     ctx.strokeStyle = '#D97706';
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = rp.lw(1.4);
     ctx.beginPath();
-    ctx.roundRect(px + 16, py + 120, pw - 32, 34, 10);
+    ctx.roundRect(px + padX, quipY, pw - padX * 2, quipH, rp.s(10));
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#92400E';
-    ctx.font = 'bold 10px sans-serif';
-    ctx.fillText(`“${funny.quip}”`, 187.5, py + 137, pw - 44);
+    ctx.font = `bold ${Math.max(8, Math.min(rp.font(9.5, 8), 9.5 * ky))}px sans-serif`;
+    ctx.fillText(`“${funny.quip}”`, rp.cx, quipY + quipH * 0.52, pw - padX * 2 - rp.s(12));
 
-    // Special Neighborhood Records Box
+    const notesBoxY = py + 162 * ky;
+    const notesBoxH = Math.max(54, 92 * ky);
     ctx.fillStyle = '#FFF8E6';
     ctx.strokeStyle = '#B45309';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = rp.lw(1.6);
     ctx.beginPath();
-    ctx.roundRect(px + 16, py + 162, pw - 32, 92, 10);
+    ctx.roundRect(px + padX, notesBoxY, pw - padX * 2, notesBoxH, rp.s(10));
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#B45309';
-    ctx.font = 'bold 11px sans-serif';
+    ctx.font = `bold ${Math.max(8.5, Math.min(rp.font(11, 9), 11 * ky))}px sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('🏮 老街特别记录', px + 24, py + 178);
+    ctx.fillText('🏮 老街特别记录', px + padX + rp.s(8), notesBoxY + notesBoxH * 0.18);
 
     const notes = this.getSpecialReceiptNotes();
+    const noteFont = Math.max(8, Math.min(rp.font(10.5, 8.5), notesBoxH * 0.15));
     notes.forEach((note, idx) => {
       ctx.fillStyle = INK;
-      ctx.font = '10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(note, px + 24, py + 198 + idx * 18, pw - 48);
+      ctx.font = `${noteFont}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(
+        note,
+        px + padX + rp.s(8),
+        notesBoxY + notesBoxH * (0.4 + idx * 0.21),
+        pw - padX * 2 - rp.s(16)
+      );
     });
 
     // 2.5D Cargo Tower Silhouette & Scooter Centerpiece
-    this.drawSummaryTowerSilhouette(ctx, px + 64, py + 338);
+    const silScale = Math.max(0.55, Math.min(rp.sf, ky * 1.08));
+    this.drawSummaryTowerSilhouette(ctx, px + Math.max(rp.s(44), pw * 0.18), py + 338 * ky, silScale);
 
-    // Stat Breakdown Pills beside Tower Silhouette
+    // Stat Breakdown beside Tower Silhouette
+    const statX = px + Math.max(rp.s(92), pw * 0.34);
+    const statMaxW = pw - (statX - px) - rp.s(74);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#78553A';
-    ctx.font = '11px sans-serif';
-    ctx.fillText('本局净收运费:', px + 112, py + 286);
+    ctx.font = `${Math.max(8.5, Math.min(rp.font(11, 9), 11 * ky))}px sans-serif`;
+    ctx.fillText('本局净收运费:', statX, py + 286 * ky);
     ctx.fillStyle = '#D97706';
-    ctx.font = '900 22px sans-serif';
-    ctx.fillText(`+¥${this.getRunTotal()}`, px + 112, py + 310);
+    ctx.font = `900 ${Math.max(14, Math.min(rp.font(22, 16), 22 * ky))}px sans-serif`;
+    ctx.fillText(`+¥${this.getRunTotal()}`, statX, py + 310 * ky, statMaxW);
 
     ctx.fillStyle = '#78553A';
-    ctx.font = '10.5px sans-serif';
-    ctx.fillText(`今日累计营收: ¥${this.todayEarnings}`, px + 112, py + 330);
-    ctx.fillText(`今日已送订单: ${this.todayDeliveries} 单`, px + 112, py + 346);
-    ctx.fillText(`准时履约评级: ${this.runRatingLabel} 级神速`, px + 112, py + 362);
+    ctx.font = `${Math.max(8, Math.min(rp.font(10.5, 8.5), 10.5 * ky))}px sans-serif`;
+    ctx.fillText(`今日最佳: ${this.todayBestTowerUnits} 格 · ${this.todayMaxTower} 件`, statX, py + 330 * ky, statMaxW + rp.s(30));
+    ctx.fillText(`今日营收: ¥${this.todayEarnings} · ${this.todayDeliveries}单`, statX, py + 346 * ky, statMaxW + rp.s(30));
+    ctx.fillText(`准时履约评级: ${this.runRatingLabel} 级神速`, statX, py + 362 * ky, statMaxW + rp.s(30));
 
     // Red Rubber Official Certification Stamp
     ctx.save();
-    ctx.translate(px + pw - 60, py + 324);
+    const stampR = Math.max(16, Math.min(rp.s(30), 30 * ky));
+    ctx.translate(px + pw - rp.s(48), py + 324 * ky);
     ctx.rotate(-0.18);
     ctx.strokeStyle = 'rgba(220, 38, 38, 0.85)';
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = rp.lw(2.4);
     ctx.beginPath();
-    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.arc(0, 0, stampR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = 'rgba(220, 38, 38, 0.85)';
-    ctx.font = 'bold 10.5px sans-serif';
+    ctx.font = `bold ${Math.max(8, Math.min(rp.font(10.5, 8.5), stampR * 0.36))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('老街单王', 0, -7);
-    ctx.fillText('官方认证', 0, 8);
+    ctx.fillText('老街单王', 0, -stampR * 0.24);
+    ctx.fillText('官方认证', 0, stampR * 0.26);
     ctx.restore();
 
-    // Funny Fine Print
-    ctx.setLineDash([3, 3]);
+    ctx.setLineDash([rp.s(3), rp.s(3)]);
     ctx.strokeStyle = '#D6C2A3';
     ctx.beginPath();
-    ctx.moveTo(px + 14, py + 384);
-    ctx.lineTo(px + pw - 14, py + 384);
+    ctx.moveTo(px + rp.s(14), py + 384 * ky);
+    ctx.lineTo(px + pw - rp.s(14), py + 384 * ky);
     ctx.stroke();
     ctx.setLineDash([]);
 
     ctx.fillStyle = '#8C6239';
-    ctx.font = '9px sans-serif';
+    ctx.font = `${Math.max(8, Math.min(rp.font(9, 8), 9 * ky))}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('凭此小票可在老街凉亭向大爷兑换画眉叫声一声，猫咖可吸橘猫一口', 187.5, py + 398, pw - 30);
+    ctx.fillText(
+      '凭此小票可在老街凉亭向大爷兑换画眉叫声一声，猫咖可吸橘猫一口',
+      rp.cx,
+      py + 398 * ky,
+      pw - rp.s(28)
+    );
 
-    // Action buttons at bottom of poster
-    ResourceManager.drawCandyButton(ctx, px + 14, py + 424, 185, 46, '📤 分享群聊/朋友圈', 'gold', 14, false);
-    ResourceManager.drawCandyButton(ctx, px + 207, py + 424, 106, 46, '💾 保存海报', 'green', 14, false);
+    ResourceManager.drawCandyButton(
+      ctx,
+      shareBtnRect.x,
+      shareBtnRect.y,
+      shareBtnRect.w,
+      shareBtnRect.h,
+      '📤 分享群聊/朋友圈',
+      'gold',
+      rp.font(14, 10.5),
+      false
+    );
+    ResourceManager.drawCandyButton(
+      ctx,
+      saveBtnRect.x,
+      saveBtnRect.y,
+      saveBtnRect.w,
+      saveBtnRect.h,
+      '💾 保存海报',
+      'green',
+      rp.font(14, 10.5),
+      false
+    );
 
     ctx.restore();
   }
 
   private handleReceiptPosterTap(x: number, y: number): void {
-    const px = 24;
-    const py = 48;
-    const pw = 327;
-    // Close button (✖) at top right
-    if (x >= px + pw - 38 && x <= px + pw - 4 && y >= py + 6 && y <= py + 42) {
+    const rp = this.getReceiptPosterLayout();
+    const { closeRect, shareBtnRect, saveBtnRect } = rp;
+    const hitPad = rp.s(6);
+    if (
+      x >= closeRect.x - hitPad &&
+      x <= closeRect.x + closeRect.w + hitPad &&
+      y >= closeRect.y - hitPad &&
+      y <= closeRect.y + closeRect.h + hitPad
+    ) {
       this.showReceiptPoster = false;
       platform.playSound('tap');
       return;
     }
-    // Share Button (x: px+14..px+199, y: py+422..py+472)
-    if (x >= px + 14 && x <= px + 199 && y >= py + 422 && y <= py + 472) {
+    if (
+      x >= shareBtnRect.x &&
+      x <= shareBtnRect.x + shareBtnRect.w &&
+      y >= shareBtnRect.y - rp.s(2) &&
+      y <= shareBtnRect.y + shareBtnRect.h + rp.s(2)
+    ) {
       const funny = this.getComedicReceiptTitle();
-      const tower = Math.max(this.towerMaxLayers, this.todayMaxTower);
-      const title = `【这单真装不下了】${this.getPlayerShareName()} · 货塔 ${tower} 层（${funny.title}）！`;
+      const title = `【这单真装不下了】${this.getPlayerShareName()} · 货塔 ${this.runTowerUnits} 格（${funny.title}）！`;
       const desc = `特别记录：给敷面膜女生送蛋糕 ${this.neighbors.find((n) => n.id === 'mask_girl')?.deliveries || 1} 次，被猫咖胖橘抢走包裹 ${this.catHijackCount} 次！本局收益 ¥${this.getRunTotal()}！`;
       const shared = platform.shareContent(title, desc);
-      track('share_click', { level: this.currentLevel, tower, runTotal: this.getRunTotal() });
+      track('share_click', { level: this.currentLevel, tower: this.runTowerUnits, runTotal: this.getRunTotal() });
       track('share_result', { ok: shared });
       platform.playSound('victory');
       this.showNotice('🎉 已复制练习账单！快去微信朋友圈或群聊晒一波！');
       return;
     }
-    // Save Poster Button (x: px+207..px+313, y: py+422..py+472)
-    if (x >= px + 207 && x <= px + 313 && y >= py + 422 && y <= py + 472) {
+    if (
+      x >= saveBtnRect.x &&
+      x <= saveBtnRect.x + saveBtnRect.w &&
+      y >= saveBtnRect.y - rp.s(2) &&
+      y <= saveBtnRect.y + saveBtnRect.h + rp.s(2)
+    ) {
       platform.playSound('upgrade');
       track('save_poster_click', { level: this.currentLevel, runTotal: this.getRunTotal() });
       platform.saveImagePoster((ok) => {
@@ -11370,34 +12905,36 @@ export class GameCore {
   }
 
   /**
-   * Draws a miniature cargo-tower silhouette stamp ("本局最高 X 层") on the thermal receipt.
+   * Draws a miniature cargo-tower silhouette stamp ("{runParcelCount} 件") on the thermal receipt.
    */
-  private drawSummaryTowerSilhouette(ctx: CanvasRenderingContext2D, cx: number, baseY: number): void {
-    const layers = Math.max(1, this.towerMaxLayers);
-    const types = this.towerPeakTypes.length > 0 ? this.towerPeakTypes : Array.from({ length: layers }, () => 'normal' as ParcelType);
+  private drawSummaryTowerSilhouette(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    baseY: number,
+    scale: number = viewportAdapter.scaleFactor
+  ): void {
+    const count = Math.max(1, this.runParcelCount);
+    const types = this.towerPeakTypes.length > 0 ? this.towerPeakTypes : Array.from({ length: count }, () => 'normal' as ParcelType);
     const shown = types.slice(0, 8);
-    const unitH = Math.max(4.5, Math.min(7, 42 / shown.length));
+    const unitH = Math.max(4.5, Math.min(7, 42 / shown.length)) * scale;
 
     ctx.save();
-    // Stamp frame
     ctx.fillStyle = '#FEF9EC';
     ctx.strokeStyle = '#D6C2A3';
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = Math.max(1, 1.4 * scale);
     ctx.beginPath();
-    ctx.roundRect(cx - 26, baseY - 54, 52, 66, 8);
+    ctx.roundRect(cx - 26 * scale, baseY - 54 * scale, 52 * scale, 66 * scale, 8 * scale);
     ctx.fill();
     ctx.stroke();
 
-    // Base scooter rack silhouette
     ctx.fillStyle = '#5C3A21';
-    ctx.fillRect(cx - 14, baseY - 12, 28, 3);
+    ctx.fillRect(cx - 14 * scale, baseY - 12 * scale, 28 * scale, 3 * scale);
 
-    // Silhouette stacked blocks
-    let y = baseY - 13;
+    let y = baseY - 13 * scale;
     for (let i = 0; i < shown.length; i++) {
       const t = shown[i];
-      const w = t === 'fan' ? 24 : t === 'long' ? 14 : t === 'fragile' ? 20 : 18;
-      const swayX = Math.sin(i * 1.4) * 1.6;
+      const w = (t === 'fan' ? 24 : t === 'long' ? 14 : t === 'fragile' ? 20 : 18) * scale;
+      const swayX = Math.sin(i * 1.4) * 1.6 * scale;
       ctx.fillStyle =
         t === 'fragile'
           ? '#F472B6'
@@ -11406,76 +12943,70 @@ export class GameCore {
           : t === 'long'
           ? '#B45309'
           : '#3A2111';
-      ctx.fillRect(cx - w / 2 + swayX, y - unitH, w, unitH - 1);
+      ctx.fillRect(cx - w / 2 + swayX, y - unitH, w, unitH - Math.max(0.8, scale));
       y -= unitH;
     }
 
-    // Peak layer badge
     ctx.fillStyle = '#B45309';
-    ctx.font = 'bold 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${Math.max(7.5, Math.round(8.5 * scale * 10) / 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`最高 ${layers} 层`, cx, baseY + 4.5);
+    ctx.fillText(`${this.runParcelCount} 件`, cx, baseY + 4.5 * scale);
     ctx.restore();
   }
 
   private renderGarage(ctx: CanvasRenderingContext2D): void {
+    const gl = this.getGarageLayout();
     const bg = ResourceManager.getStreetBackdrop(this.phase);
     if (bg) this.drawFullBleedBackdrop(ctx, bg);
-    this.fillLetterbox(ctx, 'rgba(35, 24, 17, 0.8)');
-    ctx.fillStyle = 'rgba(35, 24, 17, 0.56)';
-    ctx.fillRect(0, 0, 375, 667);
+    ctx.fillStyle = 'rgba(35, 24, 17, 0.72)';
+    ctx.fillRect(0, 0, gl.w, gl.h);
 
-    // Back button (hitbox: 14..56 x 14..56)
-    ResourceManager.drawBackButton(ctx, 14, 14, 38);
+    ResourceManager.drawBackButton(ctx, gl.backRect.x, gl.backRect.y, gl.backRect.w);
 
-    // Header Logistics Ticket ("改装工单")
-    const hx = 62;
-    const hy = 11;
-    const hw = 299;
-    const hh = 64;
-    this.hudManager.drawLogisticsTicket(ctx, hx, hy, hw, hh, '#FF6B1A', 18, hy + 18);
+    const { x: tX, y: tY, w: tW, h: tH } = gl.ticketRect;
+    this.hudManager.drawLogisticsTicket(ctx, tX, tY, tW, tH, '#FF6B1A', gl.s(18), tY + gl.s(18));
 
     ctx.save();
     ctx.textBaseline = 'middle';
 
     ctx.fillStyle = '#FFFDF5';
-    ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${gl.font(9, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('GARAGE WAYBILL · 车库改装调度单', hx + 9, hy + 9);
-    this.hudManager.drawMiniBarcode(ctx, hx + hw - 34, hy + 4.5, 9, 'rgba(255, 253, 245, 0.9)');
+    ctx.fillText('GARAGE WAYBILL · 车库改装调度单', tX + gl.s(9), tY + gl.s(9));
+    this.hudManager.drawMiniBarcode(ctx, tX + tW - gl.s(34), tY + gl.s(4.5), gl.s(9), 'rgba(255, 253, 245, 0.9)');
 
     ctx.fillStyle = INK;
-    ctx.font = 'bold 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${gl.font(17, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('老街车库 · 装备升级', hx + 10, hy + 36);
+    ctx.fillText('老街车库 · 装备升级', tX + gl.s(10), tY + gl.s(36));
 
     const activeVehicle = VEHICLE_UPGRADES.find((v) => v.id === this.currentVehicleId) ?? VEHICLE_UPGRADES[0];
     const activeBox = BOX_UPGRADES.find((b) => b.id === this.currentBoxId) ?? BOX_UPGRADES[0];
     ctx.fillStyle = '#78553A';
-    ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${gl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.fillText(
       `当前: ${activeVehicle.name} · ${activeBox.cols}×${activeBox.rows}格 · ${this.getCurrentSkinName()}`,
-      hx + 10,
-      hy + 54,
-      270
+      tX + gl.s(10),
+      tY + gl.s(54),
+      tW - gl.s(104)
     );
 
-    // Balance stamp inside header ticket
+    const stampW = gl.s(86);
+    const stampH = gl.s(30);
     ctx.fillStyle = '#FEF08A';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = gl.lw(2);
     ctx.beginPath();
-    ctx.roundRect(hx + hw - 96, hy + 25, 86, 30, 6);
+    ctx.roundRect(tX + tW - stampW - gl.s(10), tY + gl.s(25), stampW, stampH, gl.s(6));
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#92400E';
-    ctx.font = '900 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `900 ${gl.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(`🪙 ${this.coins}`, hx + hw - 53, hy + 40);
+    ctx.fillText(`🪙 ${this.coins}`, tX + tW - stampW * 0.5 - gl.s(10), tY + gl.s(40));
 
-    // 3 Logistics Ticket Category Tabs (exact hitboxes at y: 88..126)
     const tabs: { key: GarageTab; label: string; tag: string }[] = [
       { key: 'box', label: '货箱', tag: 'BOX' },
       { key: 'vehicle', label: '座驾', tag: 'FLEET' },
@@ -11484,37 +13015,37 @@ export class GameCore {
       { key: 'tower', label: '货塔', tag: 'RACK' },
     ];
     tabs.forEach((t, i) => {
-      const tx = 20 + i * 66;
+      const tx = gl.tabStartX + i * (gl.tabW + gl.tabGap);
       const active = this.garageTab === t.key;
       this.hudManager.drawLogisticsTicket(
         ctx,
         tx,
-        88,
-        62,
-        36,
+        gl.tabY,
+        gl.tabW,
+        gl.tabH,
         active ? '#FF6B1A' : '#D6C7AE',
-        9
+        gl.s(9)
       );
       if (active) {
         ctx.fillStyle = '#FEF3C7';
-        ctx.fillRect(tx + 2, 100, 58, 20);
+        ctx.fillRect(tx + gl.s(2), gl.tabY + gl.s(12), gl.tabW - gl.s(4), gl.tabH - gl.s(16));
       }
       ctx.fillStyle = active ? '#FFFDF5' : '#57534E';
-      ctx.font = 'bold 6px sans-serif';
+      ctx.font = `bold ${gl.font(6, 5)}px sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(t.tag, tx + 3, 93.5);
+      ctx.fillText(t.tag, tx + gl.s(3), gl.tabY + gl.s(5.5));
       this.hudManager.drawMiniBarcode(
         ctx,
-        tx + 45,
-        90.5,
-        4,
+        tx + gl.tabW - gl.s(17),
+        gl.tabY + gl.s(2.5),
+        gl.s(4),
         active ? 'rgba(255, 253, 245, 0.9)' : 'rgba(87, 83, 78, 0.55)'
       );
 
       ctx.fillStyle = active ? INK : '#6B4F35';
-      ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${gl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(t.label, tx + 31, 112);
+      ctx.fillText(t.label, tx + gl.tabW * 0.5, gl.tabY + gl.s(24));
     });
 
     interface GarageTicketItem {
@@ -11598,13 +13129,15 @@ export class GameCore {
             specText: a.freshBonusSec > 0 ? `保鲜+${a.freshBonusSec}s` : `鸣笛${a.hornCooldown.toFixed(1)}s`,
           }));
 
-    // 4 Upgrade Logistics Ticket Cards per page
     const pageCount = Math.max(1, Math.ceil(items.length / 4));
     this.garagePage = Math.max(0, Math.min(this.garagePage, pageCount - 1));
     const pageItems = items.slice(this.garagePage * 4, this.garagePage * 4 + 4);
     pageItems.forEach((item, idx) => {
       const absoluteIdx = this.garagePage * 4 + idx;
-      const iy = 144 + idx * 112;
+      const iy = gl.listTop + idx * gl.cardStride;
+      const cardX = gl.cardX;
+      const cardW = gl.cardW;
+      const cardH = gl.cardH;
       const affordable = this.coins >= item.price;
       const festivalLocked = !!item.festivalId && !item.unlocked;
       const headerCol = item.equipped
@@ -11618,72 +13151,69 @@ export class GameCore {
         : '#94A3B8';
       const darkHeaderText = item.unlocked && !item.equipped;
 
-      this.hudManager.drawLogisticsTicket(ctx, 20, iy, 335, 98, headerCol, 21, iy + 21);
+      this.hudManager.drawLogisticsTicket(ctx, cardX, iy, cardW, cardH, headerCol, gl.s(21), iy + gl.s(21));
 
-      // Header strip text + spec tag + barcode
       ctx.fillStyle = darkHeaderText ? INK : '#FFFDF5';
-      ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${gl.font(9, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(`UNIT #0${absoluteIdx + 1} · ${item.categoryTag}`, 30, iy + 10.5);
+      ctx.fillText(`UNIT #0${absoluteIdx + 1} · ${item.categoryTag}`, cardX + gl.s(10), iy + gl.s(10.5));
 
       ctx.textAlign = 'right';
-      ctx.fillText(item.specText, 314, iy + 10.5);
+      ctx.fillText(item.specText, cardX + cardW - gl.s(35), iy + gl.s(10.5));
       this.hudManager.drawMiniBarcode(
         ctx,
-        320,
-        iy + 6,
-        9,
+        cardX + cardW - gl.s(29),
+        iy + gl.s(6),
+        gl.s(9),
         darkHeaderText ? INK : 'rgba(255, 253, 245, 0.9)'
       );
 
-      // Vertical perforated tear line separating manifest from dispatch stub
-      const stubX = 244;
+      const stubW = gl.s(94);
+      const stubX = cardX + cardW - stubW - gl.s(10);
       ctx.save();
-      ctx.setLineDash([3.5, 3]);
+      ctx.setLineDash([gl.s(3.5), gl.s(3)]);
       ctx.strokeStyle = 'rgba(35, 24, 17, 0.32)';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = gl.lw(1.2);
       ctx.beginPath();
-      ctx.moveTo(stubX, iy + 26);
-      ctx.lineTo(stubX, iy + 92);
+      ctx.moveTo(stubX, iy + gl.s(26));
+      ctx.lineTo(stubX, iy + cardH - gl.s(6));
       ctx.stroke();
       ctx.restore();
 
-      // Left Manifest Body: Title + optional Vehicle Paint Swatch + Wrapped Description
-      let titleX = 32;
+      let titleX = cardX + gl.s(12);
       if (item.swatchColor) {
         ctx.fillStyle = item.swatchColor;
         ctx.strokeStyle = INK;
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = gl.lw(1.8);
         ctx.beginPath();
-        ctx.roundRect(32, iy + 30, 16, 16, 4);
+        ctx.roundRect(cardX + gl.s(12), iy + gl.s(30), gl.s(16), gl.s(16), gl.s(4));
         ctx.fill();
         ctx.stroke();
         if (item.swatchAccent) {
           ctx.fillStyle = item.swatchAccent;
-          ctx.fillRect(35, iy + 40, 10, 4);
+          ctx.fillRect(cardX + gl.s(15), iy + gl.s(40), gl.s(10), gl.s(4));
         }
-        titleX = 54;
+        titleX = cardX + gl.s(34);
       }
 
       ctx.fillStyle = INK;
-      ctx.font = 'bold 15px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${gl.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(item.name, titleX, iy + 38);
+      ctx.fillText(item.name, titleX, iy + gl.s(38), stubX - titleX - gl.s(8));
 
       ctx.fillStyle = '#6B4F35';
-      ctx.font = '11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      const line1 = item.desc.slice(0, 15);
-      const line2 = item.desc.slice(15);
-      ctx.fillText(line1, 32, iy + 61);
-      if (line2) {
-        ctx.fillText(line2, 32, iy + 78);
+      ctx.font = `${gl.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const line1 = item.desc.slice(0, 16);
+      const line2 = item.desc.slice(16);
+      ctx.fillText(line1, cardX + gl.s(12), iy + gl.s(61), stubX - cardX - gl.s(16));
+      if (line2 && cardH > gl.s(80)) {
+        ctx.fillText(line2, cardX + gl.s(12), iy + gl.s(78), stubX - cardX - gl.s(16));
       }
 
-      // Right Tear-Off Dispatch Stamp Action Badge
-      const sx = 252;
-      const sy = iy + 32;
-      const sw = 91;
-      const sh = 50;
+      const stampX = stubX + gl.s(6);
+      const stampY = iy + gl.s(24) + Math.round((cardH - gl.s(28) - gl.s(46)) * 0.5);
+      const stampWdt = stubW - gl.s(12);
+      const stampHgt = Math.min(cardH - gl.s(32), gl.s(46));
       const stampFill = item.equipped
         ? '#DCFCE7'
         : item.unlocked
@@ -11698,14 +13228,14 @@ export class GameCore {
 
       ctx.fillStyle = 'rgba(35, 24, 17, 0.22)';
       ctx.beginPath();
-      ctx.roundRect(sx + 2, sy + 2.5, sw, sh, 6);
+      ctx.roundRect(stampX + gl.s(2), stampY + gl.s(2.5), stampWdt, stampHgt, gl.s(6));
       ctx.fill();
 
       ctx.fillStyle = stampFill;
       ctx.strokeStyle = stampBorder;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = gl.lw(2);
       ctx.beginPath();
-      ctx.roundRect(sx, sy, sw, sh, 6);
+      ctx.roundRect(stampX, stampY, stampWdt, stampHgt, gl.s(6));
       ctx.fill();
       ctx.stroke();
 
@@ -11727,23 +13257,23 @@ export class GameCore {
         : '金币不足';
 
       ctx.fillStyle = stampMainColor;
-      ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${gl.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(mainLabel, sx + sw / 2, sy + 18);
+      ctx.fillText(mainLabel, stampX + stampWdt * 0.5, stampY + stampHgt * 0.38);
 
       ctx.fillStyle = item.equipped ? '#166534' : '#78553A';
-      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(subLabel, sx + sw / 2, sy + 37);
+      ctx.font = `bold ${gl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(subLabel, stampX + stampWdt * 0.5, stampY + stampHgt * 0.74);
     });
 
     if (pageCount > 1) {
-      ResourceManager.drawCandyButton(ctx, 20, 610, 96, 30, '‹ 上一页', 'cream', 11, false);
+      ResourceManager.drawCandyButton(ctx, gl.pagerPrevRect.x, gl.pagerPrevRect.y, gl.pagerPrevRect.w, gl.pagerPrevRect.h, '‹ 上一页', 'cream', gl.font(11, 9), false);
       ctx.fillStyle = '#FFFDF5';
-      ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${gl.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${this.garagePage + 1} / ${pageCount}`, 187.5, 625);
-      ResourceManager.drawCandyButton(ctx, 259, 610, 96, 30, '下一页 ›', 'cream', 11, false);
+      ctx.fillText(`${this.garagePage + 1} / ${pageCount}`, gl.cx, gl.pagerY + gl.pagerH * 0.5);
+      ResourceManager.drawCandyButton(ctx, gl.pagerNextRect.x, gl.pagerNextRect.y, gl.pagerNextRect.w, gl.pagerNextRect.h, '下一页 ›', 'cream', gl.font(11, 9), false);
     }
 
     ctx.restore();
@@ -11757,41 +13287,39 @@ export class GameCore {
   }
 
   private renderCodex(ctx: CanvasRenderingContext2D): void {
-    // Parchment-cream illustrated character sheet matching Reference Image 3!
+    const cl = this.getCodexLayout();
     ctx.fillStyle = '#F7F1E3';
-    ctx.fillRect(0, 0, 375, 667);
-    this.fillLetterbox(ctx, '#F7F1E3');
+    ctx.fillRect(0, 0, cl.w, cl.h);
 
-    ResourceManager.drawBackButton(ctx, 14, 14, 38);
+    ResourceManager.drawBackButton(ctx, cl.backRect.x, cl.backRect.y, cl.backRect.w);
 
     ctx.fillStyle = INK;
-    ctx.font = 'bold 19px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${cl.font(19, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('这单真装不下了 - 街坊图鉴', 198, 34);
+    ctx.fillText('这单真装不下了 - 街坊图鉴', cl.cx, cl.titleY);
 
-    // Three category tabs: old street / CBD / dock & mountain
     const codexTabs = [
       { label: '一期·老街坊', page: 0 },
       { label: '二期·CBD', page: 1 },
       { label: '三期·码头山城', page: 2 },
     ];
     codexTabs.forEach((tab, idx) => {
-      const tx = 20 + idx * 116;
+      const tx = cl.tabStartX + idx * (cl.tabW + cl.tabGap);
       const active = this.codexPage === tab.page;
       ctx.fillStyle = active ? '#FACC15' : '#FFFDF5';
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = cl.lw(1.8);
       ctx.beginPath();
-      ctx.roundRect(tx, 56, 108, 28, 8);
+      ctx.roundRect(tx, cl.tabY, cl.tabW, cl.tabH, cl.s(8));
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = active ? INK : '#78553A';
-      ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${cl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(active ? `● ${tab.label}` : tab.label, tx + 54, 74);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(active ? `● ${tab.label}` : tab.label, tx + cl.tabW * 0.5, cl.tabY + cl.tabH * 0.5);
     });
 
-    // 2x2 Grid of Neighbors for current page
     const pageStart = this.codexPage * 4;
     const pageItems = this.neighbors.slice(pageStart, pageStart + 4);
 
@@ -11799,44 +13327,43 @@ export class GameCore {
       const idx = pageStart + localIdx;
       const col = localIdx % 2;
       const row = Math.floor(localIdx / 2);
-      const cx = 20 + col * 172;
-      const cy = 96 + row * 214;
+      const cx = cl.cardStartX + col * (cl.cardW + cl.cardGap);
+      const cy = cl.gridTop + row * cl.rowStride;
       const unlocked = this.isNeighborUnlocked(n);
       const isSelected = this.codexSelectedIdx === idx;
 
-      ResourceManager.drawCreamPanel(ctx, cx, cy, 163, 198, 14);
+      ResourceManager.drawCreamPanel(ctx, cx, cy, cl.cardW, cl.cardH, cl.s(14));
 
       if (isSelected) {
         ctx.strokeStyle = '#EA580C';
-        ctx.lineWidth = 2.4;
+        ctx.lineWidth = cl.lw(2.4);
         ctx.beginPath();
-        ctx.roundRect(cx - 2, cy - 2, 167, 202, 15);
+        ctx.roundRect(cx - cl.s(2), cy - cl.s(2), cl.cardW + cl.s(4), cl.cardH + cl.s(4), cl.s(15));
         ctx.stroke();
       }
 
-      // Numbered Title Pill
       ctx.fillStyle = unlocked ? '#FEF08A' : '#E2E8F0';
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = cl.lw(1.6);
       ctx.beginPath();
-      ctx.roundRect(cx + 10, cy + 10, 143, 24, 12);
+      ctx.roundRect(cx + cl.s(10), cy + cl.s(10), cl.cardW - cl.s(20), cl.s(24), cl.s(12));
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = INK;
-      ctx.font = 'bold 12px sans-serif';
+      ctx.font = `bold ${cl.font(12, 10)}px sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(`${idx + 1}. ${n.name}`, cx + 81.5, cy + 22);
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(`${idx + 1}. ${n.name}`, cx + cl.cardW * 0.5, cy + cl.s(26));
 
-      // Character Portrait driven by 2.5D skeletal action modes
       ctx.save();
       if (!unlocked) ctx.globalAlpha = 0.38;
       const portraitAction: NpcActionMode = unlocked ? this.codexActionMode : 'idle';
       const portraitScale = isSelected ? 1.44 : 1.38;
       ResourceManager.drawNeighborCharacter(
         ctx,
-        cx + 81.5,
-        cy + 114,
+        cx + cl.cardW * 0.5,
+        cy + Math.round(cl.cardH * 0.575),
         n.id,
         portraitScale,
         unlocked,
@@ -11846,46 +13373,44 @@ export class GameCore {
       );
       ctx.restore();
 
-      // Status / Delivery Count
       ctx.fillStyle = unlocked ? '#15803D' : '#64748B';
-      ctx.font = 'bold 11px sans-serif';
+      ctx.font = `bold ${cl.font(11, 9)}px sans-serif`;
       ctx.textAlign = 'center';
       const tier = n.deliveries >= 10 ? '金卡挚友' : n.deliveries >= 5 ? '老街铁粉' : unlocked ? '已解锁熟客' : `送达 ${n.deliveries}/2 解锁`;
-      ctx.fillText(tier, cx + 81.5, cy + 166);
+      ctx.fillText(tier, cx + cl.cardW * 0.5, cy + cl.cardH - cl.s(32));
 
       ctx.fillStyle = '#8C6239';
-      ctx.font = '10px sans-serif';
-      ctx.fillText(`常点: ${n.favParcel}`, cx + 81.5, cy + 183);
+      ctx.font = `${cl.font(10, 8.5)}px sans-serif`;
+      ctx.fillText(`常点: ${n.favParcel}`, cx + cl.cardW * 0.5, cy + cl.cardH - cl.s(15));
     });
 
-    // Selected Neighbor Bio + Continuous Storyline Strip at Bottom + Live Skeletal Action Switcher
     if (this.codexSelectedIdx >= 0 && this.neighbors[this.codexSelectedIdx]) {
       const nb = this.neighbors[this.codexSelectedIdx];
-      ResourceManager.drawCreamPanel(ctx, 20, 534, 335, 116, 14);
+      const { x: bx, y: by, w: bw, h: bh } = cl.bioRect;
+      ResourceManager.drawCreamPanel(ctx, bx, by, bw, bh, cl.s(14));
 
-      // Header: Name + street side landmark memory hint
       ctx.fillStyle = INK;
-      ctx.font = 'bold 12.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${cl.font(12.5, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(`${nb.name} · ${nb.title}`, 34, 553, 195);
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(`${nb.name} · ${nb.title}`, bx + cl.s(14), by + cl.s(20), bw * 0.58);
 
       const sideLabel = nb.preferredSide === 0 ? '靠左道' : '靠右道';
       ctx.fillStyle = '#B45309';
-      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${cl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'right';
-      ctx.fillText(`${sideLabel} · ${nb.landmarkLabel}`, 342, 553, 128);
+      ctx.fillText(`${sideLabel} · ${nb.landmarkLabel}`, bx + bw - cl.s(14), by + cl.s(20), bw * 0.38);
 
       if (!this.isNeighborUnlocked(nb)) {
         ctx.textAlign = 'center';
         ctx.fillStyle = '#64748B';
-        ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.fillText(`🔒 再送 ${CODEX_UNLOCK_DELIVERIES - nb.deliveries} 单解锁街坊资料`, 187.5, 585);
-        ctx.font = '10px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.fillText('解锁后可查看角色故事与动作', 187.5, 610);
+        ctx.font = `bold ${cl.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.fillText(`🔒 再送 ${CODEX_UNLOCK_DELIVERIES - nb.deliveries} 单解锁街坊资料`, cl.cx, by + bh * 0.52);
+        ctx.font = `${cl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.fillText('解锁后可查看角色故事与动作', cl.cx, by + bh * 0.78);
         return;
       }
 
-      // Continuous 4-chapter storyline status
       const chapters = nb.storyChapters ?? [];
       let unlockedIdx = 0;
       for (let ci = 0; ci < chapters.length; ci++) {
@@ -11895,53 +13420,58 @@ export class GameCore {
       const nextChap = unlockedIdx + 1 < chapters.length ? chapters[unlockedIdx + 1] : null;
       ctx.textAlign = 'left';
       ctx.fillStyle = '#15803D';
-      ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${cl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       const progTxt = nextChap
         ? `故事 ${unlockedIdx + 1}/${chapters.length}「${curChap?.title ?? ''}」· 再送${Math.max(1, nextChap.minDeliveries - nb.deliveries)}单解锁下幕`
         : `故事 ${chapters.length}/${chapters.length}「${curChap?.title ?? ''}」· 已完结`;
-      ctx.fillText(progTxt, 34, 574, 308);
+      ctx.fillText(progTxt, bx + cl.s(14), by + cl.s(40), bw - cl.s(28));
 
       ctx.fillStyle = '#6B4226';
-      ctx.font = '11px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `${cl.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       const storyQuote = curChap ? `“${curChap.line}” → ${curChap.unboxLine}` : nb.bio;
-      ctx.fillText(storyQuote, 34, 595, 308);
+      ctx.fillText(storyQuote, bx + cl.s(14), by + cl.s(61), bw - cl.s(28));
 
-      // Pose preview pills: 轮播 / 挥手 / 玩手机 / 招牌
       const poseBtns: { mode: NpcActionMode; label: string }[] = [
         { mode: 'auto', label: '动作轮播' },
         { mode: 'wave', label: '挥手招呼' },
         { mode: 'phone', label: '低头看手机' },
         { mode: 'signature', label: '招牌动作' },
       ];
+      const pillGap = cl.s(8);
+      const pillPad = cl.s(14);
+      const pillW = (bw - pillPad * 2 - pillGap * 3) / 4;
+      const pillH = Math.min(cl.s(24), bh - cl.s(82));
       poseBtns.forEach((btn, i) => {
-        const px = 34 + i * 78;
-        const py = 615;
+        const px = bx + pillPad + i * (pillW + pillGap);
+        const py = by + bh - pillH - cl.s(10);
         const active = this.codexActionMode === btn.mode;
         ctx.fillStyle = active ? '#FACC15' : '#FFFDF5';
         ctx.strokeStyle = active ? '#B45309' : '#B59E7A';
-        ctx.lineWidth = active ? 1.8 : 1.3;
+        ctx.lineWidth = cl.lw(active ? 1.8 : 1.3);
         ctx.beginPath();
-        ctx.roundRect(px, py, 70, 23, 7);
+        ctx.roundRect(px, py, pillW, pillH, cl.s(7));
         ctx.fill();
         ctx.stroke();
 
         ctx.fillStyle = active ? INK : '#78553A';
-        ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.font = `bold ${cl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText(btn.label, px + 35, py + 15);
+        ctx.textBaseline = 'middle';
+        ctx.fillText(btn.label, px + pillW * 0.5, py + pillH * 0.5);
       });
     } else {
-      ResourceManager.drawCandyButton(ctx, 72, 560, 231, 48, '继续跑单解锁更多熟客故事', 'gold', 15, false);
+      ResourceManager.drawCandyButton(ctx, cl.cx - cl.s(115), cl.bioY + cl.s(20), cl.s(230), cl.s(46), '继续跑单解锁更多熟客故事', 'gold', cl.font(15, 12), false);
     }
   }
 
   private renderLeaderboard(ctx: CanvasRenderingContext2D): void {
+    const lb = this.getLeaderboardLayout();
     const bg = ResourceManager.getStreetBackdrop(this.phase);
-    if (bg) ctx.drawImage(bg, 0, 0, 375, 667);
+    if (bg) this.drawFullBleedBackdrop(ctx, bg);
     ctx.fillStyle = 'rgba(35, 22, 14, 0.65)';
-    ctx.fillRect(0, 0, 375, 667);
+    ctx.fillRect(0, 0, lb.w, lb.h);
 
-    ResourceManager.drawBackButton(ctx, 14, 14, 38);
+    ResourceManager.drawBackButton(ctx, lb.backRect.x, lb.backRect.y, lb.backRect.w);
 
     const lbStatus = leaderboard.status;
     const lbEntries = leaderboard.entries;
@@ -11951,16 +13481,15 @@ export class GameCore {
     const boardTitle = remoteLive ? '🏆 今日骑手榜' : remoteCache ? '📋 离线缓存榜' : '📋 离线练习榜';
 
     ctx.save();
-    ctx.font = 'bold 19px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${lb.font(19, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = lb.lw(4);
     ctx.strokeStyle = INK;
-    ctx.strokeText(boardTitle, 187.5, 30);
+    ctx.strokeText(boardTitle, lb.cx, lb.titleY);
     ctx.fillStyle = '#FFFDF5';
-    ctx.fillText(boardTitle, 187.5, 30);
+    ctx.fillText(boardTitle, lb.cx, lb.titleY);
     ctx.restore();
 
-    // 24:00 reset countdown
     const now = new Date();
     const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
     const diffMs = Math.max(0, midnight.getTime() - now.getTime());
@@ -11970,7 +13499,7 @@ export class GameCore {
     const countdownStr = `${String(diffHrs).padStart(2, '0')}:${String(diffMins).padStart(2, '0')}:${String(diffSecs).padStart(2, '0')}`;
 
     ctx.fillStyle = '#FEF08A';
-    ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${lb.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     const boardNote = remoteLive
       ? lbEntries.length > 0
@@ -11981,9 +13510,8 @@ export class GameCore {
         : lbStatus === 'loading'
           ? '正在连接实时排行榜…'
           : '离线练习榜 · 未连接服务器';
-    ctx.fillText(boardNote, 187.5, 46);
+    ctx.fillText(boardNote, lb.cx, lb.noteY);
 
-    // 5 Switchable Leaderboard Tabs (y: 54..86)
     const tabs: { key: 'earnings' | 'tower' | 'single' | 'clean' | 'intact'; label: string }[] = [
       { key: 'earnings', label: '营收' },
       { key: 'tower', label: '货塔' },
@@ -11992,30 +13520,29 @@ export class GameCore {
       { key: 'intact', label: '完整' },
     ];
     tabs.forEach((t, i) => {
-      const tx = 18 + i * 67;
-      const ty = 54;
-      const tw = 63;
-      const th = 32;
+      const tx = lb.tabStartX + i * (lb.tabW + lb.tabGap);
+      const ty = lb.tabY;
+      const tw = lb.tabW;
+      const th = lb.tabH;
       const active = this.leaderboardTab === t.key;
 
       ctx.fillStyle = active ? '#FACC15' : '#FFFDF5';
       ctx.strokeStyle = active ? '#B45309' : INK;
-      ctx.lineWidth = active ? 2.2 : 1.5;
+      ctx.lineWidth = lb.lw(active ? 2.2 : 1.5);
       ctx.beginPath();
-      ctx.roundRect(tx, ty, tw, th, 8);
+      ctx.roundRect(tx, ty, tw, th, lb.s(8));
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = active ? INK : '#78553A';
-      ctx.font = active ? 'bold 10.5px sans-serif' : '10px sans-serif';
+      ctx.font = active ? `bold ${lb.font(10.5, 9)}px sans-serif` : `${lb.font(10, 8.5)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(t.label, tx + tw / 2, ty + th / 2);
+      ctx.fillText(t.label, tx + tw * 0.5, ty + th * 0.5);
     });
 
     const { current: rank } = getRiderRank(this.totalDeliveries);
 
-    // Competitor Roster Data
     interface Competitor {
       id: string;
       name: string;
@@ -12030,73 +13557,12 @@ export class GameCore {
     }
 
     const practiceCompetitors: Competitor[] = [
-      {
-        id: 'afei',
-        name: '闪电阿飞',
-        title: 'Lv.8 秋名山电驴神',
-        avatarColor: '#EF4444',
-        earnings: 2380,
-        tower: 12,
-        single: 860,
-        clean: 8,
-        intact: 9,
-      },
-      {
-        id: 'baishitong',
-        name: '老街百事通',
-        title: 'Lv.7 熟客巷子王',
-        avatarColor: '#3B82F6',
-        earnings: 1850,
-        tower: 10,
-        single: 680,
-        clean: 6,
-        intact: 8,
-      },
-      {
-        id: 'xiaomei',
-        name: '甜心小美',
-        title: 'Lv.6 蛋糕保鲜仙子',
-        avatarColor: '#EC4899',
-        earnings: 1480,
-        tower: 8,
-        single: 560,
-        clean: 5,
-        intact: 7,
-      },
-      {
-        id: 'laozhou',
-        name: '旋风老周',
-        title: 'Lv.5 顺路打包圣手',
-        avatarColor: '#F59E0B',
-        earnings: 1180,
-        tower: 9,
-        single: 490,
-        clean: 7,
-        intact: 6,
-      },
-      {
-        id: 'player',
-        name: '你 (当前骑手)',
-        title: `Lv.${rank.level} ${rank.title}`,
-        avatarColor: '#FACC15',
-        earnings: this.todayEarnings,
-        tower: this.todayMaxTower,
-        single: this.todayBestRun,
-        clean: this.todayCleanRuns,
-        intact: this.todayIntactRuns,
-        isPlayer: true,
-      },
-      {
-        id: 'cainiao',
-        name: '实习菜鸟',
-        title: 'Lv.2 新手实习小哥',
-        avatarColor: '#8B5CF6',
-        earnings: 420,
-        tower: 5,
-        single: 240,
-        clean: 2,
-        intact: 2,
-      },
+      { id: 'afei', name: '闪电阿飞', title: 'Lv.8 秋名山电驴神', avatarColor: '#EF4444', earnings: 2380, tower: 12, single: 860, clean: 8, intact: 9 },
+      { id: 'baishitong', name: '老街百事通', title: 'Lv.7 熟客巷子王', avatarColor: '#3B82F6', earnings: 1850, tower: 10, single: 680, clean: 6, intact: 8 },
+      { id: 'xiaomei', name: '甜心小美', title: 'Lv.6 蛋糕保鲜仙子', avatarColor: '#EC4899', earnings: 1480, tower: 8, single: 560, clean: 5, intact: 7 },
+      { id: 'laozhou', name: '旋风老周', title: 'Lv.5 顺路打包圣手', avatarColor: '#F59E0B', earnings: 1180, tower: 9, single: 490, clean: 7, intact: 6 },
+      { id: 'player', name: '你 (当前骑手)', title: `Lv.${rank.level} ${rank.title}`, avatarColor: '#FACC15', earnings: this.todayEarnings, tower: this.todayBestTowerUnits, single: this.todayBestRun, clean: this.todayCleanRuns, intact: this.todayIntactRuns, isPlayer: true },
+      { id: 'cainiao', name: '实习菜鸟', title: 'Lv.2 新手实习小哥', avatarColor: '#8B5CF6', earnings: 420, tower: 5, single: 240, clean: 2, intact: 2 },
     ];
 
     const remoteCompetitors: Competitor[] = lbEntries.map((entry) => ({
@@ -12105,9 +13571,7 @@ export class GameCore {
       title: `Lv.${entry.level} ${entry.title}`,
       avatarColor: entry.isPlayer
         ? '#FACC15'
-        : ['#EF4444', '#3B82F6', '#EC4899', '#F59E0B', '#8B5CF6'][
-            Math.abs(entry.playerId.charCodeAt(0) || 0) % 5
-          ],
+        : ['#EF4444', '#3B82F6', '#EC4899', '#F59E0B', '#8B5CF6'][Math.abs(entry.playerId.charCodeAt(0) || 0) % 5],
       earnings: entry.earnings,
       tower: entry.tower,
       single: entry.single,
@@ -12117,7 +13581,6 @@ export class GameCore {
     }));
     const competitors = showRemote ? remoteCompetitors : practiceCompetitors;
 
-    // Sort competitors based on active tab
     const sorted = [...competitors].sort((a, b) => {
       if (this.leaderboardTab === 'earnings') return b.earnings - a.earnings;
       if (this.leaderboardTab === 'tower') return b.tower - a.tower;
@@ -12130,59 +13593,60 @@ export class GameCore {
     const playerRankNum = playerRankIdx >= 0 ? playerRankIdx + 1 : 0;
     const isPlayerNo1 = playerRankNum === 1;
 
-    // Player Pinned Highlight Capsule (y: 92..156, h: 64)
-    ResourceManager.drawCreamPanel(ctx, 18, 92, 339, 64, 12);
+    const pcRect = lb.playerCardRect;
+    ResourceManager.drawCreamPanel(ctx, pcRect.x, pcRect.y, pcRect.w, pcRect.h, lb.s(12));
     ctx.fillStyle = isPlayerNo1 ? 'rgba(250, 204, 21, 0.38)' : 'rgba(254, 243, 199, 0.4)';
     ctx.beginPath();
-    ctx.roundRect(18, 92, 339, 64, 12);
+    ctx.roundRect(pcRect.x, pcRect.y, pcRect.w, pcRect.h, lb.s(12));
     ctx.fill();
 
-    // Player Avatar Circle
     ctx.fillStyle = '#FACC15';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = lb.lw(2);
     ctx.beginPath();
-    ctx.arc(46, 124, 20, 0, Math.PI * 2);
+    ctx.arc(pcRect.x + lb.s(30), pcRect.y + pcRect.h * 0.5, lb.s(20), 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = INK;
-    ctx.font = 'bold 15px sans-serif';
+    ctx.font = `${lb.font(15, 12)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('🛵', 46, 124);
+    ctx.fillText('🛵', pcRect.x + lb.s(30), pcRect.y + pcRect.h * 0.5);
 
-    // Player Rank Title & Stats
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = INK;
-    ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${lb.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.fillText(
       `${showRemote ? leaderboard.alias : '你 (当前骑手)'} · Lv.${rank.level} ${rank.title}`,
-      74,
-      114,
-      232
+      pcRect.x + lb.s(58),
+      pcRect.y + lb.s(22),
+      pcRect.w - lb.s(150)
     );
 
     ctx.fillStyle = '#78553A';
-    ctx.font = '10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `${lb.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     const playerStatTxt =
       this.leaderboardTab === 'earnings'
         ? `今日总营收: ¥${this.todayEarnings} · ${this.todayDeliveries}单`
         : this.leaderboardTab === 'tower'
-          ? `极限货塔: ${this.todayMaxTower} 层 (危楼挑战)`
+          ? `极限货塔: ${this.todayBestTowerUnits} 格 (危楼挑战)`
           : this.leaderboardTab === 'single'
             ? `单局峰值: ¥${this.todayBestRun} (历史最佳)`
             : this.leaderboardTab === 'clean'
               ? `今日零碰撞: ${this.todayCleanRuns} 局`
               : `今日货塔完整: ${this.todayIntactRuns} 局`;
-    ctx.fillText(playerStatTxt, 74, 131);
+    ctx.fillText(playerStatTxt, pcRect.x + lb.s(58), pcRect.y + lb.s(39), pcRect.w - lb.s(150));
 
     ctx.fillStyle = '#92400E';
-    ctx.font = '10px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText(`已跑 ${this.todayRuns} 局 · 累计配送 ${this.todayDeliveries} 单`, 74, 146);
+    ctx.font = `${lb.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText(`已跑 ${this.todayRuns} 局 · 累计配送 ${this.todayDeliveries} 单`, pcRect.x + lb.s(58), pcRect.y + lb.s(54), pcRect.w - lb.s(150));
 
-    // Right Player Live Rank Capsule
+    const rankBadgeW = lb.s(78);
+    const rankBadgeH = lb.s(38);
+    const rankBadgeX = pcRect.x + pcRect.w - rankBadgeW - lb.s(12);
+    const rankBadgeY = pcRect.y + (pcRect.h - rankBadgeH) * 0.5;
     const rankBadgeBg = isPlayerNo1
       ? '#F59E0B'
       : playerRankNum > 0 && playerRankNum <= 3
@@ -12190,127 +13654,129 @@ export class GameCore {
         : '#64748B';
     ctx.fillStyle = rankBadgeBg;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = lb.lw(1.6);
     ctx.beginPath();
-    ctx.roundRect(268, 104, 82, 38, 8);
+    ctx.roundRect(rankBadgeX, rankBadgeY, rankBadgeW, rankBadgeH, lb.s(8));
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#FFFDF5';
-    ctx.font = 'bold 13px sans-serif';
+    ctx.font = `bold ${lb.font(13, 10.5)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.fillText(
       isPlayerNo1 ? '👑 NO.1' : playerRankNum > 0 ? `NO.${playerRankNum}` : '未上榜',
-      309,
-      121
+      rankBadgeX + rankBadgeW * 0.5,
+      rankBadgeY + lb.s(16)
     );
-    ctx.font = 'bold 9.5px sans-serif';
+    ctx.font = `bold ${lb.font(9.5, 8)}px sans-serif`;
     ctx.fillText(
       playerRankNum === 0 ? '冲榜中...' : isPlayerNo1 ? (showRemote ? '今日第1' : '练习榜第1') : '实时名次',
-      309,
-      136
+      rankBadgeX + rankBadgeW * 0.5,
+      rankBadgeY + lb.s(29)
     );
 
-    // Competitor List (Top 6 entries, y: 162 + idx * 71, h: 64)
     sorted.slice(0, 6).forEach((entry, idx) => {
-      const ey = 162 + idx * 71;
+      const ey = lb.listTop + idx * lb.rowStride;
+      const eh = lb.rowH;
+      const rowX = lb.rowX;
+      const rowW = lb.rowW;
       const isMe = entry.isPlayer;
 
-      ResourceManager.drawCreamPanel(ctx, 18, ey, 339, 64, 12);
+      ResourceManager.drawCreamPanel(ctx, rowX, ey, rowW, eh, lb.s(12));
 
       if (isMe) {
         ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
         ctx.beginPath();
-        ctx.roundRect(18, ey, 339, 64, 12);
+        ctx.roundRect(rowX, ey, rowW, eh, lb.s(12));
         ctx.fill();
         ctx.strokeStyle = '#EA580C';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = lb.lw(2);
         ctx.stroke();
       }
 
-      // Rank Medal / Number
       const rankNum = idx + 1;
+      const midY = ey + eh * 0.5;
+      const iconX = rowX + lb.s(26);
       if (rankNum === 1) {
         ctx.fillStyle = '#F59E0B';
         ctx.beginPath();
-        ctx.arc(42, ey + 32, 14, 0, Math.PI * 2);
+        ctx.arc(iconX, midY, lb.s(14), 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = INK;
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = lb.lw(1.5);
         ctx.stroke();
         ctx.fillStyle = '#FFFDF5';
-        ctx.font = 'bold 12px sans-serif';
+        ctx.font = `bold ${lb.font(12, 10)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('🥇', 42, ey + 32);
+        ctx.fillText('🥇', iconX, midY);
       } else if (rankNum === 2) {
         ctx.fillStyle = '#94A3B8';
         ctx.beginPath();
-        ctx.arc(42, ey + 32, 14, 0, Math.PI * 2);
+        ctx.arc(iconX, midY, lb.s(14), 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = INK;
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = lb.lw(1.5);
         ctx.stroke();
         ctx.fillStyle = '#FFFDF5';
-        ctx.font = 'bold 12px sans-serif';
+        ctx.font = `bold ${lb.font(12, 10)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('🥈', 42, ey + 32);
+        ctx.fillText('🥈', iconX, midY);
       } else if (rankNum === 3) {
         ctx.fillStyle = '#D97706';
         ctx.beginPath();
-        ctx.arc(42, ey + 32, 14, 0, Math.PI * 2);
+        ctx.arc(iconX, midY, lb.s(14), 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = INK;
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = lb.lw(1.5);
         ctx.stroke();
         ctx.fillStyle = '#FFFDF5';
-        ctx.font = 'bold 12px sans-serif';
+        ctx.font = `bold ${lb.font(12, 10)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('🥉', 42, ey + 32);
+        ctx.fillText('🥉', iconX, midY);
       } else {
         ctx.fillStyle = '#78553A';
-        ctx.font = '900 15px sans-serif';
+        ctx.font = `900 ${lb.font(15, 12)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`#${rankNum}`, 42, ey + 32);
+        ctx.fillText(`#${rankNum}`, iconX, midY);
       }
 
-      // Rider Avatar Initials circle
+      const avatarX = rowX + lb.s(60);
       ctx.fillStyle = entry.avatarColor;
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = lb.lw(1.5);
       ctx.beginPath();
-      ctx.arc(76, ey + 32, 15, 0, Math.PI * 2);
+      ctx.arc(avatarX, midY, lb.s(15), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#FFFDF5';
-      ctx.font = 'bold 11px sans-serif';
+      ctx.font = `bold ${lb.font(11, 9)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(entry.name.slice(0, 1), 76, ey + 32);
+      ctx.fillText(entry.name.slice(0, 1), avatarX, midY);
 
-      // Rider Name + Title
+      const textX = rowX + lb.s(86);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
       ctx.fillStyle = INK;
-      ctx.font = isMe ? '900 14px "PingFang SC", "Microsoft YaHei", sans-serif' : 'bold 13.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(entry.name, 102, ey + 26);
+      ctx.font = isMe ? `900 ${lb.font(14, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif` : `bold ${lb.font(13.5, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(entry.name, textX, ey + Math.round(eh * 0.42), rowW - lb.s(180));
 
       ctx.fillStyle = '#78553A';
-      ctx.font = '10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(entry.title, 102, ey + 45);
+      ctx.font = `${lb.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(entry.title, textX, ey + Math.round(eh * 0.75), rowW - lb.s(180));
 
-      // Score Value Right-Aligned
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       const scoreVal =
         this.leaderboardTab === 'earnings'
           ? `¥${entry.earnings}`
           : this.leaderboardTab === 'tower'
-            ? `${entry.tower} 层`
+            ? `${entry.tower} 格`
             : this.leaderboardTab === 'clean'
               ? `${entry.clean} 局`
               : this.leaderboardTab === 'intact'
@@ -12318,35 +13784,35 @@ export class GameCore {
                 : `¥${entry.single}`;
 
       ctx.fillStyle = isMe ? '#D97706' : rankNum <= 3 ? '#15803D' : '#374151';
-      ctx.font = '900 16px sans-serif';
-      ctx.fillText(scoreVal, 342, ey + 32);
+      ctx.font = `900 ${lb.font(16, 12)}px sans-serif`;
+      ctx.fillText(scoreVal, rowX + rowW - lb.s(16), midY);
     });
 
     if (sorted.length === 0) {
-      ResourceManager.drawCreamPanel(ctx, 18, 162, 339, 86, 12);
+      ResourceManager.drawCreamPanel(ctx, lb.rowX, lb.listTop, lb.rowW, lb.s(86), lb.s(12));
       ctx.fillStyle = INK;
-      ctx.font = 'bold 14px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${lb.font(14, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('今日还没有真实记录', 187.5, 198);
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText('今日还没有真实记录', lb.cx, lb.listTop + lb.s(36));
       ctx.fillStyle = '#78553A';
-      ctx.font = '10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText('跑完一单后会自动同步到排行榜', 187.5, 220);
+      ctx.font = `${lb.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText('跑完一单后会自动同步到排行榜', lb.cx, lb.listTop + lb.s(58));
     }
 
-    // Bottom Action Button: 🛵 立即出车冲榜 · 争夺今日单王 (y: 596..648)
-    ResourceManager.drawCandyButton(ctx, 24, 598, 327, 48, '🛵 立即出车 · 刷新今日榜', 'gold', 15, false);
+    ResourceManager.drawCandyButton(ctx, lb.ctaRect.x, lb.ctaRect.y, lb.ctaRect.w, lb.ctaRect.h, '🛵 立即出车 · 刷新今日榜', 'gold', lb.font(15, 12), false);
   }
   private renderLevelMap(ctx: CanvasRenderingContext2D): void {
+    const ml = this.getLevelMapLayout();
     ctx.fillStyle = '#F7F1E3';
-    ctx.fillRect(0, 0, 375, 667);
-    this.fillLetterbox(ctx, '#F7F1E3');
+    ctx.fillRect(0, 0, ml.w, ml.h);
 
-    ResourceManager.drawBackButton(ctx, 14, 14, 38);
+    ResourceManager.drawBackButton(ctx, ml.backRect.x, ml.backRect.y, ml.backRect.w);
 
     ctx.fillStyle = INK;
-    ctx.font = 'bold 18px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${ml.font(18, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('🗺 街区关卡地图 (共54关)', 187.5, 34);
+    ctx.fillText('🗺 街区关卡地图 (共54关)', ml.cx, ml.titleY);
 
     const districts = [
       { id: 'starter_zone', name: '示范', range: [1, 9], badge: '宽敞友好' },
@@ -12357,67 +13823,68 @@ export class GameCore {
       { id: 'mountain_station', name: '山城', range: [46, 54], badge: '坡道·站台' },
     ];
 
-    // Six compact district tabs (y: 56..90)
-    const tabW = 54;
-    const tabH = 34;
-    const tabStartX = 14;
+    const tabW = ml.tabW;
+    const tabH = ml.tabH;
+    const tabGap = ml.tabGap;
+    const tabStartX = ml.tabStartX;
     districts.forEach((d, idx) => {
-      const tx = tabStartX + idx * 56;
-      const ty = 56;
+      const tx = tabStartX + idx * (tabW + tabGap);
+      const ty = ml.tabY;
       const isActive = idx === this.mapActiveDistrictIdx;
 
       ctx.fillStyle = isActive ? '#FEF08A' : '#FFFDF5';
       ctx.strokeStyle = isActive ? '#D97706' : INK;
-      ctx.lineWidth = isActive ? 2.2 : 1.4;
+      ctx.lineWidth = isActive ? ml.lw(2.2) : ml.lw(1.4);
       ctx.beginPath();
-      ctx.roundRect(tx, ty, tabW, tabH, 8);
+      ctx.roundRect(tx, ty, tabW, tabH, ml.s(8));
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = isActive ? '#92400E' : INK;
-      ctx.font = 'bold 9.5px sans-serif';
+      ctx.font = `bold ${ml.font(9.5, 8)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(d.name, tx + tabW / 2, ty + tabH / 2);
+      ctx.fillText(d.name, tx + tabW * 0.5, ty + tabH * 0.5);
     });
 
-    // Active District Header
     const activeDist = districts[this.mapActiveDistrictIdx];
     ctx.fillStyle = INK;
-    ctx.font = 'bold 13px sans-serif';
+    ctx.font = `bold ${ml.font(13, 11)}px sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(`📍 关卡 ${activeDist.range[0]}-${activeDist.range[1]} · ${activeDist.badge}`, 20, 110);
+    ctx.fillText(`📍 关卡 ${activeDist.range[0]}-${activeDist.range[1]} · ${activeDist.badge}`, ml.gridLeft, ml.subTitleY);
 
-    // 9 Levels in 3x3 Grid
     const startLv = activeDist.range[0];
+    const cellW = ml.cellW;
+    const cellH = ml.cellH;
+    const cellGap = ml.cellGap;
     for (let r = 0; r < 3; r++) {
       for (let c = 0; c < 3; c++) {
         const idx = r * 3 + c;
         const lvlNum = startLv + idx;
-        const lx = 20 + c * 115;
-        const ly = 120 + r * 170;
+        const lx = ml.gridLeft + c * (cellW + cellGap);
+        const ly = ml.gridTop + r * ml.rowStride;
         const unlocked = lvlNum <= this.maxUnlockedLevel;
         const isCurrent = lvlNum === this.currentLevel;
 
-        ResourceManager.drawCreamPanel(ctx, lx, ly, 110, 160, 12);
+        ResourceManager.drawCreamPanel(ctx, lx, ly, cellW, cellH, ml.s(12));
 
         if (isCurrent) {
           ctx.fillStyle = 'rgba(250, 204, 21, 0.35)';
           ctx.beginPath();
-          ctx.roundRect(lx, ly, 110, 160, 12);
+          ctx.roundRect(lx, ly, cellW, cellH, ml.s(12));
           ctx.fill();
         }
 
         ctx.fillStyle = unlocked ? INK : '#64748B';
-        ctx.font = 'bold 14px sans-serif';
+        ctx.font = `bold ${ml.font(13.5, 11)}px sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText(`第 ${lvlNum} 关`, lx + 55, ly + 24);
+        ctx.fillText(`第 ${lvlNum} 关`, lx + cellW * 0.5, ly + ml.s(22));
 
         const lvlCfg = getLevelConfig(lvlNum);
         ctx.fillStyle = '#8C6239';
-        ctx.font = '10.5px sans-serif';
-        ctx.fillText(`目标: ${lvlCfg.goalDeliveries} 单`, lx + 55, ly + 46);
+        ctx.font = `${ml.font(10, 8.5)}px sans-serif`;
+        ctx.fillText(`目标: ${lvlCfg.goalDeliveries} 单`, lx + cellW * 0.5, ly + ml.s(40));
         ctx.fillText(
           lvlCfg.district === 'starter_zone'
             ? '新手示范'
@@ -12430,41 +13897,42 @@ export class GameCore {
                   : lvlCfg.district === 'river_dock'
                     ? '江边码头'
                     : '山城站台',
-          lx + 55,
-          ly + 64
+          lx + cellW * 0.5,
+          ly + ml.s(56)
         );
-        ctx.fillText(`箱体加固: ${lvlCfg.blockedCellCount}格`, lx + 55, ly + 82);
+        ctx.fillText(`箱体加固: ${lvlCfg.blockedCellCount}格`, lx + cellW * 0.5, ly + ml.s(72));
 
         if (unlocked) {
           ctx.fillStyle = '#15803D';
-          ctx.font = 'bold 11px sans-serif';
-          ctx.fillText('✓ 已解锁', lx + 55, ly + 118);
+          ctx.font = `bold ${ml.font(10.5, 9)}px sans-serif`;
+          ctx.fillText('✓ 已解锁', lx + cellW * 0.5, ly + cellH - ml.s(32));
           ctx.fillStyle = '#B45309';
-          ctx.font = 'bold 10px sans-serif';
-          ctx.fillText(isCurrent ? '▶ 当前出战' : '点击出战', lx + 55, ly + 138);
+          ctx.font = `bold ${ml.font(9.5, 8)}px sans-serif`;
+          ctx.fillText(isCurrent ? '▶ 当前出战' : '点击出战', lx + cellW * 0.5, ly + cellH - ml.s(14));
         } else {
           ctx.fillStyle = '#DC2626';
-          ctx.font = 'bold 11px sans-serif';
-          ctx.fillText('🔒 未解锁', lx + 55, ly + 118);
+          ctx.font = `bold ${ml.font(10.5, 9)}px sans-serif`;
+          ctx.fillText('🔒 未解锁', lx + cellW * 0.5, ly + cellH - ml.s(32));
           ctx.fillStyle = '#78716C';
-          ctx.font = '10px sans-serif';
-          ctx.fillText('请先通关前置', lx + 55, ly + 138);
+          ctx.font = `${ml.font(9, 8)}px sans-serif`;
+          ctx.fillText('请先通关前置', lx + cellW * 0.5, ly + cellH - ml.s(14));
         }
       }
     }
   }
 
   private handleLevelMapTap(x: number, y: number): void {
-    if (x >= 14 && x <= 56 && y >= 14 && y <= 56) {
+    const ml = this.getLevelMapLayout();
+    if (x >= ml.backRect.x && x <= ml.backRect.x + ml.backRect.w && y >= ml.backRect.y && y <= ml.backRect.y + ml.backRect.h) {
       this.state = 'LOBBY';
       platform.playSound('tap');
       return;
     }
-    // District tabs (y: 56..90, x: 18..370)
-    if (y >= 56 && y <= 90) {
+    // District tabs
+    if (y >= ml.tabY && y <= ml.tabY + ml.tabH) {
       for (let i = 0; i < 6; i++) {
-        const tx = 14 + i * 56;
-        if (x >= tx && x <= tx + 54) {
+        const tx = ml.tabStartX + i * (ml.tabW + ml.tabGap);
+        if (x >= tx && x <= tx + ml.tabW) {
           this.mapActiveDistrictIdx = i;
           platform.playSound('tap');
           return;
@@ -12477,9 +13945,9 @@ export class GameCore {
       for (let c = 0; c < 3; c++) {
         const idx = r * 3 + c;
         const lvlNum = startLv + idx;
-        const lx = 20 + c * 115;
-        const ly = 120 + r * 170;
-        if (x >= lx && x <= lx + 110 && y >= ly && y <= ly + 160) {
+        const lx = ml.gridLeft + c * (ml.cellW + ml.cellGap);
+        const ly = ml.gridTop + r * ml.rowStride;
+        if (x >= lx && x <= lx + ml.cellW && y >= ly && y <= ly + ml.cellH) {
           if (lvlNum <= this.maxUnlockedLevel) {
             this.currentLevel = lvlNum;
             this.syncPhaseWithLevel();
@@ -12497,148 +13965,152 @@ export class GameCore {
   }
 
   private renderChallengeHub(ctx: CanvasRenderingContext2D): void {
+    const ch = this.getChallengeHubLayout();
     ctx.fillStyle = '#F7F1E3';
-    ctx.fillRect(0, 0, 375, 667);
-    this.fillLetterbox(ctx, '#F7F1E3');
-    ResourceManager.drawBackButton(ctx, 14, 14, 38);
+    ctx.fillRect(0, 0, ch.w, ch.h);
+    ResourceManager.drawBackButton(ctx, ch.backRect.x, ch.backRect.y, ch.backRect.w);
 
     ctx.fillStyle = INK;
-    ctx.font = 'bold 19px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${ch.font(19, 15)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('🏆 每日挑战 / 无尽冲分', 187.5, 34);
+    ctx.fillText('🏆 每日挑战 / 无尽冲分', ch.cx, ch.titleY);
 
     ctx.fillStyle = '#78553A';
-    ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('每天一次最佳 · 不限挑战次数 · 分数自动上榜', 187.5, 54);
+    ctx.font = `bold ${ch.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText('每天一次最佳 · 不限挑战次数 · 分数自动上榜', ch.cx, ch.subY);
 
     const drawCard = (
       mode: ChallengeMode,
       y: number,
       title: string,
       rules: string,
-      desc: string
+      desc: string,
+      ctaRect: { x: number; y: number; w: number; h: number }
     ) => {
-      ResourceManager.drawCreamPanel(ctx, 20, y, 335, 218, 16);
+      ResourceManager.drawCreamPanel(ctx, ch.cardX, y, ch.cardW, ch.cardH, ch.s(16));
       const entries = leaderboard.challengeBoards[mode].slice(0, 3);
       const status = leaderboard.challengeStatuses[mode];
 
       ctx.fillStyle = mode === 'daily' ? '#FEF3C7' : '#EDE9FE';
       ctx.strokeStyle = mode === 'daily' ? '#D97706' : '#7C3AED';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = ch.lw(2);
       ctx.beginPath();
-      ctx.roundRect(34, y + 14, 82, 24, 12);
+      ctx.roundRect(ch.cardX + ch.s(14), y + ch.s(14), ch.s(82), ch.s(24), ch.s(12));
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = mode === 'daily' ? '#B45309' : '#6D28D9';
-      ctx.font = 'bold 10px sans-serif';
+      ctx.font = `bold ${ch.font(10, 8.5)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(mode === 'daily' ? '每日挑战' : '无尽冲分', 75, y + 26);
+      ctx.fillText(mode === 'daily' ? '每日挑战' : '无尽冲分', ch.cardX + ch.s(55), y + ch.s(26));
 
       ctx.fillStyle = INK;
-      ctx.font = 'bold 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${ch.font(16, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(title, 128, y + 32, 210);
+      ctx.fillText(title, ch.cardX + ch.s(108), y + ch.s(32), ch.cardW - ch.s(120));
 
       ctx.fillStyle = '#6B4226';
-      ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(rules, 34, y + 56, 306);
-      ctx.font = '10px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(desc, 34, y + 74, 306);
+      ctx.font = `bold ${ch.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(rules, ch.cardX + ch.s(14), y + ch.s(56), ch.cardW - ch.s(28));
+      ctx.font = `${ch.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(desc, ch.cardX + ch.s(14), y + ch.s(74), ch.cardW - ch.s(28));
 
       ctx.fillStyle = '#8C6239';
-      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${ch.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       if (status === 'loading') {
-        ctx.fillText('正在连接挑战榜…', 34, y + 104);
+        ctx.fillText('正在连接挑战榜…', ch.cardX + ch.s(14), y + ch.s(100));
       } else if (entries.length === 0) {
         ctx.fillText(
           status === 'offline' ? '离线：暂无挑战榜记录' : '暂无记录，来跑第一单',
-          34,
-          y + 104
+          ch.cardX + ch.s(14),
+          y + ch.s(100)
         );
       } else {
         entries.forEach((entry, idx) => {
-          const ry = y + 96 + idx * 24;
+          const ry = y + ch.s(92) + idx * ch.s(22);
           ctx.fillStyle = entry.isPlayer ? '#B45309' : '#6B4226';
-          ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.font = `bold ${ch.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
           ctx.textAlign = 'left';
           ctx.fillText(
             `#${entry.rank ?? idx + 1}  ${entry.name}${entry.isPlayer ? ' · 你' : ''}`,
-            34,
+            ch.cardX + ch.s(14),
             ry,
-            190
+            ch.cardW - ch.s(90)
           );
           ctx.fillStyle = '#15803D';
-          ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.font = `bold ${ch.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
           ctx.textAlign = 'right';
-          ctx.fillText(`¥${entry.score}`, 340, ry);
+          ctx.fillText(`¥${entry.score}`, ch.cardX + ch.cardW - ch.s(14), ry);
         });
       }
 
       ResourceManager.drawCandyButton(
         ctx,
-        34,
-        y + 174,
-        220,
-        32,
+        ctaRect.x,
+        ctaRect.y,
+        ctaRect.w,
+        ctaRect.h,
         mode === 'daily' ? '开始每日挑战 · 120秒' : '开始无尽冲分 · 180秒',
         'gold',
-        12.5,
+        ch.font(12, 10),
         false
       );
     };
 
     drawCard(
       'daily',
-      70,
+      ch.card1Y,
       '老街限时 5 单',
       '120 秒 · 目标 5 单 · 固定全机制',
-      '每天一次最佳成绩；适合练手和日常回访。'
+      '每天一次最佳成绩；适合练手和日常回访。',
+      ch.card1CtaRect
     );
     drawCard(
       'endless',
-      310,
+      ch.card2Y,
       '老街连送冲分',
       '180 秒 · 不限单量 · 时间随送达增加',
-      '冲单量与营收；适合刷榜和长线挑战。'
+      '冲单量与营收；适合刷榜和长线挑战。',
+      ch.card2CtaRect
     );
 
     ctx.fillStyle = '#8C6239';
-    ctx.font = '9px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `${ch.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('每日榜每天 00:00 重置 · 无尽榜累计最高分', 187.5, 570, 330);
+    ctx.fillText('每日榜每天 00:00 重置 · 无尽榜累计最高分', ch.cx, ch.noteY, ch.cardW);
     ctx.fillStyle = '#A8835A';
-    ctx.font = '8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('挑战不推进普通关卡进度，不影响首通奖励', 187.5, 590, 330);
+    ctx.font = `${ch.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText('挑战不推进普通关卡进度，不影响首通奖励', ch.cx, ch.noteY + ch.s(18), ch.cardW);
   }
 
   private handleChallengeHubTap(x: number, y: number): void {
-    if (x >= 14 && x <= 56 && y >= 14 && y <= 56) {
+    const ch = this.getChallengeHubLayout();
+    if (x >= ch.backRect.x && x <= ch.backRect.x + ch.backRect.w && y >= ch.backRect.y && y <= ch.backRect.y + ch.backRect.h) {
       this.state = 'LOBBY';
       platform.playSound('tap');
       return;
     }
-    if (x >= 34 && x <= 254 && y >= 244 && y <= 278) {
+    if (x >= ch.card1CtaRect.x && x <= ch.card1CtaRect.x + ch.card1CtaRect.w && y >= ch.card1CtaRect.y && y <= ch.card1CtaRect.y + ch.card1CtaRect.h) {
       platform.playSound('upgrade');
       this.startPicking(undefined, 'daily');
       return;
     }
-    if (x >= 34 && x <= 254 && y >= 484 && y <= 518) {
+    if (x >= ch.card2CtaRect.x && x <= ch.card2CtaRect.x + ch.card2CtaRect.w && y >= ch.card2CtaRect.y && y <= ch.card2CtaRect.y + ch.card2CtaRect.h) {
       platform.playSound('upgrade');
       this.startPicking(undefined, 'endless');
     }
   }
 
   private renderFestivalSelect(ctx: CanvasRenderingContext2D): void {
+    const fl = this.getFestivalLayout();
     ctx.fillStyle = '#F7F1E3';
-    ctx.fillRect(0, 0, 375, 667);
-    this.fillLetterbox(ctx, '#F7F1E3');
-    ResourceManager.drawBackButton(ctx, 14, 14, 38);
+    ctx.fillRect(0, 0, fl.w, fl.h);
+    ResourceManager.drawBackButton(ctx, fl.backRect.x, fl.backRect.y, fl.backRect.w);
 
     ctx.fillStyle = INK;
-    ctx.font = 'bold 19px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${fl.font(19, 15)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('🎉 节日日历', 187.5, 34);
+    ctx.fillText('🎉 节日日历', fl.cx, fl.titleY);
 
     const now = new Date();
     const override = platform.loadData<string>('festivalOverride', '');
@@ -12647,130 +14119,131 @@ export class GameCore {
     const otherStatuses = active ? statuses.filter((s) => s.festival.id !== active.id) : statuses;
 
     ctx.fillStyle = '#78553A';
-    ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${fl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.fillText(
       `今天 ${now.getMonth() + 1} 月 ${now.getDate()} 日${override ? ' · 测试轮换' : ''} · 每 3 天轮换一个节日`,
-      187.5,
-      54,
-      340
+      fl.cx,
+      fl.subY,
+      fl.cardW
     );
 
-    // Active festival card
-    const cardY = 72;
-    ResourceManager.drawCreamPanel(ctx, 20, cardY, 335, 196, 16);
+    const cardRect = fl.cardRect;
+    ResourceManager.drawCreamPanel(ctx, cardRect.x, cardRect.y, cardRect.w, cardRect.h, fl.s(16));
     if (active) {
       ctx.fillStyle = active.bg;
       ctx.strokeStyle = active.border;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = fl.lw(2);
       ctx.beginPath();
-      ctx.roundRect(34, cardY + 14, 106, 26, 13);
+      ctx.roundRect(cardRect.x + fl.s(14), cardRect.y + fl.s(14), fl.s(106), fl.s(26), fl.s(13));
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = active.border;
-      ctx.font = 'bold 11px sans-serif';
+      ctx.font = `bold ${fl.font(11, 9.5)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(active.badge, 87, cardY + 27);
+      ctx.fillText(active.badge, cardRect.x + fl.s(67), cardRect.y + fl.s(27));
 
       const range = statuses.find((s) => s.festival.id === active.id)?.rangeLabel ?? '';
       ctx.fillStyle = '#8C6239';
-      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'right';
-      ctx.fillText(`📅 ${range}`, 342, cardY + 27);
+      ctx.fillText(`📅 ${range}`, cardRect.x + cardRect.w - fl.s(14), cardRect.y + fl.s(27));
 
       ctx.fillStyle = INK;
-      ctx.font = 'bold 18px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${fl.font(18, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(active.name, 34, cardY + 62, 300);
+      ctx.fillText(active.name, cardRect.x + fl.s(14), cardRect.y + fl.s(60), cardRect.w - fl.s(28));
 
       ctx.fillStyle = '#6B4226';
-      ctx.font = '11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `${fl.font(11.5, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       const desc = active.desc;
-      ctx.fillText(desc.slice(0, 22), 34, cardY + 86, 306);
-      if (desc.length > 22) ctx.fillText(desc.slice(22), 34, cardY + 104, 306);
+      ctx.fillText(desc.slice(0, 22), cardRect.x + fl.s(14), cardRect.y + fl.s(84), cardRect.w - fl.s(28));
+      if (desc.length > 22) ctx.fillText(desc.slice(22), cardRect.x + fl.s(14), cardRect.y + fl.s(102), cardRect.w - fl.s(28));
 
       ctx.fillStyle = '#15803D';
-      ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(`完成奖励 +¥${active.rewardCoins} · 徽章「${active.rewardBadge}」`, 34, cardY + 128, 306);
+      ctx.font = `bold ${fl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(`完成奖励 +¥${active.rewardCoins} · 徽章「${active.rewardBadge}」`, cardRect.x + fl.s(14), cardRect.y + fl.s(124), cardRect.w - fl.s(28));
       ctx.fillStyle = '#8C6239';
-      ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(`历史最高节日收益: ¥${this.festivalBestScore}`, 34, cardY + 146);
+      ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(`历史最高节日收益: ¥${this.festivalBestScore}`, cardRect.x + fl.s(14), cardRect.y + fl.s(142));
 
       ResourceManager.drawCandyButton(
         ctx,
-        34,
-        cardY + 156,
-        190,
-        32,
+        fl.startBtnRect.x,
+        fl.startBtnRect.y,
+        fl.startBtnRect.w,
+        fl.startBtnRect.h,
         `开启「${active.name}」· 120秒`,
         'gold',
-        12,
+        fl.font(12, 10),
         false
       );
       ResourceManager.drawCandyButton(
         ctx,
-        232,
-        cardY + 156,
-        109,
-        32,
+        fl.boardBtnRect.x,
+        fl.boardBtnRect.y,
+        fl.boardBtnRect.w,
+        fl.boardBtnRect.h,
         '🏆 节日榜',
         'cream',
-        12,
+        fl.font(12, 10),
         false
       );
     } else {
       ctx.fillStyle = INK;
-      ctx.font = 'bold 18px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${fl.font(18, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText('今日无节日', 34, cardY + 58);
+      ctx.fillText('今日无节日', cardRect.x + fl.s(14), cardRect.y + fl.s(56));
       ctx.fillStyle = '#6B4226';
-      ctx.font = '11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText('节日按真实日历开放；下面可以查看即将到来的节日。', 34, cardY + 86, 306);
+      ctx.font = `${fl.font(11.5, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText('节日按真实日历开放；下面可以查看即将到来的节日。', cardRect.x + fl.s(14), cardRect.y + fl.s(84), cardRect.w - fl.s(28));
       ctx.fillStyle = '#8C6239';
-      ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText('普通关卡随时可跑，不受节日日历限制。', 34, cardY + 112, 306);
-      ResourceManager.drawCandyButton(ctx, 34, cardY + 156, 307, 32, '今日未开启节日挑战', 'gray', 12, false);
+      ctx.font = `bold ${fl.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText('普通关卡随时可跑，不受节日日历限制。', cardRect.x + fl.s(14), cardRect.y + fl.s(110), cardRect.w - fl.s(28));
+      ResourceManager.drawCandyButton(ctx, fl.cardCtaRect.x, fl.cardCtaRect.y, fl.cardCtaRect.w, fl.cardCtaRect.h, '今日未开启节日挑战', 'gray', fl.font(12, 10), false);
     }
 
-    // Upcoming / other festivals
     ctx.fillStyle = INK;
-    ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${fl.font(12, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('接下来的节日', 22, 292);
+    ctx.fillText('接下来的节日', fl.cardX, fl.upcomingTitleY);
+
+    const itemStep = Math.min(fl.s(64), Math.max(fl.s(54), Math.floor((fl.footerY - fl.upcomingListY) / 4)));
+    const itemH = Math.min(fl.s(56), itemStep - fl.s(6));
     otherStatuses.slice(0, 4).forEach((s, idx) => {
-      const y = 302 + idx * 58;
-      ResourceManager.drawCreamPanel(ctx, 20, y, 335, 52, 12);
+      const y = fl.upcomingListY + idx * itemStep;
+      ResourceManager.drawCreamPanel(ctx, fl.cardX, y, fl.cardW, itemH, fl.s(12));
       ctx.fillStyle = INK;
-      ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${fl.font(12, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(s.festival.name, 32, y + 19, 210);
+      ctx.fillText(s.festival.name, fl.cardX + fl.s(12), y + fl.s(19), fl.cardW - fl.s(110));
       ctx.fillStyle = '#8C6239';
-      ctx.font = '9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(s.rangeLabel, 32, y + 36);
+      ctx.font = `${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(s.rangeLabel, fl.cardX + fl.s(12), y + fl.s(36));
       const stateLabel = s.state === 'active' ? '进行中' : `${s.daysUntilStart} 天后`;
       const stateColor = s.state === 'active' ? '#15803D' : '#B45309';
       ctx.fillStyle = stateColor;
-      ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${fl.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'right';
-      ctx.fillText(stateLabel, 342, y + 26);
+      ctx.fillText(stateLabel, fl.cardX + fl.cardW - fl.s(12), y + Math.round(itemH * 0.5));
     });
 
-    // Festival badges + note
     ctx.textAlign = 'center';
     ctx.fillStyle = '#8C6239';
-    ctx.font = '9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     const badgeText =
       this.festivalBadges.length > 0
         ? `已获节日徽章：${this.festivalBadges.slice(-4).join(' · ')}`
         : '完成节日挑战可获得限定徽章和金币奖励';
-    ctx.fillText(badgeText, 187.5, 610, 340);
+    ctx.fillText(badgeText, fl.cx, fl.footerY, fl.cardW);
     ctx.fillStyle = '#A8835A';
-    ctx.font = '8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('每 3 天轮换 · 5 个节日循环 · 普通关卡不受影响', 187.5, 628);
+    ctx.font = `${fl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillText('每 3 天轮换 · 5 个节日循环 · 普通关卡不受影响', fl.cx, fl.footerY + fl.s(18), fl.cardW);
     if (this.showFestivalBoard) this.renderFestivalBoard(ctx);
   }
 
   private renderFestivalBoard(ctx: CanvasRenderingContext2D): void {
+    const fl = this.getFestivalLayout();
     const active = getActiveFestival(
       new Date(),
       platform.loadData<string>('festivalOverride', '')
@@ -12780,108 +14253,102 @@ export class GameCore {
       return;
     }
     ctx.fillStyle = 'rgba(26, 18, 12, 0.72)';
-    ctx.fillRect(0, 0, 375, 667);
-    ResourceManager.drawCreamPanel(ctx, 22, 72, 331, 522, 16);
+    ctx.fillRect(0, 0, fl.w, fl.h);
+    ResourceManager.drawCreamPanel(ctx, fl.boardX, fl.boardY, fl.boardW, fl.boardH, fl.s(16));
 
     ctx.fillStyle = INK;
-    ctx.font = 'bold 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${fl.font(17, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(`🏆 ${active.name} 节日榜`, 187.5, 102);
+    ctx.fillText(`🏆 ${active.name} 节日榜`, fl.cx, fl.boardY + fl.s(30));
 
-    // Close button
-    ctx.fillStyle = '#FFFDF5';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.roundRect(304, 82, 34, 30, 8);
-    ctx.fill();
-    ctx.stroke();
+    ResourceManager.drawCreamPanel(ctx, fl.boardCloseRect.x, fl.boardCloseRect.y, fl.boardCloseRect.w, fl.boardCloseRect.h, fl.s(8));
     ctx.fillStyle = INK;
-    ctx.font = 'bold 15px sans-serif';
+    ctx.font = `bold ${fl.font(14, 12)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('✕', 321, 97);
+    ctx.fillText('✕', fl.boardCloseRect.x + fl.boardCloseRect.w * 0.5, fl.boardCloseRect.y + fl.boardCloseRect.h * 0.5);
 
     ctx.fillStyle = '#8C6239';
-    ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('同一节日取最高单局收益 · 实时更新', 187.5, 122);
+    ctx.fillText('同一节日取最高单局收益 · 实时更新', fl.cx, fl.boardY + fl.s(50));
 
     if (leaderboard.festivalStatus === 'loading') {
       ctx.fillStyle = '#6B4226';
-      ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText('正在连接节日榜…', 187.5, 300);
+      ctx.font = `bold ${fl.font(12, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText('正在连接节日榜…', fl.cx, fl.boardY + fl.s(228));
       return;
     }
     if (leaderboard.festivalEntries.length === 0) {
       ctx.fillStyle = '#6B4226';
-      ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${fl.font(12, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.fillText(
         leaderboard.festivalStatus === 'offline' ? '离线：暂无节日榜记录' : '还没有人上榜，来跑第一单',
-        187.5,
-        300
+        fl.cx,
+        fl.boardY + fl.s(228)
       );
       ctx.fillStyle = '#A8835A';
-      ctx.font = '10px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText('完成一局节日挑战后自动上榜', 187.5, 322);
+      ctx.font = `${fl.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText('完成一局节日挑战后自动上榜', fl.cx, fl.boardY + fl.s(250));
       return;
     }
 
     leaderboard.festivalEntries.slice(0, 10).forEach((entry, idx) => {
-      const y = 142 + idx * 40;
+      const y = fl.boardY + fl.s(70) + idx * fl.s(40);
       const isPlayer = entry.isPlayer;
       ctx.fillStyle = isPlayer ? '#FEF3C7' : idx % 2 === 0 ? '#FFFDF5' : '#FBF5E8';
       ctx.strokeStyle = isPlayer ? '#D97706' : '#EADBC0';
-      ctx.lineWidth = isPlayer ? 2 : 1;
+      ctx.lineWidth = isPlayer ? fl.lw(2) : fl.lw(1);
       ctx.beginPath();
-      ctx.roundRect(34, y, 307, 34, 9);
+      ctx.roundRect(fl.boardX + fl.s(12), y, fl.boardW - fl.s(24), fl.s(34), fl.s(9));
       ctx.fill();
       ctx.stroke();
 
       const rankColor = idx === 0 ? '#D97706' : idx === 1 ? '#64748B' : idx === 2 ? '#B45309' : '#8C6239';
       ctx.fillStyle = rankColor;
-      ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${fl.font(12, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`#${entry.rank ?? idx + 1}`, 52, y + 17);
+      ctx.fillText(`#${entry.rank ?? idx + 1}`, fl.boardX + fl.s(32), y + fl.s(17));
 
       ctx.fillStyle = INK;
-      ctx.font = 'bold 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${fl.font(11.5, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(`${entry.name}${isPlayer ? ' · 你' : ''}`, 78, y + 12, 162);
+      ctx.fillText(`${entry.name}${isPlayer ? ' · 你' : ''}`, fl.boardX + fl.s(60), y + fl.s(12), fl.boardW - fl.s(160));
       ctx.fillStyle = '#8C6239';
-      ctx.font = '8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText(`Lv.${entry.level} ${entry.title}`, 78, y + 25, 162);
+      ctx.font = `${fl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillText(`Lv.${entry.level} ${entry.title}`, fl.boardX + fl.s(60), y + fl.s(25), fl.boardW - fl.s(160));
 
       ctx.fillStyle = '#15803D';
-      ctx.font = 'bold 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${fl.font(13, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'right';
-      ctx.fillText(`¥${entry.score}`, 330, y + 17);
+      ctx.fillText(`¥${entry.score}`, fl.boardX + fl.boardW - fl.s(20), y + fl.s(17));
     });
 
     const player = leaderboard.festivalPlayerEntry;
     ctx.fillStyle = '#6B4226';
-    ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.fillText(
       player ? `你的名次：第 ${player.rank ?? '—'} 名` : '你还没有节日榜记录',
-      187.5,
-      568
+      fl.cx,
+      fl.boardY + fl.boardH - fl.s(20)
     );
   }
 
   private handleFestivalSelectTap(x: number, y: number): void {
+    const fl = this.getFestivalLayout();
     if (this.showFestivalBoard) {
       if (
-        (x >= 14 && x <= 56 && y >= 14 && y <= 56) ||
-        (x >= 296 && x <= 345 && y >= 74 && y <= 118)
+        (x >= fl.backRect.x && x <= fl.backRect.x + fl.backRect.w && y >= fl.backRect.y && y <= fl.backRect.y + fl.backRect.h) ||
+        (x >= fl.boardCloseRect.x && x <= fl.boardCloseRect.x + fl.boardCloseRect.w && y >= fl.boardCloseRect.y && y <= fl.boardCloseRect.y + fl.boardCloseRect.h)
       ) {
         this.showFestivalBoard = false;
         platform.playSound('tap');
       }
       return;
     }
-    if (x >= 14 && x <= 56 && y >= 14 && y <= 56) {
+    if (x >= fl.backRect.x && x <= fl.backRect.x + fl.backRect.w && y >= fl.backRect.y && y <= fl.backRect.y + fl.backRect.h) {
       this.state = 'LOBBY';
       platform.playSound('tap');
       return;
@@ -12890,12 +14357,12 @@ export class GameCore {
     const override = platform.loadData<string>('festivalOverride', '');
     const active = getActiveFestival(now, override);
     if (!active) return;
-    if (x >= 34 && x <= 224 && y >= 228 && y <= 262) {
+    if (x >= fl.startBtnRect.x && x <= fl.startBtnRect.x + fl.startBtnRect.w && y >= fl.startBtnRect.y && y <= fl.startBtnRect.y + fl.startBtnRect.h) {
       platform.playSound('upgrade');
       this.startPicking(active.id);
       return;
     }
-    if (x >= 232 && x <= 341 && y >= 228 && y <= 262) {
+    if (x >= fl.boardBtnRect.x && x <= fl.boardBtnRect.x + fl.boardBtnRect.w && y >= fl.boardBtnRect.y && y <= fl.boardBtnRect.y + fl.boardBtnRect.h) {
       this.showFestivalBoard = true;
       void leaderboard.refreshFestival(active.id);
       platform.playSound('tap');

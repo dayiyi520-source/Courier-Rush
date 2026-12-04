@@ -33,6 +33,7 @@ export class PickupSystem {
   public candidates: ParcelInstance[] = [];
   public selected: boolean[] = [];
   public maxSelect: number = PICKUP_MAX_SELECT;
+  public minSelect: number = 1;
 
   /** Builds a fresh shelf scaled by rider rank and active level config (tutorial Lv1-3 & Lv4+ 3D difficulty). */
   public init(
@@ -43,7 +44,9 @@ export class PickupSystem {
     allowUrgency: boolean = true,
     rng: () => number = Math.random
   ): void {
-    this.maxSelect = levelCfg?.level === 1 ? Math.min(rank.maxSelect, 3) : rank.maxSelect;
+    const lv = levelCfg?.level ?? 1;
+    this.minSelect = lv === 1 ? 1 : 2;
+    this.maxSelect = lv === 1 ? Math.min(rank.maxSelect, 3) : rank.maxSelect;
     const targetShelfCount =
       levelCfg?.level === 1
         ? levelCfg.shelfMix?.length ?? 3

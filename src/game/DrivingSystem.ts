@@ -6,6 +6,7 @@
 
 import { ResourceManager } from './ResourceManager';
 import { spriteManager } from './SpriteManager';
+import { viewportAdapter } from './ViewportAdapter';
 import {
   DistrictPhase,
   INITIAL_NEIGHBORS,
@@ -177,10 +178,14 @@ export interface DrivingStepEvents {
 }
 
 const INK = '#4A2C18';
-const HORIZON_Y = 132;
-const PLAYER_Y = 482;
+const DEFAULT_HORIZON_Y = 132;
+const DEFAULT_PLAYER_Y = 482;
 
 export class DrivingSystem {
+  public roadWidth: number = 375;
+  public roadHeight: number = 667;
+  public horizonY: number = DEFAULT_HORIZON_Y;
+  public playerY: number = DEFAULT_PLAYER_Y;
   public targetLane: number = 1;
   public renderLaneX: number = 187.5;
   /** Route-choice banner data, rendered by GameCore while a gate pair approaches. */
@@ -227,7 +232,7 @@ export class DrivingSystem {
       () => ({
         active: false,
         lane: 1,
-        y: HORIZON_Y,
+        y: DEFAULT_HORIZON_Y,
         kind: 'hazard',
         cleared: false,
         grazed: false,
@@ -272,6 +277,13 @@ export class DrivingSystem {
     );
   }
 
+  public setViewport(width: number, height: number, horizonY: number, playerY: number): void {
+    this.roadWidth = Math.max(240, width);
+    this.roadHeight = Math.max(320, height);
+    this.horizonY = horizonY;
+    this.playerY = playerY;
+  }
+
   public init(
     phase: DistrictPhase,
     isFullLoad: boolean,
@@ -279,7 +291,7 @@ export class DrivingSystem {
   ): void {
     const cfg = PHASE_CONFIGS[phase];
     this.targetLane = 1;
-    this.renderLaneX = 187.5;
+    this.renderLaneX = this.roadWidth * 0.5;
     this.leanAngle = 0;
     this.swayOffset = 0;
     this.swayVel = 0;
@@ -312,11 +324,11 @@ export class DrivingSystem {
   }
 
   private getLaneCenterX(lane: number, y: number): number {
-    const t = Math.max(0, Math.min(1.15, (y - HORIZON_Y) / (667 - HORIZON_Y)));
-    const topHalf = 46;
-    const botHalf = 148;
-    const halfW = topHalf + (botHalf - topHalf) * t;
-    const roadLeft = 187.5 - halfW;
+    const spanY = Math.max(1, this.roadHeight - this.horizonY);
+    const t = Math.max(0, Math.min(1.15, (y - this.horizonY) / spanY));
+    const rb = viewportAdapter.worldRoadBounds(this.horizonY);
+    const halfW = rb.topHalf + (rb.botHalf - rb.topHalf) * t;
+    const roadLeft = this.roadWidth * 0.5 - halfW;
     const laneW = (halfW * 2) / 3;
     return roadLeft + laneW * (lane + 0.5);
   }
@@ -397,7 +409,7 @@ export class DrivingSystem {
   private spawnGate(lane: number, order: GateOrderInfo): void {
     const entity = this.entityPool.acquire();
     entity.lane = lane;
-    entity.y = HORIZON_Y + 8;
+    entity.y = this.horizonY + 8;
     entity.cleared = false;
     entity.grazed = false;
     entity.scaredOffset = 0;
@@ -424,7 +436,7 @@ export class DrivingSystem {
    */
   private spawnGatePair(): void {
     if (!this.getGateOrders) {
-      this.spawnRoadEntity(HORIZON_Y + 8, 'zone');
+      this.spawnRoadEntity(this.horizonY + 8, 'zone');
       return;
     }
     // One route choice at a time: never let a second pair spawn behind the first,
@@ -567,7 +579,7 @@ export class DrivingSystem {
    */
   public syncPlayerLane(targetLaneIndex: number, interpolatedLaneIndex: number, laneVelocity: number): void {
     this.targetLane = Math.max(0, Math.min(2, targetLaneIndex));
-    this.renderLaneX = this.getLaneCenterX(interpolatedLaneIndex, PLAYER_Y);
+    this.renderLaneX = this.getLaneCenterX(interpolatedLaneIndex, this.playerY);
     const targetLean = Math.max(-0.26, Math.min(0.26, laneVelocity * 0.042));
     this.leanAngle = targetLean;
   }
@@ -581,16 +593,17 @@ export class DrivingSystem {
    * Subtle camera follow counter-pan so the protagonist stays anchored near the horizontal visual center.
    */
   public getCameraOffsetX(): number {
-    return (187.5 - this.renderLaneX) * 0.28;
+    return (this.roadWidth * 0.5 - this.renderLaneX) * 0.28;
   }
 
   public getPlayerScreenY(): number {
-    return PLAYER_Y;
+    return this.playerY;
   }
 
   public getEntityScreenCenter(ent: RoadEntity): { x: number; y: number } {
+    const ws = viewportAdapter.worldScale;
     return {
-      x: this.getLaneCenterX(ent.lane, ent.y) + ent.scaredOffset * 48,
+      x: this.getLaneCenterX(ent.lane, ent.y) + ent.scaredOffset * 48 * ws,
       y: ent.y,
     };
   }
@@ -599,11 +612,12 @@ export class DrivingSystem {
    * Computes perspective-accurate axis-aligned bounding box (AABB) for the player vehicle.
    */
   public getPlayerHitbox(hasLongWidthPenalty: boolean): BoundingBox {
-    const w = hasLongWidthPenalty ? 52 : 38;
-    const h = 44;
+    const ws = viewportAdapter.worldScale;
+    const w = (hasLongWidthPenalty ? 52 : 38) * ws;
+    const h = 44 * ws;
     return {
       x: this.renderLaneX - w * 0.5,
-      y: PLAYER_Y - h * 0.45,
+      y: this.playerY - h * 0.45,
       width: w,
       height: h,
     };
@@ -613,9 +627,11 @@ export class DrivingSystem {
    * Computes perspective-scaled axis-aligned bounding box (AABB) for a spawned road obstacle or zone.
    */
   public getEntityHitbox(ent: RoadEntity): BoundingBox {
-    const t = Math.max(0.15, Math.min(1.15, (ent.y - HORIZON_Y) / (667 - HORIZON_Y)));
-    const scale = 0.34 + 0.78 * t;
-    const cx = this.getLaneCenterX(ent.lane, ent.y) + ent.scaredOffset * 48;
+    const spanY = Math.max(1, this.roadHeight - this.horizonY);
+    const t = Math.max(0.15, Math.min(1.15, (ent.y - this.horizonY) / spanY));
+    const ws = viewportAdapter.worldScale;
+    const scale = (0.34 + 0.78 * t) * ws;
+    const cx = this.getLaneCenterX(ent.lane, ent.y) + ent.scaredOffset * 48 * ws;
 
     let baseW = 32;
     let baseH = 28;
@@ -658,8 +674,9 @@ export class DrivingSystem {
   }
 
   public triggerHitFeedback(isSoftBump: boolean, x: number, y: number): void {
+    const ws = viewportAdapter.worldScale;
     this.hitstopTimer = isSoftBump ? 0 : 0.048;
-    this.shakeMag = isSoftBump ? 2.2 : 9.5;
+    this.shakeMag = (isSoftBump ? 2.2 : 9.5) * ws;
     this.hitFlashTimer = isSoftBump ? 0 : 0.18;
     this.spawnBurst(x, y, isSoftBump ? '#60A5FA' : '#EF4444', isSoftBump ? 7 : 14);
   }
@@ -672,8 +689,8 @@ export class DrivingSystem {
         !ent.cleared &&
         ent.kind === 'hazard' &&
         ent.hazardType === 'pedestrian' &&
-        ent.y > HORIZON_Y + 20 &&
-        ent.y < PLAYER_Y + 10
+        ent.y > this.horizonY + 20 &&
+        ent.y < this.playerY + 10
       ) {
         ent.cleared = true;
         ent.scaredOffset = ent.lane === 0 ? -1 : ent.lane === 2 ? 1 : Math.random() < 0.5 ? -1 : 1;
@@ -687,15 +704,16 @@ export class DrivingSystem {
   }
 
   public spawnBurst(x: number, y: number, color: string, count: number): void {
+    const ws = viewportAdapter.worldScale;
     for (let i = 0; i < count; i++) {
       const p = this.particlePool.acquire();
       const ang = (Math.PI * 2 * i) / count + Math.random() * 0.5;
-      const spd = 45 + Math.random() * 95;
+      const spd = (45 + Math.random() * 95) * ws;
       p.x = x;
       p.y = y;
       p.vx = Math.cos(ang) * spd;
-      p.vy = Math.sin(ang) * spd - 35;
-      p.size = 3 + Math.random() * 3.5;
+      p.vy = Math.sin(ang) * spd - 35 * ws;
+      p.size = (3 + Math.random() * 3.5) * ws;
       p.color = color;
       p.maxLife = 0.45 + Math.random() * 0.25;
       p.life = p.maxLife;
@@ -703,15 +721,16 @@ export class DrivingSystem {
   }
 
   public spawnText(text: string, x: number, y: number, color: string, scale: number = 1): void {
+    const ws = viewportAdapter.worldScale;
     const ft = this.textPool.acquire();
     ft.text = text;
     ft.x = x;
     ft.y = y;
-    ft.vy = -42;
+    ft.vy = -42 * ws;
     ft.color = color;
     ft.maxLife = 0.95;
     ft.life = ft.maxLife;
-    ft.scale = scale;
+    ft.scale = scale * ws;
   }
 
   public update(
@@ -806,12 +825,12 @@ export class DrivingSystem {
         let hasTopGate = false;
         this.entityPool.forEachActive((ent) => {
           if (ent.kind === 'zone' && ent.zoneType === 'pickup_point' && !ent.cleared) hasActivePickup = true;
-          if (ent.gate && ent.y < HORIZON_Y + 95) hasTopGate = true;
+          if (ent.gate && ent.y < this.horizonY + 95) hasTopGate = true;
         });
         if (!hasActivePickup && !hasTopGate) {
           const laneChoices = [0, 1, 2];
           const lane = laneChoices[Math.floor(Math.random() * laneChoices.length)];
-          this.spawnRoadEntity(HORIZON_Y + 8, 'zone', 'pickup_point', lane);
+          this.spawnRoadEntity(this.horizonY + 8, 'zone', 'pickup_point', lane);
           this.pickupSpawnTimer = this.pickupSpawnInterval * (0.9 + Math.random() * 0.3);
         } else {
           this.pickupSpawnTimer = 0.9;
@@ -829,9 +848,10 @@ export class DrivingSystem {
     }
 
     // Move spawned entities in perspective (collision checks run in GameCore.ts)
+    const spanY = Math.max(1, this.roadHeight - this.horizonY);
     this.entityPool.forEachActive((ent) => {
       // Perspective acceleration: entities appear slower far away and move faster near camera
-      const depthFactor = 0.48 + 1.15 * Math.max(0, (ent.y - HORIZON_Y) / (667 - HORIZON_Y));
+      const depthFactor = 0.48 + 1.15 * Math.max(0, (ent.y - this.horizonY) / spanY);
       const relSpeed = ent.kind === 'hazard' && ent.hazardType === 'slow_cart' ? this.speed * 0.72 : this.speed;
       ent.y += relSpeed * depthFactor * dt;
 
@@ -839,7 +859,7 @@ export class DrivingSystem {
         ent.scaredOffset += Math.sign(ent.scaredOffset) * dt * 2.5;
       }
 
-      if (ent.y > 720) {
+      if (ent.y > this.roadHeight + 55) {
         this.entityPool.release(ent);
       }
     });
@@ -864,6 +884,7 @@ export class DrivingSystem {
     skipWeatherOverlay: boolean = false
   ): void {
     const isNight = phase === 'phase2';
+    const ws = viewportAdapter.worldScale;
 
     ctx.save();
     if (!skipTrackLayer && this.shakeMag > 0.2) {
@@ -872,7 +893,7 @@ export class DrivingSystem {
 
     if (!skipTrackLayer) {
       // 1. Warm Sky & Golden Vanishing Sun
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, HORIZON_Y + 30);
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, this.horizonY + 30 * ws);
       if (isNight) {
         skyGrad.addColorStop(0, '#1B1F42');
         skyGrad.addColorStop(0.7, '#4C366B');
@@ -883,21 +904,22 @@ export class DrivingSystem {
         skyGrad.addColorStop(1, '#FFF9DE');
       }
       ctx.fillStyle = skyGrad;
-      ctx.fillRect(0, 0, 375, HORIZON_Y + 30);
+      ctx.fillRect(0, 0, this.roadWidth, this.horizonY + 30 * ws);
 
       // Distant arch / pagoda silhouette
+      const cx = this.roadWidth * 0.5;
       ctx.fillStyle = isNight ? 'rgba(70, 50, 100, 0.6)' : 'rgba(204, 174, 134, 0.55)';
-      ctx.fillRect(156, 86, 63, 48);
+      ctx.fillRect(cx - 31.5 * ws, this.horizonY - 46 * ws, 63 * ws, 48 * ws);
       ctx.beginPath();
-      ctx.moveTo(146, 90);
-      ctx.lineTo(187.5, 68);
-      ctx.lineTo(229, 90);
+      ctx.moveTo(cx - 41.5 * ws, this.horizonY - 42 * ws);
+      ctx.lineTo(cx, this.horizonY - 64 * ws);
+      ctx.lineTo(cx + 41.5 * ws, this.horizonY - 42 * ws);
       ctx.closePath();
       ctx.fill();
 
       // 2. Desaturated Textured Road Surface & High-Contrast Stylized Lane Markings
-      spriteManager.drawRoadSurface(ctx, HORIZON_Y, 667, this.trackScrollY, phase);
-      spriteManager.drawStylizedLaneMarkings(ctx, HORIZON_Y, 667, this.trackScrollY, phase);
+      spriteManager.drawRoadSurface(ctx, this.horizonY, this.roadHeight, this.trackScrollY, phase, this.roadWidth);
+      spriteManager.drawStylizedLaneMarkings(ctx, this.horizonY, this.roadHeight, this.trackScrollY, phase, this.roadWidth);
     }
 
     // 3. Scrolling Flanking Chinese Shopfronts & Crimson Lanterns
@@ -908,7 +930,7 @@ export class DrivingSystem {
     this.entityPool.forEachActive((e) => activeEntities.push(e));
     activeEntities.sort((a, b) => a.y - b.y);
 
-    const depthSplitY = PLAYER_Y + 45;
+    const depthSplitY = this.playerY + 45 * ws;
     for (const ent of activeEntities) {
       if (ent.y > depthSplitY) continue;
       this.renderEntity(ctx, ent);
@@ -920,11 +942,11 @@ export class DrivingSystem {
 
     // 5. Render 2.5D Toon / Cel-Shaded Player Vehicle + Courier + Cargo Tower
     if (customPlayerRenderer) {
-      customPlayerRenderer(ctx, { x: this.renderLaneX, y: PLAYER_Y });
+      customPlayerRenderer(ctx, { x: this.renderLaneX, y: this.playerY });
     } else {
       spriteManager.drawToonVehicle25D(ctx, {
         x: this.renderLaneX,
-        y: PLAYER_Y,
+        y: this.playerY,
         vehicleId,
         bodyColor: vehicleColor,
         accentColor,
@@ -936,6 +958,7 @@ export class DrivingSystem {
         packedCount: packedParcels.length,
         parcelTypes: packedParcels.map((p) => p.type),
         time: this.elapsedTime,
+        scale: ws,
       });
     }
 
@@ -952,13 +975,13 @@ export class DrivingSystem {
     // 6. Rainy weather overlay (delegated to GameCore WeatherEffectLayer when skipWeatherOverlay is true)
     if (!skipWeatherOverlay && weather === 'rainy') {
       ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = Math.max(1, 1.4 * ws);
       for (let i = 0; i < 28; i++) {
-        const rx = ((i * 73 + this.elapsedTime * 140) % 410) - 20;
-        const ry = ((i * 97 + this.elapsedTime * 520) % 690) - 10;
+        const rx = ((i * 73 * ws + this.elapsedTime * 140 * ws) % (this.roadWidth + 35 * ws)) - 20 * ws;
+        const ry = ((i * 97 * ws + this.elapsedTime * 520 * ws) % (this.roadHeight + 25 * ws)) - 10 * ws;
         ctx.beginPath();
         ctx.moveTo(rx, ry);
-        ctx.lineTo(rx - 6, ry + 18);
+        ctx.lineTo(rx - 6 * ws, ry + 18 * ws);
         ctx.stroke();
       }
     }
@@ -968,7 +991,7 @@ export class DrivingSystem {
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
       ctx.fillStyle = p.color;
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1;
+      ctx.lineWidth = Math.max(1, ws);
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
       ctx.fill();
@@ -980,9 +1003,9 @@ export class DrivingSystem {
       const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.6);
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.font = `bold ${Math.round(14 * ft.scale)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${Math.max(10, Math.round(14 * ft.scale))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = Math.max(2, 3.5 * ws);
       ctx.strokeStyle = INK;
       ctx.strokeText(ft.text, ft.x, ft.y);
       ctx.fillStyle = ft.color;
@@ -993,7 +1016,7 @@ export class DrivingSystem {
     // Hit flash vignette
     if (this.hitFlashTimer > 0) {
       ctx.fillStyle = `rgba(239, 68, 68, ${this.hitFlashTimer * 2.2})`;
-      ctx.fillRect(-54, -12, 483, 691);
+      ctx.fillRect(-54 * ws, -12 * ws, this.roadWidth + 108 * ws, this.roadHeight + 24 * ws);
     }
 
     ctx.restore();
@@ -1003,72 +1026,80 @@ export class DrivingSystem {
     const segLen = 175;
     const totalScroll = this.trackScrollY * 0.9;
     const offset = totalScroll % segLen;
+    const ws = viewportAdapter.worldScale;
+    const rb = viewportAdapter.worldRoadBounds(this.horizonY);
+    const { topLeft, topRight, botLeft, botRight } = rb;
+    const spanY = Math.max(1, this.roadHeight - this.horizonY);
 
     for (let i = -1; i < 4; i++) {
       const baseDist = i * segLen + offset;
       const t = Math.max(0, Math.min(1.2, baseDist / 550));
-      const yBot = HORIZON_Y + t * t * (667 - HORIZON_Y);
+      const yBot = this.horizonY + t * t * spanY;
       const nextT = Math.max(0, Math.min(1.25, (baseDist + segLen * 0.72) / 550));
-      const yTop = HORIZON_Y + nextT * nextT * (667 - HORIZON_Y);
+      const yTop = this.horizonY + nextT * nextT * spanY;
 
-      if (yTop < HORIZON_Y + 12) continue;
+      if (yTop < this.horizonY + 12 * ws) continue;
 
-      const roadLeftBot = 141 + (40 - 141) * ((yBot - HORIZON_Y) / (667 - HORIZON_Y));
-      const roadRightBot = 234 + (335 - 234) * ((yBot - HORIZON_Y) / (667 - HORIZON_Y));
-      const bH = Math.max(26, (yTop - yBot) * 1.45);
-      const bW = Math.max(18, roadLeftBot * 0.85);
+      const u = (yBot - this.horizonY) / spanY;
+      const roadLeftBot = topLeft + (botLeft - topLeft) * u;
+      const roadRightBot = topRight + (botRight - topRight) * u;
+      const bH = Math.max(26 * ws, (yTop - yBot) * 1.45);
+      const bW = Math.max(18 * ws, roadLeftBot * 0.85);
+      const bleed = 48 * ws;
 
       const wallColor = isNight ? (i % 2 === 0 ? '#4B3C5C' : '#3E334D') : i % 2 === 0 ? '#E8DAC6' : '#DFC7A9';
       const roofColor = isNight ? '#2D2F45' : '#535153';
 
       ctx.strokeStyle = spriteManager.inkColor;
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = Math.max(1.4, 2.4 * ws);
       ctx.lineJoin = 'round';
 
       // Left Storefront Block (with outer camera-pan bleed)
       ctx.fillStyle = wallColor;
-      ctx.fillRect(-48, yBot - bH, bW + 48, bH);
-      ctx.strokeRect(-48, yBot - bH, bW + 48, bH);
+      ctx.fillRect(-bleed, yBot - bH, bW + bleed, bH);
+      ctx.strokeRect(-bleed, yBot - bH, bW + bleed, bH);
 
       // Left Striped Awning
       ctx.fillStyle = i % 2 === 0 ? '#F97316' : '#EAB308';
       ctx.beginPath();
-      ctx.moveTo(-48, yBot - bH * 0.42);
-      ctx.lineTo(bW + 10, yBot - bH * 0.35);
-      ctx.lineTo(bW + 4, yBot - bH * 0.25);
-      ctx.lineTo(-48, yBot - bH * 0.3);
+      ctx.moveTo(-bleed, yBot - bH * 0.42);
+      ctx.lineTo(bW + 10 * ws, yBot - bH * 0.35);
+      ctx.lineTo(bW + 4 * ws, yBot - bH * 0.25);
+      ctx.lineTo(-bleed, yBot - bH * 0.3);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
       // Left Tiled Roof Eave
       ctx.fillStyle = roofColor;
-      ctx.fillRect(-48, yBot - bH - 10, bW + 56, 12);
-      ctx.strokeRect(-48, yBot - bH - 10, bW + 56, 12);
+      ctx.fillRect(-bleed, yBot - bH - 10 * ws, bW + bleed + 8 * ws, 12 * ws);
+      ctx.strokeRect(-bleed, yBot - bH - 10 * ws, bW + bleed + 8 * ws, 12 * ws);
 
       // Right Storefront Block (with outer camera-pan bleed)
-      const rStart = Math.max(roadRightBot + 6, 375 - bW);
-      const rWidth = 375 - rStart;
+      const rStart = Math.max(roadRightBot + 6 * ws, this.roadWidth - bW);
+      const rWidth = this.roadWidth - rStart;
       ctx.fillStyle = wallColor;
-      ctx.fillRect(rStart, yBot - bH, rWidth + 48, bH);
-      ctx.strokeRect(rStart, yBot - bH, rWidth + 48, bH);
+      ctx.fillRect(rStart, yBot - bH, rWidth + bleed, bH);
+      ctx.strokeRect(rStart, yBot - bH, rWidth + bleed, bH);
 
       ctx.fillStyle = roofColor;
-      ctx.fillRect(rStart - 8, yBot - bH - 10, rWidth + 56, 12);
-      ctx.strokeRect(rStart - 8, yBot - bH - 10, rWidth + 56, 12);
+      ctx.fillRect(rStart - 8 * ws, yBot - bH - 10 * ws, rWidth + bleed + 8 * ws, 12 * ws);
+      ctx.strokeRect(rStart - 8 * ws, yBot - bH - 10 * ws, rWidth + bleed + 8 * ws, 12 * ws);
 
       // Lantern hanging off eave
       if (t > 0.18 && t < 0.95) {
-        ResourceManager.drawLantern(ctx, bW + 4, yBot - bH + 14, Math.max(4, 9 * t), isNight);
-        ResourceManager.drawLantern(ctx, rStart - 4, yBot - bH + 14, Math.max(4, 9 * t), isNight);
+        ResourceManager.drawLantern(ctx, bW + 4 * ws, yBot - bH + 14 * ws, Math.max(4, 9 * t * ws), isNight);
+        ResourceManager.drawLantern(ctx, rStart - 4 * ws, yBot - bH + 14 * ws, Math.max(4, 9 * t * ws), isNight);
       }
     }
   }
 
   private renderEntity(ctx: CanvasRenderingContext2D, ent: RoadEntity): void {
-    const t = Math.max(0.15, Math.min(1.15, (ent.y - HORIZON_Y) / (667 - HORIZON_Y)));
-    const scale = 0.34 + 0.78 * t;
-    const baseX = this.getLaneCenterX(ent.lane, ent.y) + ent.scaredOffset * 48;
+    const spanY = Math.max(1, this.roadHeight - this.horizonY);
+    const t = Math.max(0.15, Math.min(1.15, (ent.y - this.horizonY) / spanY));
+    const ws = viewportAdapter.worldScale;
+    const scale = (0.34 + 0.78 * t) * ws;
+    const baseX = this.getLaneCenterX(ent.lane, ent.y) + ent.scaredOffset * 48 * ws;
 
     ctx.save();
     ctx.translate(baseX, ent.y);

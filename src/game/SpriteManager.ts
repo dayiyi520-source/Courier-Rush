@@ -6,6 +6,7 @@
 
 import { platform, OffscreenCanvasSurface } from './PlatformAdapter';
 import { DistrictPhase, ParcelType } from './GameConfig';
+import { viewportAdapter } from './ViewportAdapter';
 
 export interface ToonVehicleRenderOptions {
   x: number;
@@ -21,6 +22,7 @@ export interface ToonVehicleRenderOptions {
   packedCount: number;
   parcelTypes?: ParcelType[];
   time: number;
+  scale?: number;
 }
 
 export class SpriteManager {
@@ -119,10 +121,15 @@ export class SpriteManager {
     horizonY: number,
     height: number,
     scrollY: number,
-    phase: DistrictPhase
+    phase: DistrictPhase,
+    width: number = viewportAdapter.width
   ): void {
     if (!this.initialized) this.init();
     const isNight = phase === 'phase2';
+    const ws = viewportAdapter.worldScale;
+    const rb = viewportAdapter.worldRoadBounds(horizonY);
+    const { topLeft, topRight, botLeft, botRight } = rb;
+    const roadBotW = botRight - botLeft;
 
     ctx.save();
     ctx.lineJoin = 'round';
@@ -130,10 +137,10 @@ export class SpriteManager {
 
     // Road trapezoid polygon
     ctx.beginPath();
-    ctx.moveTo(141, horizonY);
-    ctx.lineTo(234, horizonY);
-    ctx.lineTo(335, height);
-    ctx.lineTo(40, height);
+    ctx.moveTo(topLeft, horizonY);
+    ctx.lineTo(topRight, horizonY);
+    ctx.lineTo(botRight, height);
+    ctx.lineTo(botLeft, height);
     ctx.closePath();
 
     // Base desaturated surface
@@ -146,10 +153,10 @@ export class SpriteManager {
 
     const tex = this.roadTextureCache[phase]?.canvas;
     if (tex) {
-      const tileH = 128;
-      const yOff = (scrollY * 0.7) % tileH;
+      const tileH = 128 * ws;
+      const yOff = (scrollY * 0.7 * ws) % tileH;
       for (let ty = horizonY - tileH + yOff; ty < height; ty += tileH) {
-        ctx.drawImage(tex, 40, ty, 295, tileH);
+        ctx.drawImage(tex, botLeft, ty, roadBotW, tileH);
       }
     }
 
@@ -157,54 +164,54 @@ export class SpriteManager {
     const seamStep = 86;
     const seamOffset = scrollY % seamStep;
     ctx.strokeStyle = isNight ? 'rgba(22, 20, 38, 0.28)' : 'rgba(74, 44, 24, 0.14)';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = Math.max(1, 1.6 * ws);
     for (let i = 0; i < 8; i++) {
       const t = (i * seamStep + seamOffset) / (8 * seamStep);
       const y = horizonY + t * t * (height - horizonY);
       ctx.beginPath();
-      ctx.moveTo(30, y);
-      ctx.lineTo(345, y);
+      ctx.moveTo(botLeft - 10 * ws, y);
+      ctx.lineTo(botRight + 10 * ws, y);
       ctx.stroke();
     }
 
     // Subtle cel-shaded curb shadow along left & right edges of asphalt
     ctx.strokeStyle = isNight ? 'rgba(18, 16, 30, 0.35)' : 'rgba(74, 44, 24, 0.18)';
-    ctx.lineWidth = 10;
+    ctx.lineWidth = 10 * ws;
     ctx.beginPath();
-    ctx.moveTo(141, horizonY);
-    ctx.lineTo(40, height);
-    ctx.moveTo(234, horizonY);
-    ctx.lineTo(335, height);
+    ctx.moveTo(topLeft, horizonY);
+    ctx.lineTo(botLeft, height);
+    ctx.moveTo(topRight, horizonY);
+    ctx.lineTo(botRight, height);
     ctx.stroke();
 
     ctx.restore(); // end clip
 
-    // Sidewalks left & right
+    // Sidewalks left & right extending to full viewport edges
     ctx.fillStyle = isNight ? '#5C576F' : '#DDD2C3';
     ctx.beginPath();
     ctx.moveTo(0, horizonY);
-    ctx.lineTo(141, horizonY);
-    ctx.lineTo(40, height);
+    ctx.lineTo(topLeft, horizonY);
+    ctx.lineTo(botLeft, height);
     ctx.lineTo(0, height);
     ctx.closePath();
     ctx.fill();
 
     ctx.beginPath();
-    ctx.moveTo(234, horizonY);
-    ctx.lineTo(375, horizonY);
-    ctx.lineTo(375, height);
-    ctx.lineTo(335, height);
+    ctx.moveTo(topRight, horizonY);
+    ctx.lineTo(width, horizonY);
+    ctx.lineTo(width, height);
+    ctx.lineTo(botRight, height);
     ctx.closePath();
     ctx.fill();
 
     // Thick toon curb borders
     ctx.strokeStyle = this.inkColor;
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = Math.max(1.5, 2.6 * ws);
     ctx.beginPath();
-    ctx.moveTo(141, horizonY);
-    ctx.lineTo(40, height);
-    ctx.moveTo(234, horizonY);
-    ctx.lineTo(335, height);
+    ctx.moveTo(topLeft, horizonY);
+    ctx.lineTo(botLeft, height);
+    ctx.moveTo(topRight, horizonY);
+    ctx.lineTo(botRight, height);
     ctx.stroke();
 
     ctx.restore();
@@ -218,19 +225,22 @@ export class SpriteManager {
     horizonY: number,
     height: number,
     scrollY: number,
-    phase: DistrictPhase
+    phase: DistrictPhase,
+    _width: number = viewportAdapter.width
   ): void {
     const isNight = phase === 'phase2';
     const segPeriod = 84;
     const offset = scrollY % segPeriod;
+    const ws = viewportAdapter.worldScale;
+    const rb = viewportAdapter.worldRoadBounds(horizonY);
 
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
     const lanes = [
-      { topX: 172, botX: 138 },
-      { topX: 203, botX: 237 },
+      { topX: rb.topLeft + (rb.topRight - rb.topLeft) / 3, botX: rb.botLeft + (rb.botRight - rb.botLeft) / 3 },
+      { topX: rb.topRight - (rb.topRight - rb.topLeft) / 3, botX: rb.botRight - (rb.botRight - rb.botLeft) / 3 },
     ];
 
     for (const lane of lanes) {
@@ -248,7 +258,7 @@ export class SpriteManager {
         const x1 = lane.topX + (lane.botX - lane.topX) * p1;
         const x2 = lane.topX + (lane.botX - lane.topX) * p2;
 
-        const strokeScale = 0.45 + 0.8 * ((p1 + p2) * 0.5);
+        const strokeScale = (0.45 + 0.8 * ((p1 + p2) * 0.5)) * ws;
 
         // Outer thick ink outline
         ctx.strokeStyle = this.inkColor;
@@ -270,12 +280,15 @@ export class SpriteManager {
 
     // Outer shoulder highlight stripes
     ctx.strokeStyle = isNight ? 'rgba(253, 224, 71, 0.42)' : 'rgba(255, 253, 242, 0.55)';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = Math.max(1.2, 2.2 * ws);
+    const topShoulder = rb.topHalf * (41.5 / 46.5);
+    const botShoulder = rb.botHalf * (137.5 / 147.5);
+    const cx = (rb.topLeft + rb.topRight) * 0.5;
     ctx.beginPath();
-    ctx.moveTo(146, horizonY);
-    ctx.lineTo(50, height);
-    ctx.moveTo(229, horizonY);
-    ctx.lineTo(325, height);
+    ctx.moveTo(cx - topShoulder, horizonY);
+    ctx.lineTo(cx - botShoulder, height);
+    ctx.moveTo(cx + topShoulder, horizonY);
+    ctx.lineTo(cx + botShoulder, height);
     ctx.stroke();
 
     ctx.restore();
@@ -446,8 +459,11 @@ export class SpriteManager {
       squashY = 1 - turnSquash * 0.35;
     }
 
+    const vScale = opts.scale ?? viewportAdapter.worldScale;
+
     ctx.save();
     ctx.translate(x, y);
+    ctx.scale(vScale, vScale);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 

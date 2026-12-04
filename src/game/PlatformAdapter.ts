@@ -4,6 +4,8 @@
  * offscreen canvas creation, local storage, Web Audio sound synthesis, and main loop driver.
  */
 
+import { viewportAdapter } from './ViewportAdapter';
+
 declare const wx: any;
 const WX = typeof wx !== 'undefined' ? wx : null;
 
@@ -41,10 +43,12 @@ export interface OffscreenCanvasSurface {
 }
 
 export class PlatformAdapter {
-  public readonly logicalWidth = 375;
-  public readonly logicalHeight = 667;
+  public logicalWidth: number = 375;
+  public logicalHeight: number = 667;
+  public safeTop: number = 0;
+  public safeBottom: number = 0;
   private dpr: number = 1;
-  /** Displayed CSS width / 375, then multiplied by DPR: keeps the canvas pixel-perfect. */
+  /** Render scale factor for offscreen crispness and main canvas sizing. */
   private renderScale: number = 1;
 
   private isWxGame: boolean = !!WX;
@@ -86,19 +90,54 @@ export class PlatformAdapter {
 
   private cleanupFns: (() => void)[] = [];
 
+  private updateViewportMetrics(
+    wCss: number,
+    hCss: number,
+    dpr: number,
+    safeTopCss: number = 0,
+    safeBottomCss: number = 0
+  ): void {
+    const safeW = Math.max(240, wCss || 375);
+    const safeH = Math.max(320, hCss || 667);
+    this.displayW = safeW;
+    this.displayH = safeH;
+    this.dpr = Math.max(1, Math.min(dpr || 1, 2.5));
+
+    this.logicalWidth = safeW;
+    this.logicalHeight = safeH;
+    this.fitScale = 1;
+    this.offsetX = 0;
+    this.offsetY = 0;
+    this.renderScale = Math.max(1, Math.min(3.0, this.dpr));
+    this.safeTop = Math.max(0, Math.min(72, Math.round(safeTopCss)));
+    this.safeBottom = Math.max(0, Math.min(54, Math.round(safeBottomCss)));
+
+    viewportAdapter.update(this.logicalWidth, this.logicalHeight, this.dpr, this.safeTop, this.safeBottom);
+  }
+
+  private readWxWindowMetrics(): {
+    w: number;
+    h: number;
+    dpr: number;
+    safeTop: number;
+    safeBottom: number;
+  } {
+    const winInfo = WX?.getWindowInfo ? WX.getWindowInfo() : null;
+    const sys = winInfo || (WX?.getSystemInfoSync ? WX.getSystemInfoSync() : null);
+    const w = sys?.windowWidth || 375;
+    const h = sys?.windowHeight || 667;
+    const dpr = sys?.pixelRatio || 1;
+    const safeTop = Math.max(0, sys?.safeArea?.top ?? sys?.statusBarHeight ?? 0);
+    const safeBottom = sys?.safeArea?.bottom ? Math.max(0, h - sys.safeArea.bottom) : 0;
+    return { w, h, dpr, safeTop, safeBottom };
+  }
+
   public init(canvas?: HTMLCanvasElement): void {
     this.cleanup();
 
     if (this.isWxGame && WX) {
-      const sys = WX.getSystemInfoSync ? WX.getSystemInfoSync() : null;
-      this.displayW = sys?.windowWidth || 375;
-      this.displayH = sys?.windowHeight || 667;
-      this.dpr = Math.min(sys?.pixelRatio || 1, 2.5);
-      // Fit the 375x667 stage inside the phone screen, centred with letterboxing.
-      this.fitScale = Math.min(this.displayW / this.logicalWidth, this.displayH / this.logicalHeight);
-      this.offsetX = (this.displayW - this.logicalWidth * this.fitScale) / 2;
-      this.offsetY = (this.displayH - this.logicalHeight * this.fitScale) / 2;
-      this.renderScale = this.fitScale * this.dpr;
+      const m = this.readWxWindowMetrics();
+      this.updateViewportMetrics(m.w, m.h, m.dpr, m.safeTop, m.safeBottom);
 
       const main = canvas || (WX.createCanvas ? WX.createCanvas() : null);
       if (!main) return;
@@ -108,10 +147,34 @@ export class PlatformAdapter {
       this.ctx = main.getContext('2d', { alpha: false }) as CanvasRenderingContext2D;
       if (this.ctx) {
         this.ensureCanvasCompat(this.ctx);
+        this.ctx.setTransform(
+          main.width / this.logicalWidth,
+          0,
+          0,
+          main.height / this.logicalHeight,
+          0,
+          0
+        );
         this.ctx.imageSmoothingEnabled = true;
       }
       this.loadAudioAndAccessibilitySettings();
       this.setupInputListeners();
+
+      const onResize = (res?: { windowWidth?: number; windowHeight?: number }) => {
+        const latest = this.readWxWindowMetrics();
+        const nw = res?.windowWidth || latest.w;
+        const nh = res?.windowHeight || latest.h;
+        this.updateViewportMetrics(nw, nh, latest.dpr, latest.safeTop, latest.safeBottom);
+        if (this.canvas) {
+          this.canvas.width = Math.round(this.displayW * this.dpr);
+          this.canvas.height = Math.round(this.displayH * this.dpr);
+        }
+      };
+      WX.onWindowResize?.(onResize);
+      this.cleanupFns.push(() => {
+        WX.offWindowResize?.(onResize);
+      });
+
       WX.onHide?.(() => {
         this.isAppHidden = true;
         this.isPointerDown = false;
@@ -127,16 +190,24 @@ export class PlatformAdapter {
 
     this.canvas = canvas || null;
     if (!this.canvas) return;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    this.renderScale = this.computeRenderScale();
+    const cssW = this.canvas.clientWidth || 375;
+    const cssH = this.canvas.clientHeight || 667;
+    this.updateViewportMetrics(cssW, cssH, window.devicePixelRatio || 1, 0, 0);
 
-    this.canvas.width = Math.round(this.logicalWidth * this.renderScale);
-    this.canvas.height = Math.round(this.logicalHeight * this.renderScale);
+    this.canvas.width = Math.round(this.displayW * this.dpr);
+    this.canvas.height = Math.round(this.displayH * this.dpr);
 
     this.ctx = this.canvas.getContext('2d', { alpha: false });
     if (this.ctx) {
       this.ensureCanvasCompat(this.ctx);
-      this.ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
+      this.ctx.setTransform(
+        this.canvas.width / this.logicalWidth,
+        0,
+        0,
+        this.canvas.height / this.logicalHeight,
+        0,
+        0
+      );
       this.ctx.imageSmoothingEnabled = true;
     }
 
@@ -156,12 +227,25 @@ export class PlatformAdapter {
     this.highContrast = this.loadData('highContrast', false);
   }
 
-  /** Logical pixels of the letterbox band above/below the 375x667 stage. */
-  public getLetterboxLogicalY(): number {
-    return this.isWxGame ? this.offsetY / Math.max(0.0001, this.fitScale) : 0;
+  /** Safe-area insets converted into logical canvas coordinates. */
+  public getSafeArea(): { top: number; bottom: number } {
+    return { top: this.safeTop, bottom: this.safeBottom };
   }
 
-  public getCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; width: number; height: number; dpr: number } | null {
+  /** Legacy compatibility helper; always 0 now that the stage fills the entire viewport. */
+  public getLetterboxLogicalY(): number {
+    return 0;
+  }
+
+  public getCanvas(): {
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+    width: number;
+    height: number;
+    dpr: number;
+    safeTop: number;
+    safeBottom: number;
+  } | null {
     if (!this.canvas || !this.ctx) return null;
     return {
       canvas: this.canvas,
@@ -169,6 +253,8 @@ export class PlatformAdapter {
       width: this.logicalWidth,
       height: this.logicalHeight,
       dpr: this.dpr,
+      safeTop: this.safeTop,
+      safeBottom: this.safeBottom,
     };
   }
 
@@ -209,58 +295,25 @@ export class PlatformAdapter {
     };
   }
 
-  private computeRenderScale(): number {
-    if (this.isWxGame) return this.renderScale;
-    const cssW = this.canvas?.clientWidth || this.logicalWidth;
-    const displayScale = cssW > 0 ? cssW / this.logicalWidth : 1;
-    return Math.max(1, Math.min(3.0, displayScale * this.dpr));
-  }
-
   public beginFrame(): CanvasRenderingContext2D | null {
     if (!this.ctx || !this.canvas) return null;
-    if (this.isWxGame) {
-      const c = this.canvas;
-      this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-      // Full-bleed atmospheric fill for the portrait letterbox areas.
-      const bleed = this.ctx.createLinearGradient(0, 0, 0, c.height);
-      bleed.addColorStop(0, '#1A1424');
-      bleed.addColorStop(0.34, '#3A241D');
-      bleed.addColorStop(0.72, '#241820');
-      bleed.addColorStop(1, '#120D18');
-      this.ctx.fillStyle = bleed;
-      this.ctx.fillRect(0, 0, c.width, c.height);
-      const glow = this.ctx.createRadialGradient(
-        c.width * 0.5,
-        c.height * 0.3,
-        10,
-        c.width * 0.5,
-        c.height * 0.3,
-        c.width * 0.8
-      );
-      glow.addColorStop(0, 'rgba(251, 191, 36, 0.10)');
-      glow.addColorStop(0.5, 'rgba(124, 58, 237, 0.05)');
-      glow.addColorStop(1, 'rgba(18, 13, 24, 0)');
-      this.ctx.fillStyle = glow;
-      this.ctx.fillRect(0, 0, c.width, c.height);
-      this.ctx.setTransform(
-        this.renderScale,
-        0,
-        0,
-        this.renderScale,
-        this.offsetX * this.dpr,
-        this.offsetY * this.dpr
-      );
-      this.ctx.imageSmoothingEnabled = true;
-      return this.ctx;
+    if (!this.isWxGame) {
+      const cssW = this.canvas.clientWidth || this.displayW;
+      const cssH = this.canvas.clientHeight || this.displayH;
+      const curDpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      if (
+        Math.abs(cssW - this.displayW) > 0.5 ||
+        Math.abs(cssH - this.displayH) > 0.5 ||
+        Math.abs(curDpr - this.dpr) > 0.05
+      ) {
+        this.updateViewportMetrics(cssW, cssH, curDpr, 0, 0);
+        this.canvas.width = Math.round(this.displayW * this.dpr);
+        this.canvas.height = Math.round(this.displayH * this.dpr);
+      }
     }
-    // Keep the backing store matched to the CSS size (the game container can scale up on desktop).
-    const scale = this.computeRenderScale();
-    if (Math.abs(scale - this.renderScale) > 0.02) {
-      this.renderScale = scale;
-      this.canvas.width = Math.round(this.logicalWidth * scale);
-      this.canvas.height = Math.round(this.logicalHeight * scale);
-    }
-    this.ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
+    const sx = this.canvas.width / Math.max(1, this.logicalWidth);
+    const sy = this.canvas.height / Math.max(1, this.logicalHeight);
+    this.ctx.setTransform(sx, 0, 0, sy, 0, 0);
     this.ctx.imageSmoothingEnabled = true;
     return this.ctx;
   }
@@ -1023,8 +1076,8 @@ export class PlatformAdapter {
   private toLogicalPos(clientX: number, clientY: number, isTouch: boolean): PointerEventData {
     if (this.isWxGame) {
       return {
-        x: (clientX - this.offsetX) / Math.max(0.0001, this.fitScale),
-        y: (clientY - this.offsetY) / Math.max(0.0001, this.fitScale),
+        x: (clientX / Math.max(1, this.displayW)) * this.logicalWidth,
+        y: (clientY / Math.max(1, this.displayH)) * this.logicalHeight,
         isTouch,
       };
     }
@@ -1149,6 +1202,16 @@ export class PlatformAdapter {
       this.isAppHidden = typeof document !== 'undefined' && document.hidden;
     };
 
+    const onResize = () => {
+      if (!this.canvas) return;
+      const cssW = this.canvas.clientWidth || window.innerWidth || this.displayW;
+      const cssH = this.canvas.clientHeight || window.innerHeight || this.displayH;
+      const curDpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      this.updateViewportMetrics(cssW, cssH, curDpr, 0, 0);
+      this.canvas.width = Math.round(this.displayW * this.dpr);
+      this.canvas.height = Math.round(this.displayH * this.dpr);
+    };
+
     canvas.addEventListener('touchstart', onTouchStart, { passive: true });
     canvas.addEventListener('touchmove', onTouchMove, { passive: true });
     canvas.addEventListener('touchend', onTouchEnd, { passive: true });
@@ -1160,6 +1223,7 @@ export class PlatformAdapter {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
+    window.addEventListener('resize', onResize);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     this.cleanupFns.push(() => {
@@ -1173,6 +1237,7 @@ export class PlatformAdapter {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('resize', onResize);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     });
   }

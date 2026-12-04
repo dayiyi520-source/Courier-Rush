@@ -57,6 +57,7 @@ export interface LeaderboardRun {
 }
 
 export const DEFAULT_LEADERBOARD_API_URL = 'http://127.0.0.1:8787';
+export const LEADERBOARD_CACHE_VERSION = 'v2_units';
 
 function makeId(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
@@ -110,6 +111,9 @@ class LeaderboardService {
   }
 
   private cacheKey(tab: LeaderboardTab): string {
+    if (tab === 'tower') {
+      return `leaderboardCache_${tab}_${LEADERBOARD_CACHE_VERSION}`;
+    }
     return `leaderboardCache_${tab}`;
   }
 
@@ -178,10 +182,13 @@ class LeaderboardService {
 
   private readCache(tab: LeaderboardTab): LeaderboardEntry[] {
     try {
-      const cached = platform.loadData<{ date?: string; entries?: LeaderboardEntry[] }>(
+      const cached = platform.loadData<{ date?: string; version?: string; entries?: LeaderboardEntry[] }>(
         this.cacheKey(tab),
         {}
       );
+      if (tab === 'tower' && cached.version && cached.version !== LEADERBOARD_CACHE_VERSION) {
+        return [];
+      }
       return Array.isArray(cached.entries) ? cached.entries : [];
     } catch {
       return [];
@@ -206,7 +213,7 @@ class LeaderboardService {
         isPlayer: entry.playerId === this.playerId,
       }));
       this.status = 'online';
-      platform.saveData(this.cacheKey(tab), { date: data.date, entries: this.entries });
+      platform.saveData(this.cacheKey(tab), { date: data.date, version: LEADERBOARD_CACHE_VERSION, entries: this.entries });
     } else {
       this.entries = this.readCache(tab);
       this.status = 'offline';

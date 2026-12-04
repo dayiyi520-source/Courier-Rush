@@ -9,6 +9,7 @@ import { DistrictPhase, NeighborProfile, ParcelType, RouteColor, ROUTE_COLOR_NAM
 import { ParcelInstance } from './PackingSystem';
 import { spriteManager } from './SpriteManager';
 import { drawNpcWithSkeleton, NpcActionMode } from './NpcRig';
+import { viewportAdapter } from './ViewportAdapter';
 
 const INK = '#4A2C18';
 
@@ -16,43 +17,67 @@ export type ParcelFaceMood = 'happy' | 'worried' | 'scared' | 'dizzy' | 'cry' | 
 
 export class ResourceManager {
   private static bgCache: Partial<Record<DistrictPhase, OffscreenCanvasSurface>> = {};
+  private static bgScaleCache: Partial<Record<DistrictPhase, number>> = {};
   private static lobbyCache: Partial<Record<DistrictPhase, OffscreenCanvasSurface>> = {};
+  private static lobbyScaleCache: number = 0;
   private static initialized: boolean = false;
 
+  public static getLobbySceneShift(h: number): number {
+    const sf = viewportAdapter.scaleFactor;
+    const scaledH = h / sf;
+    return Math.round(Math.max(0, scaledH - 667) * 0.24 * sf);
+  }
+
   public static preloadAssets(): void {
-    if (this.initialized) return;
     this.initialized = true;
+    const surface = platform.getCanvas();
+    const w = surface ? surface.width : viewportAdapter.width;
+    const h = surface ? surface.height : viewportAdapter.height;
+    this.ensureStreetBackdrop('phase1', w, h);
+    this.ensureStreetBackdrop('phase2', w, h);
+    this.ensureLobbyBackdrop(w, h);
+  }
 
-
-    const p1 = platform.createOffscreenCanvas(375, 667);
-    if (p1) {
-      this.paintStreetBackdrop(p1.ctx, 375, 667, 'phase1');
-      this.bgCache.phase1 = p1;
+  private static ensureStreetBackdrop(phase: DistrictPhase, w: number, h: number): void {
+    const sf = viewportAdapter.scaleFactor;
+    const cached = this.bgCache[phase];
+    const cachedScale = this.bgScaleCache[phase] || 0;
+    if (cached && cached.width === w && cached.height === h && Math.abs(cachedScale - sf) < 0.005) return;
+    const surf = platform.createOffscreenCanvas(w, h);
+    if (surf) {
+      this.paintStreetBackdrop(surf.ctx, w, h, phase);
+      this.bgCache[phase] = surf;
+      this.bgScaleCache[phase] = sf;
     }
+  }
 
-    const p2 = platform.createOffscreenCanvas(375, 667);
-    if (p2) {
-      this.paintStreetBackdrop(p2.ctx, 375, 667, 'phase2');
-      this.bgCache.phase2 = p2;
-    }
-
-    // The lobby is always the night-market colour grade (approved direction).
-    const lobby = platform.createOffscreenCanvas(375, 667);
+  private static ensureLobbyBackdrop(w: number, h: number): void {
+    const sf = viewportAdapter.scaleFactor;
+    const cached = this.lobbyCache.phase2;
+    if (cached && cached.width === w && cached.height === h && Math.abs(this.lobbyScaleCache - sf) < 0.005) return;
+    const lobby = platform.createOffscreenCanvas(w, h);
     if (lobby) {
-      this.paintLobbyBase(lobby.ctx, 375, 667, true);
-      this.paintLobbyLighting(lobby.ctx, 375, 667, true);
+      this.paintLobbyBase(lobby.ctx, w, h, true);
+      this.paintLobbyLighting(lobby.ctx, w, h, true);
       this.lobbyCache.phase2 = lobby;
+      this.lobbyScaleCache = sf;
     }
   }
 
   public static getStreetBackdrop(phase: DistrictPhase): HTMLCanvasElement | null {
-    if (!this.initialized) this.preloadAssets();
+    const surface = platform.getCanvas();
+    const w = surface ? surface.width : viewportAdapter.width;
+    const h = surface ? surface.height : viewportAdapter.height;
+    this.ensureStreetBackdrop(phase, w, h);
     return this.bgCache[phase]?.canvas || null;
   }
 
   /** Fully layered lobby scene, always baked in the night-market grade. */
   public static getLobbyBackdrop(): HTMLCanvasElement | null {
-    if (!this.initialized) this.preloadAssets();
+    const surface = platform.getCanvas();
+    const w = surface ? surface.width : viewportAdapter.width;
+    const h = surface ? surface.height : viewportAdapter.height;
+    this.ensureLobbyBackdrop(w, h);
     return this.lobbyCache.phase2?.canvas || null;
   }
 
@@ -63,6 +88,7 @@ export class ResourceManager {
   private static paintStreetBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, phase: DistrictPhase): void {
     const isNight = phase === 'phase2';
     const outline = '#3A2111';
+    const sf = viewportAdapter.scaleFactor;
 
     ctx.save();
     ctx.lineJoin = 'round';
@@ -85,7 +111,7 @@ export class ResourceManager {
     // Sun / Moon bloom & diagonal golden sunlight shafts
     const sunX = w * 0.54;
     const sunY = h * 0.21;
-    const sunGrad = ctx.createRadialGradient(sunX, sunY, 8, sunX, sunY, 190);
+    const sunGrad = ctx.createRadialGradient(sunX, sunY, 8 * sf, sunX, sunY, 190 * sf);
     if (isNight) {
       sunGrad.addColorStop(0, 'rgba(255, 224, 150, 0.85)');
       sunGrad.addColorStop(0.45, 'rgba(251, 146, 60, 0.35)');
@@ -103,8 +129,8 @@ export class ResourceManager {
       ctx.save();
       ctx.fillStyle = 'rgba(255, 252, 226, 0.18)';
       ctx.beginPath();
-      ctx.moveTo(sunX - 24, sunY);
-      ctx.lineTo(sunX + 34, sunY);
+      ctx.moveTo(sunX - 24 * sf, sunY);
+      ctx.lineTo(sunX + 34 * sf, sunY);
       ctx.lineTo(w * 0.92, h * 0.68);
       ctx.lineTo(w * 0.14, h * 0.72);
       ctx.closePath();
@@ -114,10 +140,10 @@ export class ResourceManager {
       // Twinkling night stars
       ctx.fillStyle = 'rgba(255, 250, 210, 0.78)';
       for (let i = 0; i < 16; i++) {
-        const sx = (i * 67 + 19) % w;
-        const sy = 14 + ((i * 41) % 110);
+        const sx = (i * 67 * sf + 19 * sf) % w;
+        const sy = 14 * sf + ((i * 41 * sf) % (h * 0.18));
         ctx.beginPath();
-        ctx.arc(sx, sy, (i % 2) + 1.1, 0, Math.PI * 2);
+        ctx.arc(sx, sy, ((i % 2) + 1.1) * sf, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -180,7 +206,7 @@ export class ResourceManager {
 
     // Crisp sidewalk curb edges with dark ink outline
     ctx.strokeStyle = outline;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = Math.max(1.5, 2.4 * sf);
     ctx.beginPath();
     ctx.moveTo(w * 0.35, h * 0.35);
     ctx.lineTo(w * 0.17, h);
@@ -190,7 +216,7 @@ export class ResourceManager {
 
     // Perspective cobblestone flagstones
     ctx.strokeStyle = isNight ? 'rgba(26, 22, 42, 0.36)' : 'rgba(84, 58, 38, 0.2)';
-    ctx.lineWidth = 1.3;
+    ctx.lineWidth = Math.max(1, 1.3 * sf);
     for (let row = 0; row < 15; row++) {
       const t = row / 15;
       const y = h * 0.37 + t * t * (h * 0.65);
@@ -214,14 +240,14 @@ export class ResourceManager {
 
     // Sweeping curved white painted lane line matching Reference Image 4
     ctx.strokeStyle = outline;
-    ctx.lineWidth = 5.5;
+    ctx.lineWidth = 5.5 * sf;
     ctx.beginPath();
     ctx.moveTo(w * 0.36, h * 0.38);
     ctx.quadraticCurveTo(w * 0.13, h * 0.63, w * 0.25, h);
     ctx.stroke();
 
     ctx.strokeStyle = isNight ? 'rgba(254, 240, 138, 0.85)' : 'rgba(255, 253, 244, 0.92)';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3 * sf;
     ctx.beginPath();
     ctx.moveTo(w * 0.36, h * 0.38);
     ctx.quadraticCurveTo(w * 0.13, h * 0.63, w * 0.25, h);
@@ -233,34 +259,34 @@ export class ResourceManager {
     // 5. Blue Street Signpost ("清风老街" / "星光夜市") + Info Board on Left Curb
     ctx.save();
     ctx.strokeStyle = outline;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = Math.max(1.4, 2.2 * sf);
     ctx.fillStyle = '#8F847B';
-    ctx.fillRect(16, h * 0.41, 4.5, 165);
-    ctx.strokeRect(16, h * 0.41, 4.5, 165);
+    ctx.fillRect(16 * sf, h * 0.41, 4.5 * sf, 165 * sf);
+    ctx.strokeRect(16 * sf, h * 0.41, 4.5 * sf, 165 * sf);
 
     // Directory sign frame below street plaque
     ctx.fillStyle = '#3B6E9C';
     ctx.beginPath();
-    ctx.roundRect(22, h * 0.47, 36, 56, 4);
+    ctx.roundRect(22 * sf, h * 0.47, 36 * sf, 56 * sf, 4 * sf);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#FFFDF5';
-    ctx.fillRect(26, h * 0.47 + 6, 28, 38);
+    ctx.fillRect(26 * sf, h * 0.47 + 6 * sf, 28 * sf, 38 * sf);
 
     // Top blue street name plaque
     ctx.fillStyle = '#255D91';
     ctx.beginPath();
-    ctx.roundRect(6, h * 0.4, 62, 24, 4);
+    ctx.roundRect(6 * sf, h * 0.4, 62 * sf, 24 * sf, 4 * sf);
     ctx.fill();
     ctx.stroke();
     ctx.strokeStyle = '#FFFFFF';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(9, h * 0.4 + 3, 56, 18);
+    ctx.lineWidth = Math.max(1, 1.2 * sf);
+    ctx.strokeRect(9 * sf, h * 0.4 + 3 * sf, 56 * sf, 18 * sf);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = `bold ${viewportAdapter.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(isNight ? '星光夜市' : '清风老街', 37, h * 0.4 + 12);
+    ctx.fillText(isNight ? '星光夜市' : '清风老街', 37 * sf, h * 0.4 + 12 * sf);
     ctx.restore();
 
     ctx.restore();
@@ -278,6 +304,16 @@ export class ResourceManager {
     isNight: boolean
   ): void {
     const OUT = '#3A2111';
+    const sf = viewportAdapter.scaleFactor;
+    const baseW = 375;
+    const scaledW = w / sf;
+    const scaledH = h / sf;
+    const leftPad = (scaledW - baseW) * 0.5;
+    const minX = -leftPad;
+    const maxX = baseW + leftPad;
+    const sceneShift = Math.max(0, (scaledH - 667) * 0.24);
+    const minY = -sceneShift;
+    const uiX = leftPad;
     const VX = 187.5;
     const HZ = 235;
     const CROSS_TOP = 400;
@@ -554,20 +590,30 @@ export class ResourceManager {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
-    // ---------- SKY & DISTANT HAZE ----------
-    const sky = ctx.createLinearGradient(0, 0, 0, HZ + 120);
+    // ---------- SKY & DISTANT HAZE (Full-bleed to y=0 and full width) ----------
+    const skyH = (HZ + sceneShift + 130) * sf;
+    const sky = ctx.createLinearGradient(0, 0, 0, skyH);
     sky.addColorStop(0, isNight ? '#141936' : '#F5C68C');
     sky.addColorStop(0.55, isNight ? '#3A2A58' : '#FFE6B4');
     sky.addColorStop(1, isNight ? '#8E5168' : '#FFF8E8');
     ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, w, HZ + 130);
+    ctx.fillRect(0, 0, w, h);
 
-    const sun = ctx.createRadialGradient(208, 96, 5, 208, 96, 160);
+    const sunCenterX = (leftPad + 208) * sf;
+    const sunCenterY = (96 + sceneShift * 0.7) * sf;
+    const sun = ctx.createRadialGradient(sunCenterX, sunCenterY, 5 * sf, sunCenterX, sunCenterY, 175 * sf);
     sun.addColorStop(0, isNight ? 'rgba(255, 228, 165, 0.9)' : 'rgba(255, 253, 238, 1)');
     sun.addColorStop(0.45, isNight ? 'rgba(251, 170, 100, 0.4)' : 'rgba(255, 238, 180, 0.6)');
     sun.addColorStop(1, 'rgba(255, 230, 170, 0)');
     ctx.fillStyle = sun;
-    ctx.fillRect(0, 0, w, HZ + 130);
+    ctx.fillRect(0, 0, w, skyH + 20 * sf);
+
+    // Scale street artwork uniformly around viewport center and fill edge-to-edge
+    ctx.save();
+    ctx.scale(sf, sf);
+    ctx.translate(leftPad, sceneShift);
+    const sceneW = baseW;
+    void minY;
 
     // ---------- DISTANT SKYLINE: PAGODAS, TOWER & ROOF RIDGES ----------
     ctx.save();
@@ -657,8 +703,8 @@ export class ResourceManager {
     // Far rooftop silhouettes
     const farA = isNight ? '#4A3A64' : '#E9C99F';
     const farB = isNight ? '#3F3158' : '#DFBB90';
-    poly([[0, 218], [58, 194], [112, 210], [158, 192], [158, 240], [0, 240]], farA, 'rgba(0,0,0,0)', 0);
-    poly([[w, 222], [w - 60, 196], [w - 112, 212], [w - 158, 194], [w - 158, 240], [w, 240]], farB, 'rgba(0,0,0,0)', 0);
+    poly([[minX, 218], [58, 194], [112, 210], [158, 192], [158, 240], [minX, 240]], farA, 'rgba(0,0,0,0)', 0);
+    poly([[maxX, 222], [sceneW - 60, 196], [sceneW - 112, 212], [sceneW - 158, 194], [sceneW - 158, 240], [maxX, 240]], farB, 'rgba(0,0,0,0)', 0);
     poly([[120, 214], [156, 194], [190, 208], [226, 190], [260, 214], [260, 240], [120, 240]], isNight ? '#4E3D68' : '#E3C199', 'rgba(0,0,0,0)', 0);
 
     // Distant archway
@@ -737,22 +783,22 @@ export class ResourceManager {
     }
 
     // Left building block
-    const leftWall = ctx.createLinearGradient(0, 110, 150, 400);
+    const leftWall = ctx.createLinearGradient(minX, 110, 150, 400);
     leftWall.addColorStop(0, isNight ? '#5E4B6A' : '#F8E8CE');
     leftWall.addColorStop(0.55, isNight ? '#4C3B59' : '#ECD7B9');
     leftWall.addColorStop(1, isNight ? '#3D304A' : '#D8B892');
     poly(
       [
-        [0, 108],
+        [minX, 108],
         [wallL(HZ), HZ],
         [wallL(CROSS_TOP), CROSS_TOP],
-        [0, CROSS_TOP],
+        [minX, CROSS_TOP],
       ],
       leftWall,
       OUT,
       2.6
     );
-    roofPlane(0, 104, wallL(HZ), HZ, 26, 10);
+    roofPlane(minX, 104, wallL(HZ), HZ, 26, 10);
 
     // Upper wooden balcony facing the camera
     ctx.fillStyle = isNight ? '#4A3346' : '#8B5A33';
@@ -1102,32 +1148,32 @@ export class ResourceManager {
     ctx.strokeRect(86, 376, 8, 22);
 
     // Right building block
-    const rightWall = ctx.createLinearGradient(w, 104, w - 150, 400);
+    const rightWall = ctx.createLinearGradient(maxX, 104, sceneW - 150, 400);
     rightWall.addColorStop(0, isNight ? '#594768' : '#F6E4C8');
     rightWall.addColorStop(0.55, isNight ? '#473855' : '#E9D3B3');
     rightWall.addColorStop(1, isNight ? '#3A2E48' : '#D4B28C');
     poly(
       [
-        [w, 100],
+        [maxX, 100],
         [wallR(HZ), HZ],
         [wallR(CROSS_TOP), CROSS_TOP],
-        [w, CROSS_TOP],
+        [maxX, CROSS_TOP],
       ],
       rightWall,
       OUT,
       2.6
     );
-    roofPlane(w, 98, wallR(HZ), HZ, 26, 10);
+    roofPlane(maxX, 98, wallR(HZ), HZ, 26, 10);
 
     // Upper wooden balcony with laundry
     ctx.fillStyle = isNight ? '#4A3346' : '#8B5A33';
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(w - 6, 222);
-    ctx.lineTo(w - 64, 232);
-    ctx.lineTo(w - 64, 244);
-    ctx.lineTo(w - 6, 234);
+    ctx.moveTo(sceneW - 6, 222);
+    ctx.lineTo(sceneW - 64, 232);
+    ctx.lineTo(sceneW - 64, 244);
+    ctx.lineTo(sceneW - 6, 234);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -1135,10 +1181,10 @@ export class ResourceManager {
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.moveTo(w - 12, 186);
-    ctx.lineTo(w - 56, 194);
-    ctx.lineTo(w - 56, 222);
-    ctx.lineTo(w - 12, 214);
+    ctx.moveTo(sceneW - 12, 186);
+    ctx.lineTo(sceneW - 56, 194);
+    ctx.lineTo(sceneW - 56, 222);
+    ctx.lineTo(sceneW - 12, 214);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -1147,19 +1193,19 @@ export class ResourceManager {
     for (let i = 0; i <= 6; i++) {
       const t = i / 6;
       ctx.beginPath();
-      ctx.moveTo(lerp(w - 6, w - 64, t), lerp(222, 232, t) - 18);
-      ctx.lineTo(lerp(w - 6, w - 64, t), lerp(222, 232, t));
+      ctx.moveTo(lerp(sceneW - 6, sceneW - 64, t), lerp(222, 232, t) - 18);
+      ctx.lineTo(lerp(sceneW - 6, sceneW - 64, t), lerp(222, 232, t));
       ctx.stroke();
     }
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(w - 58, 206);
-    ctx.lineTo(w - 10, 214);
+    ctx.moveTo(sceneW - 58, 206);
+    ctx.lineTo(sceneW - 10, 214);
     ctx.stroke();
     ['#F4A261', '#8ECAE6', '#E9C46A'].forEach((color, i) => {
       const t = (i + 0.6) / 4;
-      const lx = lerp(w - 58, w - 10, t);
+      const lx = lerp(sceneW - 58, sceneW - 10, t);
       const ly = lerp(206, 214, t) + 2;
       ctx.fillStyle = color;
       ctx.strokeStyle = OUT;
@@ -1169,8 +1215,8 @@ export class ResourceManager {
       ctx.fill();
       ctx.stroke();
     });
-    this.drawPottedPlant(ctx, w - 60, 220, 0.55);
-    this.drawLantern(ctx, w - 68, 198, 8, isNight);
+    this.drawPottedPlant(ctx, sceneW - 60, 220, 0.55);
+    this.drawLantern(ctx, sceneW - 68, 198, 8, isNight);
 
     latticeWindow(wallR(258), 258, 36, 34, false);
     latticeWindow(wallR(296), 296, 38, 36, false);
@@ -1216,14 +1262,14 @@ export class ResourceManager {
     ctx.lineWidth = 1;
     for (let ly = 120; ly < 396; ly += 12) {
       ctx.beginPath();
-      ctx.moveTo(w, ly);
+      ctx.moveTo(sceneW, ly);
       ctx.lineTo(wallR(ly), ly - 4);
       ctx.stroke();
     }
     ctx.strokeStyle = isNight ? 'rgba(220,200,170,0.06)' : 'rgba(100,70,45,0.12)';
     for (let ly = 330; ly < 356; ly += 6) {
       ctx.beginPath();
-      ctx.moveTo(w, ly);
+      ctx.moveTo(sceneW, ly);
       ctx.lineTo(wallR(ly), ly - 2);
       ctx.stroke();
     }
@@ -1232,12 +1278,12 @@ export class ResourceManager {
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.moveTo(w - 10, 192);
+    ctx.moveTo(sceneW - 10, 192);
     ctx.lineTo(wallR(212) + 8, 212);
     ctx.stroke();
     ['#F4A261', '#8ECAE6', '#E9C46A'].forEach((color, i) => {
       const t = (i + 0.6) / 4;
-      const lx = lerp(w - 10, wallR(212) + 8, t);
+      const lx = lerp(sceneW - 10, wallR(212) + 8, t);
       const ly = lerp(192, 212, t);
       ctx.fillStyle = color;
       ctx.strokeStyle = OUT;
@@ -1280,69 +1326,69 @@ export class ResourceManager {
     ctx.fillStyle = isNight ? '#3B2B3B' : '#7A4B2A';
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.2;
-    [w - 2, w - 42, w - 84].forEach((px) => {
+    [sceneW - 2, sceneW - 42, sceneW - 84].forEach((px) => {
       ctx.fillRect(px, 240, 4, 160);
       ctx.strokeRect(px, 240, 4, 160);
     });
-    ctx.fillRect(w - 96, 238, 96, 8);
-    ctx.strokeRect(w - 96, 238, 96, 8);
-    ctx.fillRect(w - 96, 394, 96, 8);
-    ctx.strokeRect(w - 96, 394, 96, 8);
+    ctx.fillRect(sceneW - 96, 238, 96, 8);
+    ctx.strokeRect(sceneW - 96, 238, 96, 8);
+    ctx.fillRect(sceneW - 96, 394, 96, 8);
+    ctx.strokeRect(sceneW - 96, 394, 96, 8);
 
     // Camera-facing wall window + poster
     ctx.fillStyle = isNight ? '#3A2C3F' : '#7A4B2A';
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.roundRect(w - 40, 246, 34, 44, 3);
+    ctx.roundRect(sceneW - 40, 246, 34, 44, 3);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = isNight ? '#F6C97A' : '#C4DEE6';
     ctx.beginPath();
-    ctx.roundRect(w - 37, 249, 28, 38, 2);
+    ctx.roundRect(sceneW - 37, 249, 28, 38, 2);
     ctx.fill();
     ctx.strokeStyle = isNight ? 'rgba(120,70,30,0.6)' : 'rgba(70,90,100,0.5)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(w - 23, 249);
-    ctx.lineTo(w - 23, 287);
-    ctx.moveTo(w - 37, 268);
-    ctx.lineTo(w - 9, 268);
+    ctx.moveTo(sceneW - 23, 249);
+    ctx.lineTo(sceneW - 23, 287);
+    ctx.moveTo(sceneW - 37, 268);
+    ctx.lineTo(sceneW - 9, 268);
     ctx.stroke();
     ctx.fillStyle = isNight ? '#4A3550' : '#8B5A33';
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.2;
-    ctx.fillRect(w - 42, 290, 38, 8);
-    ctx.strokeRect(w - 42, 290, 38, 8);
+    ctx.fillRect(sceneW - 42, 290, 38, 8);
+    ctx.strokeRect(sceneW - 42, 290, 38, 8);
 
     // Parcel stack at the right corner
     ctx.fillStyle = isNight ? '#3A2E44' : '#C98A52';
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.4;
-    ctx.fillRect(w - 34, 366, 24, 16);
-    ctx.strokeRect(w - 34, 366, 24, 16);
-    ctx.fillRect(w - 30, 352, 18, 14);
-    ctx.strokeRect(w - 30, 352, 18, 14);
+    ctx.fillRect(sceneW - 34, 366, 24, 16);
+    ctx.strokeRect(sceneW - 34, 366, 24, 16);
+    ctx.fillRect(sceneW - 30, 352, 18, 14);
+    ctx.strokeRect(sceneW - 30, 352, 18, 14);
     ctx.fillStyle = '#F29F4B';
-    ctx.fillRect(w - 26, 380, 14, 10);
-    ctx.strokeRect(w - 26, 380, 14, 10);
+    ctx.fillRect(sceneW - 26, 380, 14, 10);
+    ctx.strokeRect(sceneW - 26, 380, 14, 10);
 
     // Poster
     ctx.fillStyle = isNight ? '#3B2E48' : '#FFF6E2';
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.2;
-    ctx.fillRect(w - 62, 300, 26, 38);
-    ctx.strokeRect(w - 62, 300, 26, 38);
+    ctx.fillRect(sceneW - 62, 300, 26, 38);
+    ctx.strokeRect(sceneW - 62, 300, 26, 38);
     ctx.fillStyle = isNight ? '#E8C98A' : '#C25A3A';
-    ctx.fillRect(w - 59, 305, 20, 4);
-    ctx.fillRect(w - 59, 313, 20, 2.5);
-    ctx.fillRect(w - 59, 319, 14, 2.5);
+    ctx.fillRect(sceneW - 59, 305, 20, 4);
+    ctx.fillRect(sceneW - 59, 313, 20, 2.5);
+    ctx.fillRect(sceneW - 59, 319, 14, 2.5);
 
     // Right corner shopfront facing the intersection
     awningCorner(
-      w,
+      sceneW,
       344,
-      w - 96,
+      sceneW - 96,
       354,
       14,
       isNight ? '#7A2A3A' : '#D9534F',
@@ -1352,22 +1398,22 @@ export class ResourceManager {
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.roundRect(w - 42, 370, 34, 28, 3);
+    ctx.roundRect(sceneW - 42, 370, 34, 28, 3);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.roundRect(w - 84, 370, 34, 28, 3);
+    ctx.roundRect(sceneW - 84, 370, 34, 28, 3);
     ctx.fill();
     ctx.stroke();
-    shopSign(w - 68, 322, 62, 18, '快递驿站', isNight ? '#22564A' : '#2F7A5A', '#FFF6D8');
-    this.drawPottedPlant(ctx, w - 86, 392, 0.55);
+    shopSign(sceneW - 68, 322, 62, 18, '快递驿站', isNight ? '#22564A' : '#2F7A5A', '#FFF6D8');
+    this.drawPottedPlant(ctx, sceneW - 86, 392, 0.55);
     ctx.fillStyle = isNight ? '#3B2B3B' : '#7A4B2A';
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.4;
-    ctx.fillRect(w - 5, 340, 5, 60);
-    ctx.strokeRect(w - 5, 340, 5, 60);
-    ctx.fillRect(w - 95, 340, 5, 60);
-    ctx.strokeRect(w - 95, 340, 5, 60);
+    ctx.fillRect(sceneW - 5, 340, 5, 60);
+    ctx.strokeRect(sceneW - 5, 340, 5, 60);
+    ctx.fillRect(sceneW - 95, 340, 5, 60);
+    ctx.strokeRect(sceneW - 95, 340, 5, 60);
 
     // Small far shops framing the archway (distant, hazy)
     const farShop = (sx: number, flip: boolean) => {
@@ -1414,10 +1460,10 @@ export class ResourceManager {
     crossGrad.addColorStop(1, isNight ? '#4A4258' : '#C0AB93');
     poly(
       [
-        [0, CROSS_TOP],
-        [w, CROSS_TOP],
-        [w, CROSS_BOT],
-        [0, CROSS_BOT],
+        [minX, CROSS_TOP],
+        [maxX, CROSS_TOP],
+        [maxX, CROSS_BOT],
+        [minX, CROSS_BOT],
       ],
       crossGrad,
       'rgba(0,0,0,0)',
@@ -1427,18 +1473,18 @@ export class ResourceManager {
     ctx.strokeStyle = isNight ? '#8D84A0' : '#F4E8D6';
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.moveTo(0, CROSS_TOP);
-    ctx.lineTo(w, CROSS_TOP);
-    ctx.moveTo(0, CROSS_BOT);
-    ctx.lineTo(w, CROSS_BOT);
+    ctx.moveTo(minX, CROSS_TOP);
+    ctx.lineTo(maxX, CROSS_TOP);
+    ctx.moveTo(minX, CROSS_BOT);
+    ctx.lineTo(maxX, CROSS_BOT);
     ctx.stroke();
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(0, CROSS_TOP);
-    ctx.lineTo(w, CROSS_TOP);
-    ctx.moveTo(0, CROSS_BOT);
-    ctx.lineTo(w, CROSS_BOT);
+    ctx.moveTo(minX, CROSS_TOP);
+    ctx.lineTo(maxX, CROSS_TOP);
+    ctx.moveTo(minX, CROSS_BOT);
+    ctx.lineTo(maxX, CROSS_BOT);
     ctx.stroke();
 
     // Bold zebra crossing on the main street
@@ -1461,11 +1507,11 @@ export class ResourceManager {
     ctx.lineWidth = 1;
     for (let sy = CROSS_TOP + 18; sy < CROSS_BOT; sy += 18) {
       ctx.beginPath();
-      ctx.moveTo(0, sy);
-      ctx.lineTo(w, sy + 3);
+      ctx.moveTo(minX, sy);
+      ctx.lineTo(maxX, sy + 3);
       ctx.stroke();
     }
-    for (let sx = 20; sx < w; sx += 56) {
+    for (let sx = minX + 20; sx < maxX; sx += 56) {
       ctx.beginPath();
       ctx.moveTo(sx, CROSS_TOP);
       ctx.lineTo(sx - 16, CROSS_BOT);
@@ -1487,17 +1533,17 @@ export class ResourceManager {
     // Cast shadows from the far corners across the intersection
     ctx.fillStyle = isNight ? 'rgba(12,10,24,0.28)' : 'rgba(92,62,40,0.16)';
     ctx.beginPath();
-    ctx.moveTo(0, CROSS_TOP);
+    ctx.moveTo(minX, CROSS_TOP);
     ctx.lineTo(150, CROSS_TOP);
     ctx.lineTo(84, CROSS_BOT);
-    ctx.lineTo(0, CROSS_BOT);
+    ctx.lineTo(minX, CROSS_BOT);
     ctx.closePath();
     ctx.fill();
     ctx.beginPath();
-    ctx.moveTo(w, CROSS_TOP);
-    ctx.lineTo(w - 150, CROSS_TOP);
-    ctx.lineTo(w - 84, CROSS_BOT);
-    ctx.lineTo(w, CROSS_BOT);
+    ctx.moveTo(maxX, CROSS_TOP);
+    ctx.lineTo(sceneW - 150, CROSS_TOP);
+    ctx.lineTo(sceneW - 84, CROSS_BOT);
+    ctx.lineTo(maxX, CROSS_BOT);
     ctx.closePath();
     ctx.fill();
 
@@ -1507,23 +1553,24 @@ export class ResourceManager {
     sunBand.addColorStop(0.5, isNight ? 'rgba(255, 190, 130, 0.14)' : 'rgba(255, 242, 205, 0.3)');
     sunBand.addColorStop(1, 'rgba(255, 235, 190, 0)');
     ctx.fillStyle = sunBand;
-    ctx.fillRect(0, CROSS_TOP, w, CROSS_BOT - CROSS_TOP);
+    ctx.fillRect(minX, CROSS_TOP, maxX - minX, CROSS_BOT - CROSS_TOP);
 
-    // ---------- NEAR STREET / SIDEWALK ----------
+    // ---------- NEAR STREET / SIDEWALK (extends all the way down to scaledH - sceneShift) ----------
+    const localBottomY = Math.max(CROSS_BOT + 120, scaledH - sceneShift);
     const nearTopL = VX - roadHalf(CROSS_BOT);
     const nearTopR = VX + roadHalf(CROSS_BOT);
-    const nearBotL = VX - roadHalf(h);
-    const nearBotR = VX + roadHalf(h);
+    const nearBotL = VX - roadHalf(localBottomY);
+    const nearBotR = VX + roadHalf(localBottomY);
 
-    const nearGrad = ctx.createLinearGradient(0, CROSS_BOT, 0, h);
+    const nearGrad = ctx.createLinearGradient(0, CROSS_BOT, 0, localBottomY);
     nearGrad.addColorStop(0, isNight ? '#51495F' : '#C7B39C');
     nearGrad.addColorStop(1, isNight ? '#3B3447' : '#A98F76');
     poly(
       [
         [nearTopL, CROSS_BOT],
         [nearTopR, CROSS_BOT],
-        [nearBotR, h],
-        [nearBotL, h],
+        [nearBotR, localBottomY],
+        [nearBotL, localBottomY],
       ],
       nearGrad,
       'rgba(0,0,0,0)',
@@ -1532,10 +1579,10 @@ export class ResourceManager {
     // Near sidewalks
     poly(
       [
-        [0, CROSS_BOT],
+        [minX, CROSS_BOT],
         [nearTopL, CROSS_BOT],
-        [nearBotL, h],
-        [0, h],
+        [nearBotL, localBottomY],
+        [minX, localBottomY],
       ],
       isNight ? '#4C4560' : '#E4D1BA',
       OUT,
@@ -1544,21 +1591,22 @@ export class ResourceManager {
     poly(
       [
         [nearTopR, CROSS_BOT],
-        [w, CROSS_BOT],
-        [w, h],
-        [nearBotR, h],
+        [maxX, CROSS_BOT],
+        [maxX, localBottomY],
+        [nearBotR, localBottomY],
       ],
       isNight ? '#4A435D' : '#DFCBB2',
       OUT,
       2.2
     );
-    // Bottom sidewalk band
+    // Bottom sidewalk band anchored near the actual viewport bottom
+    const bottomBandY = localBottomY - 55;
     poly(
       [
-        [0, 612],
-        [w, 612],
-        [w, h],
-        [0, h],
+        [minX, bottomBandY],
+        [maxX, bottomBandY],
+        [maxX, localBottomY],
+        [minX, localBottomY],
       ],
       isNight ? '#4A4458' : '#E7D5BE',
       OUT,
@@ -1566,25 +1614,27 @@ export class ResourceManager {
     );
     ctx.strokeStyle = isNight ? 'rgba(210,190,160,0.12)' : 'rgba(90,60,40,0.16)';
     ctx.lineWidth = 1;
-    for (let x = 20; x < w; x += 34) {
+    for (let x = minX + 20; x < maxX; x += 34) {
       ctx.beginPath();
-      ctx.moveTo(x, 614);
-      ctx.lineTo(x - 14, h);
+      ctx.moveTo(x, bottomBandY + 2);
+      ctx.lineTo(x - 14, localBottomY);
       ctx.stroke();
     }
 
-    // Near corner planters & props
+    // Near corner planters & props anchored cleanly to bottom sidewalk
+    const planterY = localBottomY - 31;
+    const plantY = localBottomY - 33;
     ctx.fillStyle = isNight ? '#4A3550' : '#8B5A33';
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.roundRect(8, 636, 34, 20, 3);
+    ctx.roundRect(8, planterY, 34, 20, 3);
     ctx.fill();
     ctx.stroke();
-    this.drawPottedPlant(ctx, 24, 634, 1.1);
-    this.drawPottedPlant(ctx, w - 24, 634, 1.1);
+    this.drawPottedPlant(ctx, 24, plantY, 1.1);
+    this.drawPottedPlant(ctx, sceneW - 24, plantY, 1.1);
     ctx.beginPath();
-    ctx.roundRect(w - 42, 636, 34, 20, 3);
+    ctx.roundRect(sceneW - 42, planterY, 34, 20, 3);
     ctx.fill();
     ctx.stroke();
 
@@ -1618,12 +1668,12 @@ export class ResourceManager {
     ctx.strokeStyle = OUT;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.roundRect(w - 96, 360, 16, 26, 3);
+    ctx.roundRect(sceneW - 96, 360, 16, 26, 3);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#FFF3D4';
-    ctx.fillRect(w - 94, 366, 12, 3);
-    ctx.fillRect(w - 94, 372, 8, 2);
+    ctx.fillRect(sceneW - 94, 366, 12, 3);
+    ctx.fillRect(sceneW - 94, 372, 8, 2);
 
     // Bicycle parked by the crossing
     ctx.strokeStyle = OUT;
@@ -1646,13 +1696,13 @@ export class ResourceManager {
 
     // ---------- BUNTING / WIRES ----------
     const bunting = (y1: number, y2: number, sag: number, phase: number) => {
-      const cxp = w * 0.5;
+      const cxp = sceneW * 0.5;
       const cyp = (y1 + y2) / 2 + sag;
       ctx.strokeStyle = isNight ? 'rgba(30,24,44,0.9)' : 'rgba(80,52,32,0.55)';
       ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.moveTo(0, y1);
-      ctx.quadraticCurveTo(cxp, cyp, w, y2);
+      ctx.moveTo(minX, y1);
+      ctx.quadraticCurveTo(cxp, cyp, maxX, y2);
       ctx.stroke();
       const colors = isNight
         ? ['#C24343', '#D9A441', '#3E7F8C', '#6E9A58']
@@ -1660,7 +1710,7 @@ export class ResourceManager {
       for (let i = 0; i < 15; i++) {
         const t = (i + 0.5) / 15;
         const mt = 1 - t;
-        const bx = mt * mt * 0 + 2 * mt * t * cxp + t * t * w;
+        const bx = mt * mt * minX + 2 * mt * t * cxp + t * t * maxX;
         const by = mt * mt * y1 + 2 * mt * t * cyp + t * t * y2;
         ctx.beginPath();
         ctx.moveTo(bx - 6, by);
@@ -1681,13 +1731,13 @@ export class ResourceManager {
     ctx.strokeStyle = isNight ? 'rgba(28,22,44,0.7)' : 'rgba(58,38,24,0.5)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(0, 128);
+    ctx.moveTo(minX, 128);
     ctx.quadraticCurveTo(96, 150, 188, 134);
-    ctx.quadraticCurveTo(280, 118, w, 132);
+    ctx.quadraticCurveTo(280, 118, maxX, 132);
     ctx.stroke();
     ctx.fillStyle = isNight ? 'rgba(20,16,34,0.9)' : 'rgba(58,38,24,0.8)';
     [0.32, 0.56].forEach((t) => {
-      const bx = w * t;
+      const bx = sceneW * t;
       const by = 134 + Math.sin(t * Math.PI) * 8;
       ctx.beginPath();
       ctx.arc(bx, by - 4, 2.1, 0, Math.PI * 2);
@@ -1702,7 +1752,9 @@ export class ResourceManager {
       ctx.stroke();
     });
 
+    ctx.restore(); // end scale/leftPad/sceneShift transform
     ctx.restore();
+    void uiX;
   }
 
   /**
@@ -1715,16 +1767,19 @@ export class ResourceManager {
     h: number,
     isNight: boolean
   ): void {
+    const sf = viewportAdapter.scaleFactor;
+    const leftPad = (w / sf - 375) * 0.5;
+    const sceneShift = Math.max(0, (h / sf - 667) * 0.24);
     ctx.save();
     // Sun shafts
-    const sunX = 206;
+    const sunX = (leftPad + 206) * sf;
     for (let i = 0; i < 4; i++) {
-      const spread = 12 + i * 22;
+      const spread = (12 + i * 22) * sf;
       ctx.beginPath();
-      ctx.moveTo(sunX - spread * 0.3, 100);
-      ctx.lineTo(sunX + spread * 0.3, 100);
-      ctx.lineTo(sunX + 130 + i * 46, h);
-      ctx.lineTo(sunX - 70 - i * 26, h);
+      ctx.moveTo(sunX - spread * 0.3, (100 + sceneShift * 0.6) * sf);
+      ctx.lineTo(sunX + spread * 0.3, (100 + sceneShift * 0.6) * sf);
+      ctx.lineTo(sunX + (130 + i * 46) * sf, h);
+      ctx.lineTo(sunX - (70 + i * 26) * sf, h);
       ctx.closePath();
       ctx.fillStyle = isNight
         ? 'rgba(255, 170, 110, 0.035)'
@@ -1748,15 +1803,22 @@ export class ResourceManager {
     // Hero / tower cast shadow (sun from upper right -> shadow falls lower-left)
     ctx.fillStyle = isNight ? 'rgba(8, 6, 16, 0.32)' : 'rgba(60, 36, 20, 0.2)';
     ctx.beginPath();
-    ctx.moveTo(168, 438);
-    ctx.lineTo(232, 438);
-    ctx.lineTo(196, 520);
-    ctx.lineTo(64, 522);
+    ctx.moveTo((leftPad + 168) * sf, (438 + sceneShift) * sf);
+    ctx.lineTo((leftPad + 232) * sf, (438 + sceneShift) * sf);
+    ctx.lineTo((leftPad + 196) * sf, (520 + sceneShift) * sf);
+    ctx.lineTo((leftPad + 64) * sf, (522 + sceneShift) * sf);
     ctx.closePath();
     ctx.fill();
 
     // Warm rim behind the hero
-    const rim = ctx.createRadialGradient(238, 356, 20, 238, 356, 180);
+    const rim = ctx.createRadialGradient(
+      (leftPad + 238) * sf,
+      (356 + sceneShift) * sf,
+      20 * sf,
+      (leftPad + 238) * sf,
+      (356 + sceneShift) * sf,
+      180 * sf
+    );
     rim.addColorStop(0, isNight ? 'rgba(255, 180, 110, 0.12)' : 'rgba(255, 240, 190, 0.16)');
     rim.addColorStop(1, 'rgba(255, 240, 190, 0)');
     ctx.fillStyle = rim;
@@ -1764,14 +1826,15 @@ export class ResourceManager {
 
     // Paper grain (deterministic)
     ctx.fillStyle = isNight ? 'rgba(255, 240, 210, 0.025)' : 'rgba(90, 60, 40, 0.025)';
-    for (let i = 0; i < 240; i++) {
+    for (let i = 0; i < 260; i++) {
       const gx = (i * 53 + 11) % w;
       const gy = (i * 97 + 31) % h;
       ctx.fillRect(gx, gy, 1, 1);
     }
 
     // Vignette
-    const vig = ctx.createRadialGradient(w * 0.5, 330, 170, w * 0.5, 330, 400);
+    const vigR = Math.max(w * 0.65, h * 0.62);
+    const vig = ctx.createRadialGradient(w * 0.5, h * 0.48, 170 * sf, w * 0.5, h * 0.48, vigR);
     vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
     vig.addColorStop(1, isNight ? 'rgba(8, 6, 18, 0.42)' : 'rgba(52, 30, 16, 0.22)');
     ctx.fillStyle = vig;
@@ -1787,16 +1850,26 @@ export class ResourceManager {
   public static drawLobbyBanners(
     ctx: CanvasRenderingContext2D,
     time: number,
-    isNight: boolean
+    isNight: boolean,
+    w: number = viewportAdapter.width,
+    h: number = viewportAdapter.height
   ): void {
+    const sf = viewportAdapter.scaleFactor;
+    const leftPad = (w / sf - 375) * 0.5;
+    const sceneShift = Math.max(0, (h / sf - 667) * 0.24);
+    ctx.save();
+    ctx.scale(sf, sf);
+    ctx.translate(leftPad, sceneShift);
+
+    // Positioned cleanly on the 2F beam well above "老街茶馆" (y=328) & "快递驿站" (y=322)
     const banners = [
-      { x: 62, y: 252, w: 20, h: 56, text: '老街', color: isNight ? '#8C2B2B' : '#C2432F', phase: 0 },
-      { x: 313, y: 258, w: 20, h: 56, text: '快递', color: isNight ? '#22564A' : '#2F7A5A', phase: 1.4 },
+      { x: 64, y: 226, w: 18, h: 46, text: '老街', color: isNight ? '#8C2B2B' : '#C2432F', phase: 0 },
+      { x: 375 - 64, y: 230, w: 18, h: 46, text: '快递', color: isNight ? '#22564A' : '#2F7A5A', phase: 1.4 },
     ];
     const OUT = '#3A2111';
     for (const b of banners) {
       const sway = Math.sin(time * 1.35 + b.phase) * 0.065;
-      const bottomWave = Math.sin(time * 1.8 + b.phase + 0.8) * 2.6;
+      const bottomWave = Math.sin(time * 1.8 + b.phase + 0.8) * 2.2;
       ctx.save();
       ctx.translate(b.x, b.y);
       ctx.rotate(sway);
@@ -1817,7 +1890,7 @@ export class ResourceManager {
       ctx.moveTo(-b.w / 2, 0);
       ctx.lineTo(b.w / 2, 0);
       ctx.lineTo(b.w / 2, b.h);
-      ctx.quadraticCurveTo(0, b.h + 6 + bottomWave, -b.w / 2, b.h);
+      ctx.quadraticCurveTo(0, b.h + 5 + bottomWave, -b.w / 2, b.h);
       ctx.closePath();
       ctx.fillStyle = b.color;
       ctx.fill();
@@ -1848,12 +1921,12 @@ export class ResourceManager {
 
       // Vertical cloth text
       ctx.fillStyle = isNight ? '#FFE9B8' : '#FFF3D4';
-      ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = 'bold 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const step = (b.h - 18) / Math.max(1, b.text.length - 1);
+      const step = (b.h - 16) / Math.max(1, b.text.length - 1);
       for (let i = 0; i < b.text.length; i++) {
-        ctx.fillText(b.text[i], 0, 12 + i * step);
+        ctx.fillText(b.text[i], 0, 11 + i * step);
       }
 
       // Tassel
@@ -1861,19 +1934,25 @@ export class ResourceManager {
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(0, b.h);
-      ctx.lineTo(0, b.h + 8);
+      ctx.lineTo(0, b.h + 7);
       ctx.stroke();
       ctx.fillStyle = '#FACC15';
       ctx.beginPath();
-      ctx.arc(0, b.h + 9, 2.2, 0, Math.PI * 2);
+      ctx.arc(0, b.h + 8, 2.1, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
+    ctx.restore();
   }
 
   private static paintSideBuildings(ctx: CanvasRenderingContext2D, w: number, h: number, isNight: boolean): void {
     const outline = '#3A2111';
+    const sf = viewportAdapter.scaleFactor;
+    const rw = w / sf;
+    const dy = Math.round(Math.max(0, h / sf - 667) * 0.26 * sf);
     ctx.save();
+    ctx.translate(0, dy);
+    ctx.scale(sf, sf);
     ctx.strokeStyle = outline;
     ctx.lineWidth = 2.4;
     ctx.lineJoin = 'round';
@@ -2002,10 +2081,10 @@ export class ResourceManager {
     // --- RIGHT FOREGROUND SHOPFRONTS ---
     ctx.fillStyle = isNight ? '#544261' : '#E8D5BD';
     ctx.beginPath();
-    ctx.moveTo(w, 36);
-    ctx.lineTo(w - 92, 118);
-    ctx.lineTo(w - 92, 360);
-    ctx.lineTo(w, 434);
+    ctx.moveTo(rw, 36);
+    ctx.lineTo(rw - 92, 118);
+    ctx.lineTo(rw - 92, 360);
+    ctx.lineTo(rw, 434);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -2013,10 +2092,10 @@ export class ResourceManager {
     // Right 2nd floor window
     ctx.fillStyle = isNight ? '#FDBA74' : '#A86E42';
     ctx.beginPath();
-    ctx.moveTo(w - 76, 134);
-    ctx.lineTo(w - 22, 92);
-    ctx.lineTo(w - 22, 166);
-    ctx.lineTo(w - 76, 192);
+    ctx.moveTo(rw - 76, 134);
+    ctx.lineTo(rw - 22, 92);
+    ctx.lineTo(rw - 22, 166);
+    ctx.lineTo(rw - 76, 192);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -2024,10 +2103,10 @@ export class ResourceManager {
     // Right grey tiled eave overhang
     ctx.fillStyle = isNight ? '#30324A' : '#4E4C52';
     ctx.beginPath();
-    ctx.moveTo(w, 198);
-    ctx.lineTo(w - 106, 240);
-    ctx.lineTo(w - 86, 262);
-    ctx.lineTo(w, 232);
+    ctx.moveTo(rw, 198);
+    ctx.lineTo(rw - 106, 240);
+    ctx.lineTo(rw - 86, 262);
+    ctx.lineTo(rw, 232);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -2035,10 +2114,10 @@ export class ResourceManager {
     // Striped shop awning on right
     ctx.fillStyle = isNight ? '#EC4899' : '#F97316';
     ctx.beginPath();
-    ctx.moveTo(w, 250);
-    ctx.lineTo(w - 88, 270);
-    ctx.lineTo(w - 78, 292);
-    ctx.lineTo(w, 278);
+    ctx.moveTo(rw, 250);
+    ctx.lineTo(rw - 88, 270);
+    ctx.lineTo(rw - 78, 292);
+    ctx.lineTo(rw, 278);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -2046,10 +2125,10 @@ export class ResourceManager {
     // Deeper right receding building
     ctx.fillStyle = isNight ? '#463854' : '#D9BE9E';
     ctx.beginPath();
-    ctx.moveTo(w - 92, 132);
-    ctx.lineTo(w - 148, 178);
-    ctx.lineTo(w - 148, 294);
-    ctx.lineTo(w - 92, 344);
+    ctx.moveTo(rw - 92, 132);
+    ctx.lineTo(rw - 148, 178);
+    ctx.lineTo(rw - 148, 294);
+    ctx.lineTo(rw - 92, 344);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -2059,9 +2138,9 @@ export class ResourceManager {
       { x: 54, y: 118, r: 13 },
       { x: 96, y: 152, r: 9.5 },
       { x: 64, y: 278, r: 11 },
-      { x: w - 42, y: 184, r: 12 },
-      { x: w - 34, y: 282, r: 13 },
-      { x: w - 98, y: 214, r: 9 },
+      { x: rw - 42, y: 184, r: 12 },
+      { x: rw - 34, y: 282, r: 13 },
+      { x: rw - 98, y: 214, r: 9 },
     ];
     for (const l of lanterns) {
       this.drawLantern(ctx, l.x, l.y, l.r, isNight);
@@ -2069,7 +2148,7 @@ export class ResourceManager {
 
     // Potted greenery on windowsills & steps
     this.drawPottedPlant(ctx, 18, 165, 0.85);
-    this.drawPottedPlant(ctx, w - 30, 345, 0.92);
+    this.drawPottedPlant(ctx, rw - 30, 345, 0.92);
     ctx.restore();
   }
 
@@ -3541,7 +3620,9 @@ export class ResourceManager {
     pressed: boolean = false
   ): void {
     ctx.save();
-    const dy = pressed ? 3 : 0;
+    const sf = viewportAdapter.scaleFactor;
+    const lip = Math.max(2.5, 4 * sf);
+    const dy = pressed ? Math.max(2, 3 * sf) : 0;
 
     let topCol = '#FFE066';
     let botCol = '#F5AF23';
@@ -3569,16 +3650,16 @@ export class ResourceManager {
     if (theme === 'gold') {
       ctx.fillStyle = 'rgba(253, 224, 71, 0.35)';
       ctx.beginPath();
-      ctx.roundRect(x - 4, y - 3 + dy, w + 8, h + 10, h / 2 + 4);
+      ctx.roundRect(x - 4 * sf, y - 3 * sf + dy, w + 8 * sf, h + 10 * sf, h / 2 + 4 * sf);
       ctx.fill();
     }
 
     // Bottom 3D lip
     ctx.fillStyle = shadowCol;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = Math.max(1.6, 2.6 * sf);
     ctx.beginPath();
-    ctx.roundRect(x, y + 4, w, h, h / 2);
+    ctx.roundRect(x, y + lip, w, h, h / 2);
     ctx.fill();
     ctx.stroke();
 
@@ -3595,7 +3676,7 @@ export class ResourceManager {
     // Inner glossy shine strip
     ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
     ctx.beginPath();
-    ctx.roundRect(x + 12, y + 4 + dy, w - 24, h * 0.34, h * 0.2);
+    ctx.roundRect(x + 12 * sf, y + 4 * sf + dy, Math.max(4, w - 24 * sf), h * 0.34, h * 0.2);
     ctx.fill();
 
     // Text
@@ -3603,39 +3684,41 @@ export class ResourceManager {
     ctx.font = `bold ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, x + w / 2, y + h / 2 + dy + 1);
+    ctx.fillText(text, x + w / 2, y + h / 2 + dy + sf, Math.max(20, w - 16 * sf));
 
     ctx.restore();
   }
 
   public static drawBackButton(ctx: CanvasRenderingContext2D, x: number, y: number, size: number = 38): void {
     ctx.save();
+    const k = size / 38;
+    const rad = 11 * k;
     ctx.fillStyle = 'rgba(74, 44, 24, 0.25)';
     ctx.beginPath();
-    ctx.roundRect(x, y + 3, size, size, 11);
+    ctx.roundRect(x, y + 3 * k, size, size, rad);
     ctx.fill();
 
     ctx.fillStyle = '#FFF9EC';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = Math.max(1.4, 2.2 * k);
     ctx.beginPath();
-    ctx.roundRect(x, y, size, size, 11);
+    ctx.roundRect(x, y, size, size, rad);
     ctx.fill();
     ctx.stroke();
 
     // Back curved arrow
     ctx.strokeStyle = '#8C542B';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = Math.max(1.6, 2.6 * k);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     const cx = x + size / 2;
     const cy = y + size / 2;
     ctx.beginPath();
-    ctx.moveTo(cx + 7, cy + 4);
-    ctx.quadraticCurveTo(cx + 7, cy - 5, cx - 5, cy - 4);
-    ctx.moveTo(cx - 2, cy - 9);
-    ctx.lineTo(cx - 8, cy - 4);
-    ctx.lineTo(cx - 2, cy + 1);
+    ctx.moveTo(cx + 7 * k, cy + 4 * k);
+    ctx.quadraticCurveTo(cx + 7 * k, cy - 5 * k, cx - 5 * k, cy - 4 * k);
+    ctx.moveTo(cx - 2 * k, cy - 9 * k);
+    ctx.lineTo(cx - 8 * k, cy - 4 * k);
+    ctx.lineTo(cx - 2 * k, cy + 1 * k);
     ctx.stroke();
     ctx.restore();
   }
@@ -3648,15 +3731,16 @@ export class ResourceManager {
     h: number,
     radius: number = 14
   ): void {
+    const sf = viewportAdapter.scaleFactor;
     ctx.save();
     ctx.fillStyle = 'rgba(74, 44, 24, 0.2)';
     ctx.beginPath();
-    ctx.roundRect(x + 2, y + 4, w, h, radius);
+    ctx.roundRect(x + 2 * sf, y + 4 * sf, w, h, radius);
     ctx.fill();
 
     ctx.fillStyle = '#FFFDF5';
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = Math.max(1.4, 2.2 * sf);
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, radius);
     ctx.fill();

@@ -10385,6 +10385,19 @@ export class GameCore {
       ll.s(8.5)
     );
 
+    // Main game title: keeps the product name visible on the lobby's upper skyline.
+    ctx.save();
+    ctx.font = `900 ${ll.font(26, 18)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = ll.lw(5);
+    ctx.strokeStyle = INK;
+    ResourceManager.drawStrokeText(ctx, '这单真装不下了', cx, titleY + ll.s(18));
+    ctx.fillStyle = '#FFF7D6';
+    ResourceManager.drawText(ctx, '这单真装不下了', cx, titleY + ll.s(18));
+    ctx.restore();
+
     // Festival + challenge are always visible from the first launch.
     const fb = ll.festivalBtnRect;
     this.drawLobbyDockButton(ctx, fb.x, fb.y, fb.w, fb.h, 'festival', '玩法', '#FEF08A', '#D97706');

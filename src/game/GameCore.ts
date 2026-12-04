@@ -4158,6 +4158,7 @@ export class GameCore {
   private codexActionMode: NpcActionMode = 'auto';
   private showCodexStory: boolean = false;
   private showMedalPanel: boolean = false;
+  private endlessSharePrompt: boolean = false;
   private sharePosterRect: { x: number; y: number; w: number; h: number } | null = null;
   private sharePosterShareRect: { x: number; y: number; w: number; h: number } | null = null;
   private sharePosterSaveRect: { x: number; y: number; w: number; h: number } | null = null;
@@ -4391,8 +4392,11 @@ export class GameCore {
     const candidates = this.pickup.candidates;
     if (!candidates.length) return;
     const today = todayKey();
-    const firstOfDay = platform.loadData<string>('specialOrderDay', '') !== today;
-    if (!firstOfDay && Math.random() > 0.3) return;
+    const dayKey = platform.loadData<string>('specialOrderDay', '');
+    const todayCount = dayKey === today ? platform.loadData<number>('specialOrderCount', 0) : 0;
+    // Plan A: the first two shelves of the day are guaranteed special orders.
+    const guaranteed = todayCount < 2;
+    if (!guaranteed && Math.random() > 0.3) return;
 
     const eligible = this.neighbors.filter(
       (n) =>
@@ -4407,7 +4411,12 @@ export class GameCore {
     const focusId = platform.loadData<string>('focusNeighbor', '');
     const focus = eligible.find((n) => n.id === focusId);
     let target: NeighborProfile;
-    if (focus && (firstOfDay || Math.random() < 0.75)) {
+    if (guaranteed) {
+      // Spread the guaranteed orders across the least-familiar neighbours.
+      const lowest = Math.min(...eligible.map((n) => n.familiarity ?? 0));
+      const pool = eligible.filter((n) => (n.familiarity ?? 0) === lowest);
+      target = pool[Math.floor(Math.random() * pool.length)];
+    } else if (focus && Math.random() < 0.75) {
       target = focus;
     } else {
       const pool = inDistrict.length > 0 ? inDistrict : eligible;
@@ -4438,12 +4447,15 @@ export class GameCore {
     if (!this.runDestinationPool.some((n) => n.id === target.id)) {
       this.runDestinationPool.push(target);
     }
-    if (firstOfDay) platform.saveData('specialOrderDay', today);
+    platform.saveData('specialOrderDay', today);
+    platform.saveData('specialOrderCount', todayCount + 1);
     track('special_order_offer', {
       neighbor: target.id,
       type: spec.type,
       urgency: spec.urgency,
       focus: focus?.id === target.id,
+      guaranteed,
+      familiarity: target.familiarity ?? 0,
     });
   }
 
@@ -5983,7 +5995,7 @@ export class GameCore {
         };
       }
       if (level === 2) {
-        return { text: '挑 2 件 · 重的放低 · 最上面先送', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
+        return { text: '挑 2 件 · 最上面那件先送', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
       }
       return { text: '挑 2 件不同目的地，路上要选门', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
     }
@@ -6021,7 +6033,7 @@ export class GameCore {
         return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
       }
       if (this.packing.placed.length < 2) {
-        return { text: '把两件都叠稳，注意重心', y: pk.stageTop + pk.s(84), target: trayTarget };
+        return { text: '把两件都叠稳', y: pk.stageTop + pk.s(84), target: trayTarget };
       }
       return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
     }
@@ -8824,6 +8836,12 @@ export class GameCore {
     if (this.challengeMode === 'endless') {
       const best = platform.loadData<number>('endlessBest', 0);
       if (totalRun > best) platform.saveData('endlessBest', totalRun);
+      if (!platform.loadData<boolean>('endlessSharePromptDone', false)) {
+        platform.saveData('endlessSharePromptDone', true);
+        this.endlessSharePrompt = true;
+        track('endless_share_prompt', { total: totalRun, delivered: this.runDeliveries });
+        this.showNotice('第一次无尽跑完！点「分享这次货塔」晒一晒');
+      }
     }
     track('run_summary', {
       level: levelCfg.level,
@@ -9957,6 +9975,7 @@ export class GameCore {
         y >= sm.posterBtnRect.y - sm.s(2) &&
         y <= sm.posterBtnRect.y + sm.posterBtnRect.h + sm.s(2)
       ) {
+        this.endlessSharePrompt = false;
         this.showReceiptPoster = true;
         platform.playSound('tap');
         return;
@@ -14508,13 +14527,34 @@ export class GameCore {
 
     ctx.restore();
 
+    if (this.endlessSharePrompt && this.challengeMode === 'endless') {
+      const pulse = platform.getReducedMotion() ? 0.5 : 0.5 + 0.5 * Math.sin(this.visualTime * 5);
+      ctx.save();
+      ctx.strokeStyle = `rgba(250, 204, 21, ${0.45 + pulse * 0.5})`;
+      ctx.lineWidth = sm.lw(2.4);
+      ctx.beginPath();
+      ctx.roundRect(
+        posterBtnRect.x - sm.s(3),
+        posterBtnRect.y - sm.s(3),
+        posterBtnRect.w + sm.s(6),
+        posterBtnRect.h + sm.s(6),
+        posterBtnRect.h * 0.5
+      );
+      ctx.stroke();
+      ctx.fillStyle = '#7C2D12';
+      ctx.font = `900 ${sm.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ResourceManager.drawText(ctx, '第一次无尽 · 分享你的货塔', sm.cx, posterBtnRect.y - sm.s(7));
+      ctx.restore();
+    }
     ResourceManager.drawCandyButton(
       ctx,
       posterBtnRect.x,
       posterBtnRect.y,
       posterBtnRect.w,
       posterBtnRect.h,
-      '📜 晒老街快递小票 (长条幽默账单)',
+      '分享这次货塔',
       'gold',
       sm.font(14, 10.5),
       false

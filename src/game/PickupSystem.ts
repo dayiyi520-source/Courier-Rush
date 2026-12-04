@@ -42,7 +42,8 @@ export class PickupSystem {
     rank: RiderRankTier = RIDER_TITLES[0],
     levelCfg?: LevelConfig,
     allowUrgency: boolean = true,
-    rng: () => number = Math.random
+    rng: () => number = Math.random,
+    destinations?: NeighborId[]
   ): void {
     const lv = levelCfg?.level ?? 1;
     this.minSelect = lv === 1 ? 1 : 2;
@@ -118,7 +119,10 @@ export class PickupSystem {
     const colors: RouteColor[] = ['red', 'blue', 'yellow'];
     const destUsage = new Map<NeighborId, number>();
     const level = levelCfg?.level ?? 1;
-    const allDestinations = getNeighborsForLevel(INITIAL_NEIGHBORS, level).map((n) => n.id);
+    const allDestinations =
+      destinations && destinations.length > 0
+        ? destinations
+        : getNeighborsForLevel(INITIAL_NEIGHBORS, level).map((n) => n.id);
     this.candidates = types.map((type, idx) => {
       const tpl = PARCEL_TEMPLATES[type];
       const urgency = urgencies[idx];
@@ -168,7 +172,10 @@ export class PickupSystem {
     usage: Map<NeighborId, number>,
     allDestinations: NeighborId[]
   ): NeighborId {
-    const unusedPref = PARCEL_DEST_PREFS[type].find((id) => (usage.get(id) ?? 0) === 0);
+    // Preferences must respect the level gate: never send a parcel to a locked neighbour.
+    const unusedPref = PARCEL_DEST_PREFS[type].find(
+      (id) => allDestinations.includes(id) && (usage.get(id) ?? 0) === 0
+    );
     if (unusedPref) return unusedPref;
     const unusedAny = allDestinations.find((id) => (usage.get(id) ?? 0) === 0);
     if (unusedAny) return unusedAny;

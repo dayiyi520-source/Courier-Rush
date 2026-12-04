@@ -4,7 +4,7 @@
  * 100% full-load detection, and smart auto-packing.
  */
 
-import { NeighborId, PARCEL_TEMPLATES, ParcelType, ParcelUrgency, RouteColor } from './GameConfig';
+import { MountSlotId, NeighborId, PARCEL_TEMPLATES, ParcelType, ParcelUrgency, RouteColor, parcelCanMount } from './GameConfig';
 
 export interface ParcelInstance {
   id: string;
@@ -24,6 +24,9 @@ export interface ParcelInstance {
   weight?: number;
   /** Chosen drop-off neighbour (assigned on the pickup shelf). */
   destId?: NeighborId;
+  /** True when this parcel is the neighbour's 心头好 (counts toward familiarity). */
+  isSpecial?: boolean;
+  specialNeighborId?: NeighborId;
   /** Urgency tier: normal, priority (★优先), or express (⚡加急). */
   urgency?: ParcelUrgency;
   /** Fine deducted if a priority/express customer times out before delivery. */
@@ -32,7 +35,16 @@ export interface ParcelInstance {
   customPatience?: number;
   /** Horizontal offset on the side-view tower (in units, 0 = centred). */
   towerX?: number;
+  /** Bottom height on the side-view tower (in units, 0 = platform). */
+  towerY?: number;
   rotated: boolean;
+}
+
+export interface ParcelMount {
+  /** Unique slot instance id, e.g. front_hook_1 / bed_2. */
+  slotId: string;
+  kind: MountSlotId;
+  parcel: ParcelInstance;
 }
 
 export interface PlacedParcel {
@@ -55,6 +67,9 @@ export interface TowerPlaceResult {
 export interface PackingStats {
   usedCells: number;
   totalCells: number;
+  /** Area-based volume occupancy (sum of w*h / stage area). */
+  loadRatio: number;
+  /** Height-based occupancy kept for legacy displays. */
   fillRatio: number;
   isFull: boolean;
   synergyPairs: number;
@@ -71,6 +86,8 @@ export class PackingSystem {
   public rows: number = 3;
   public tray: ParcelInstance[] = [];
   public placed: PlacedParcel[] = [];
+  /** Parcels hanging off the frame (front hook / side / bed). They never count toward tower height. */
+  public mounts: ParcelMount[] = [];
   public blockedCells: { gx: number; gy: number }[] = [];
   public selectedTrayIndex: number | null = null;
   public selectedPlacedIndex: number | null = null;
@@ -391,9 +408,40 @@ export class PackingSystem {
     this.towerHeightLimit = Math.max(1, height);
     this.placed = [];
     this.tray = parcels.map((p) => ({ ...p, towerX: 0 }));
+    this.mounts = [];
     this.selectedTrayIndex = this.tray.length > 0 ? 0 : null;
     this.selectedPlacedIndex = null;
     this.lastSynergyFlash = 0;
+  }
+
+  public getMount(slotId: string): ParcelMount | undefined {
+    return this.mounts.find((m) => m.slotId === slotId);
+  }
+
+  /** Moves a tray parcel onto a mount slot (capacity/eligibility handled by the caller). */
+  public mountParcel(trayIdx: number, slotId: string, kind: MountSlotId): boolean {
+    const parcel = this.tray[trayIdx];
+    if (!parcel) return false;
+    if (!parcelCanMount(parcel.type, kind)) return false;
+    if (this.mounts.some((m) => m.slotId === slotId)) return false;
+    this.tray.splice(trayIdx, 1);
+    this.mounts.push({ slotId, kind, parcel });
+    this.selectedTrayIndex = this.tray.length > 0 ? Math.min(trayIdx, this.tray.length - 1) : null;
+    return true;
+  }
+
+  /** Takes a mounted parcel back to the tray. */
+  public unmount(slotId: string): boolean {
+    const idx = this.mounts.findIndex((m) => m.slotId === slotId);
+    if (idx < 0) return false;
+    const [mount] = this.mounts.splice(idx, 1);
+    this.tray.push(mount.parcel);
+    this.selectedTrayIndex = this.tray.length - 1;
+    return true;
+  }
+
+  public getMountParcels(): ParcelInstance[] {
+    return this.mounts.map((m) => m.parcel);
   }
 
   /**
@@ -459,6 +507,36 @@ export class PackingSystem {
     return landingY + parcel.h <= this.towerHeightLimit + 0.001;
   }
 
+  /**
+   * True when the parcel can still be squeezed anywhere on the tower,
+   * in either orientation. Used to define "nothing else fits" as 满载.
+   */
+  public canPlaceAnywhere(parcel: ParcelInstance): boolean {
+    const orientations: { w: number; h: number }[] = [
+      { w: parcel.w, h: parcel.h },
+      { w: parcel.h, h: parcel.w },
+    ];
+    for (const o of orientations) {
+      const probe: ParcelInstance = { ...parcel, w: o.w, h: o.h };
+      const max = this.getMaxTowerOffset(probe);
+      if (max < 0) continue;
+      for (let x = -max; x <= max + 0.001; x += 0.5) {
+        if (this.canPlaceTower(probe, x)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Area-based volume occupancy of the whole cargo stage. */
+  public getLoadRatio(): number {
+    const totalArea = Math.max(1, this.towerWidth * this.towerHeightLimit);
+    let usedArea = 0;
+    for (const item of this.placed) {
+      usedArea += Math.max(0, item.parcel.w) * Math.max(0, item.parcel.h);
+    }
+    return Math.min(1, usedArea / totalArea);
+  }
+
   /** Snaps an arbitrary x to the half-unit tower grid and clamps it to the platform. */
   public snapTowerX(parcel: ParcelInstance, x: number): number {
     const max = this.getMaxTowerOffset(parcel);
@@ -477,6 +555,7 @@ export class PackingSystem {
     const y = this.getTowerLandingY(parcel, snapped);
     this.placed.push({ parcel, gx: 0, gy: 0, x: snapped, y });
     parcel.towerX = snapped;
+    parcel.towerY = y;
     this.tray.splice(trayIdx, 1);
     this.selectedTrayIndex = this.tray.length > 0 ? Math.min(trayIdx, this.tray.length - 1) : null;
     this.selectedPlacedIndex = this.placed.length - 1;
@@ -493,6 +572,7 @@ export class PackingSystem {
     for (const item of ordered) {
       const y = this.getTowerLandingY(item.parcel, item.x ?? 0);
       item.y = y;
+      item.parcel.towerY = y;
       this.placed.push(item);
     }
   }
@@ -502,6 +582,7 @@ export class PackingSystem {
     if (!item) return false;
     this.placed.splice(placedIdx, 1);
     item.parcel.towerX = 0;
+    item.parcel.towerY = 0;
     this.tray.push(item.parcel);
     this.selectedPlacedIndex = null;
     this.selectedTrayIndex = this.tray.length - 1;
@@ -546,12 +627,18 @@ export class PackingSystem {
         synergyPairs++;
       }
     }
-    const isFull = usedCells >= totalCells - 0.001;
+    const heightReached = usedCells >= totalCells - 0.001;
+    const loadRatio = this.getLoadRatio();
+    // 满载 = 高度到顶 / 体积基本占满 / 托盘里剩下的件再也放不进来。
+    // tray 为空时不再因为“放不下”而误判满载。
+    const nothingFits = this.tray.length > 0 && !this.tray.some((p) => this.canPlaceAnywhere(p));
+    const isFull = heightReached || loadRatio >= 0.9 || nothingFits;
     const synergyBonus = Math.round((baseFreight + baseTip) * synergyPairs * colorBonusRate);
     const fullLoadBonus = isFull ? Math.round((baseFreight + baseTip) * fullLoadMoneyBonus) : 0;
     return {
       usedCells,
       totalCells,
+      loadRatio,
       fillRatio: totalCells > 0 ? Math.min(1, usedCells / totalCells) : 0,
       isFull,
       synergyPairs,
@@ -588,6 +675,7 @@ export class PackingSystem {
     return {
       usedCells,
       totalCells,
+      loadRatio: totalCells > 0 ? Math.min(1, usedCells / totalCells) : 0,
       fillRatio: totalCells > 0 ? Math.min(1, usedCells / totalCells) : 0,
       isFull,
       synergyPairs,

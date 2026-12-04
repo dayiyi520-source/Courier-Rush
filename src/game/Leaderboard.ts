@@ -21,6 +21,7 @@ export interface LeaderboardEntry {
   single: number;
   clean: number;
   intact: number;
+  badge?: number;
   updatedAt?: number;
   rank?: number;
   isPlayer?: boolean;
@@ -46,6 +47,14 @@ export interface ChallengeEntry {
   isPlayer?: boolean;
 }
 
+export interface PercentileResult {
+  date?: string;
+  tab: LeaderboardTab;
+  total: number;
+  rank: number | null;
+  percentile: number | null;
+}
+
 export interface LeaderboardRun {
   earnings: number;
   tower: number;
@@ -54,6 +63,7 @@ export interface LeaderboardRun {
   intact: number;
   level: number;
   title: string;
+  badge?: number;
 }
 
 export const DEFAULT_LEADERBOARD_API_URL = 'http://127.0.0.1:8787';
@@ -84,6 +94,13 @@ class LeaderboardService {
     endless: 'idle',
   };
   public challengeLastError: string = '';
+  /** Global percentile for the endless board (no friend graph needed). */
+  public challengePercentiles: Partial<
+    Record<ChallengeMode, { total: number; rank: number | null; percentile: number | null }>
+  > = {};
+  /** Global percentile for the current player, refreshed when the board opens. */
+  public percentile: Partial<Record<LeaderboardTab, PercentileResult>> = {};
+  public percentileStatus: LeaderboardStatus = 'idle';
 
   constructor() {
     let id = platform.loadData<string>('leaderboardPlayerId', '');
@@ -221,6 +238,28 @@ class LeaderboardService {
     }
   }
 
+  /**
+   * Server-side percentile: how many players today this score beats.
+   * Cheap by design - one aggregate query, no friend graph.
+   */
+  public async refreshPercentile(tab: LeaderboardTab, score: number): Promise<void> {
+    if (!this.apiUrl) {
+      this.percentileStatus = 'offline';
+      delete this.percentile[tab];
+      return;
+    }
+    this.percentileStatus = 'loading';
+    const url = `${this.apiUrl.replace(/\/$/, '')}/api/percentile?tab=${tab}&score=${Math.max(0, Math.round(score))}`;
+    const data = await platform.getJson<PercentileResult>(url);
+    if (data && typeof data.total === 'number') {
+      this.percentile[tab] = data;
+      this.percentileStatus = 'online';
+    } else {
+      delete this.percentile[tab];
+      this.percentileStatus = 'offline';
+    }
+  }
+
   public async submit(run: LeaderboardRun): Promise<void> {
     if (!this.apiUrl) return;
     const payload = {
@@ -233,6 +272,7 @@ class LeaderboardService {
       single: run.single,
       clean: run.clean,
       intact: run.intact,
+      badge: run.badge ?? 0,
     };
     const result = await platform.postJson<{ ok?: boolean }>(
       `${this.apiUrl.replace(/\/$/, '')}/api/leaderboard/submit`,
@@ -313,6 +353,15 @@ class LeaderboardService {
         score,
       }
     );
+  }
+
+  public async refreshChallengePercentile(mode: ChallengeMode, score: number): Promise<void> {
+    if (!this.apiUrl) return;
+    const url = `${this.apiUrl.replace(/\/$/, '')}/api/challenge/percentile?mode=${mode}&score=${Math.max(0, Math.round(score))}`;
+    const data = await platform.getJson<{ total: number; rank: number | null; percentile: number | null }>(url);
+    if (data && typeof data.total === 'number') {
+      this.challengePercentiles[mode] = data;
+    }
   }
 
   public challengePlayerEntry(mode: ChallengeMode): ChallengeEntry | undefined {

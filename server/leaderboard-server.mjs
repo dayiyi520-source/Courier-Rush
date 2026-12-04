@@ -113,6 +113,30 @@ app.get('/api/leaderboard', (req, res) => {
   res.json({ date, tab, entries });
 });
 
+app.get('/api/percentile', (req, res) => {
+  const tab = String(req.query.tab || 'earnings');
+  if (!TABS.has(tab)) return res.status(400).json({ error: 'invalid tab' });
+  const score = clampNumber(req.query.score ?? 0, 0, 1000000);
+  const date = todayKey();
+  const data = load();
+  const day = data[date] || {};
+  const values = Object.values(day).map((entry) => Number(entry[tab] ?? 0));
+  const total = values.length;
+  if (total === 0) {
+    return res.json({ date, tab, total: 0, rank: null, percentile: null });
+  }
+  const beaten = values.filter((value) => value < score).length;
+  const better = values.filter((value) => value > score).length;
+  const rank = better + 1;
+  res.json({
+    date,
+    tab,
+    total,
+    rank,
+    percentile: Math.round((beaten / total) * 100),
+  });
+});
+
 app.post('/api/leaderboard/submit', (req, res) => {
   const body = req.body ?? {};
   const playerId = String(body.playerId || '').slice(0, 64);
@@ -133,6 +157,7 @@ app.post('/api/leaderboard/submit', (req, res) => {
     single: Math.max(prev.single ?? 0, clampNumber(body.single ?? 0, 0, 1000000)),
     clean: Math.max(prev.clean ?? 0, clampNumber(body.clean ?? 0, 0, 10000)),
     intact: Math.max(prev.intact ?? 0, clampNumber(body.intact ?? 0, 0, 10000)),
+    badge: Math.max(prev.badge ?? 0, clampNumber(body.badge ?? 0, 0, 3)),
     updatedAt: Date.now(),
   };
   day[playerId] = entry;
@@ -199,6 +224,27 @@ app.get('/api/challenge/leaderboard', (req, res) => {
     .slice(0, limit)
     .map((entry, index) => ({ ...entry, rank: index + 1 }));
   res.json({ mode, date, entries });
+});
+
+app.get('/api/challenge/percentile', (req, res) => {
+  const mode = String(req.query.mode || 'endless');
+  if (!CHALLENGE_MODES.has(mode)) return res.status(400).json({ error: 'invalid mode' });
+  const score = clampNumber(req.query.score ?? 0, 0, 1000000);
+  const data = loadChallenges();
+  const board = data[mode] || {};
+  const values = Object.values(board).map((entry) => Number(entry.score ?? 0));
+  const total = values.length;
+  if (total === 0) {
+    return res.json({ mode, total: 0, rank: null, percentile: null });
+  }
+  const better = values.filter((value) => value > score).length;
+  const beaten = values.filter((value) => value < score).length;
+  res.json({
+    mode,
+    total,
+    rank: better + 1,
+    percentile: Math.round((beaten / total) * 100),
+  });
 });
 
 app.post('/api/challenge/submit', (req, res) => {

@@ -286,7 +286,7 @@ export class ResourceManager {
     ctx.font = `bold ${viewportAdapter.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(isNight ? '星光夜市' : '清风老街', 37 * sf, h * 0.4 + 12 * sf);
+    ResourceManager.drawText(ctx, isNight ? '星光夜市' : '清风老街', 37 * sf, h * 0.4 + 12 * sf);
     ctx.restore();
 
     ctx.restore();
@@ -583,7 +583,7 @@ export class ResourceManager {
       ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, x + width / 2, y + height / 2 + 0.5, width - 6);
+      ResourceManager.drawText(ctx, text, x + width / 2, y + height / 2 + 0.5, width - 6);
     };
 
     ctx.save();
@@ -1091,9 +1091,9 @@ export class ResourceManager {
     ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('国', 0, 14);
-    ctx.fillText('吃', 0, 30);
-    ctx.fillText('街', 0, 46);
+    ResourceManager.drawText(ctx, '国', 0, 14);
+    ResourceManager.drawText(ctx, '吃', 0, 30);
+    ResourceManager.drawText(ctx, '街', 0, 46);
     ctx.restore();
 
     // Corner shopfront facing the intersection (left)
@@ -1926,7 +1926,7 @@ export class ResourceManager {
       ctx.textBaseline = 'middle';
       const step = (b.h - 16) / Math.max(1, b.text.length - 1);
       for (let i = 0; i < b.text.length; i++) {
-        ctx.fillText(b.text[i], 0, 11 + i * step);
+        ResourceManager.drawText(ctx, b.text[i], 0, 11 + i * step);
       }
 
       // Tassel
@@ -2064,8 +2064,8 @@ export class ResourceManager {
     ctx.fillStyle = '#3A2111';
     ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('茶', 112, 188);
-    ctx.fillText('铺', 112, 206);
+    ResourceManager.drawText(ctx, '茶', 112, 188);
+    ResourceManager.drawText(ctx, '铺', 112, 206);
 
     // Deeper receding left shopfronts
     ctx.fillStyle = isNight ? '#4A3C5A' : '#E0C7A8';
@@ -2415,7 +2415,7 @@ export class ResourceManager {
       ctx.fillStyle = '#FFFFFF';
       ctx.font = 'bold 8px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('❄ 保温', -11, 6);
+      ResourceManager.drawText(ctx, '❄ 保温', -11, 6);
     }
 
     // Accessory Upgrade a2 / a3: Translucent Bubble Wrap Corner Cushions
@@ -3072,11 +3072,11 @@ export class ResourceManager {
           ctx.font = 'bold 11px "PingFang SC", "Microsoft YaHei", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.strokeText('加固', cx + cellSize * 0.5, cy + cellSize * 0.43);
-          ctx.fillText('加固', cx + cellSize * 0.5, cy + cellSize * 0.43);
+          ResourceManager.drawStrokeText(ctx, '加固', cx + cellSize * 0.5, cy + cellSize * 0.43);
+          ResourceManager.drawText(ctx, '加固', cx + cellSize * 0.5, cy + cellSize * 0.43);
           ctx.fillStyle = '#F1F5F9';
           ctx.font = 'bold 9px sans-serif';
-          ctx.fillText('禁放', cx + cellSize * 0.5, cy + cellSize * 0.67);
+          ResourceManager.drawText(ctx, '禁放', cx + cellSize * 0.5, cy + cellSize * 0.67);
         } else {
           // Cell interior
           ctx.fillStyle = '#B78354';
@@ -3116,7 +3116,7 @@ export class ResourceManager {
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('★ 封箱大吉 · 满载冲刺 ★', tx + tapeW / 2, ty + tapeH / 2);
+      ResourceManager.drawText(ctx, '★ 封箱大吉 · 满载冲刺 ★', tx + tapeW / 2, ty + tapeH / 2);
     }
 
     ctx.restore();
@@ -3383,7 +3383,7 @@ export class ResourceManager {
       ctx.font = 'bold 11px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('×', w - 8, 8.5);
+      ResourceManager.drawText(ctx, '×', w - 8, 8.5);
     }
 
     // "Live parcel" mood sticker: tells the player what this parcel needs without a tutorial
@@ -3398,6 +3398,490 @@ export class ResourceManager {
    * Draws a small cel-shaded face directly on a parcel (used by the cargo tower, where
    * parcels are alive characters: they worry when the tower leans, cry when dropped...).
    */
+  /** Emoji -> procedural icon name. Unknown emoji are stripped instead of rendered. */
+  private static readonly EMOJI_ICONS: Record<string, string> = {
+    '⚡': 'bolt', '★': 'star', '⭐': 'star', '👑': 'crown', '🔥': 'fire',
+    '✅': 'check', '✓': 'check', '✕': 'close', '✖': 'close', '🚫': 'close',
+    '⚠': 'warning', '🔒': 'lock', '🔓': 'lock', '⏰': 'clock', '🎯': 'target',
+    '🏁': 'flag', '🏆': 'trophy', '🎁': 'gift', '🧧': 'gift', '🗺': 'map',
+    '📜': 'receipt', '📋': 'receipt', '📤': 'share', '💾': 'save', '🎬': 'ad',
+    '🔊': 'sound', '🔇': 'mute', '🛵': 'scooter', '📦': 'box', '🪝': 'hook',
+    '🎸': 'guitar', '🌧': 'rain', '🌬': 'wind', '💨': 'wind', '🏜': 'wind',
+    '☀': 'sun', '🌕': 'sun', '🌅': 'sun', '❄': 'snow', '🥇': 'medalGold',
+    '🥈': 'medalSilver', '🥉': 'medalBronze', '📅': 'calendar', '📍': 'pin',
+    '👆': 'hand', '🖐': 'hand', '🙋': 'hand', '🛒': 'cart', '🔧': 'tool',
+    '🚪': 'door', '✨': 'sparkle', '🎉': 'sparkle', '💥': 'sparkle', '♥': 'heart',
+    '🛡': 'shield', '🪢': 'hook', '💪': 'shield', '🎂': 'cake', '🧋': 'cup',
+    '🏮': 'lantern', '🎓': 'star', '🐱': 'cat', '🐶': 'dog', '🐾': 'paw',
+  };
+
+  private static readonly EMOJI_RE =
+    /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/u;
+
+  private static hasEmoji(text: string): boolean {
+    return this.EMOJI_RE.test(text);
+  }
+
+  private static stripEmoji(text: string): string {
+    return text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/gu, '').replace(/\s{2,}/g, ' ').trim();
+  }
+
+  private static fontSize(ctx: CanvasRenderingContext2D): number {
+    const m = /(\d+(?:\.\d+)?)px/.exec(ctx.font);
+    return m ? parseFloat(m[1]) : 12;
+  }
+
+  private static textCenterY(
+    y: number,
+    fontPx: number,
+    baseline: CanvasTextBaseline
+  ): number {
+    switch (baseline) {
+      case 'top':
+        return y + fontPx * 0.5;
+      case 'bottom':
+        return y - fontPx * 0.5;
+      case 'middle':
+        return y;
+      default:
+        return y - fontPx * 0.34;
+    }
+  }
+
+  /**
+   * Drop-in replacement for ctx.fillText that renders procedural icons for emoji
+   * and strips anything unknown, so no platform emoji ever reaches the canvas.
+   */
+  public static drawText(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    x: number,
+    y: number,
+    maxWidth?: number
+  ): void {
+    if (!text) return;
+    if (!this.hasEmoji(text)) {
+      if (maxWidth !== undefined) ctx.fillText(text, x, y, maxWidth);
+      else ctx.fillText(text, x, y);
+      return;
+    }
+    const fontPx = this.fontSize(ctx);
+    const iconSize = fontPx * 1.02;
+    const tokens: { text?: string; icon?: string }[] = [];
+    let buf = '';
+    for (const ch of Array.from(text)) {
+      if (ch === '\uFE0F') continue;
+      const icon = this.EMOJI_ICONS[ch];
+      if (icon) {
+        if (buf) { tokens.push({ text: buf }); buf = ''; }
+        tokens.push({ icon });
+      } else if (this.EMOJI_RE.test(ch)) {
+        if (buf) { tokens.push({ text: buf }); buf = ''; }
+      } else {
+        buf += ch;
+      }
+    }
+    if (buf) tokens.push({ text: buf });
+
+    // Trim stray spaces left where an icon used to sit.
+    for (const t of tokens) {
+      if (t.text !== undefined) t.text = t.text.replace(/^ +| +$/g, '');
+    }
+
+    let total = 0;
+    for (const t of tokens) {
+      total += t.icon ? iconSize : ctx.measureText(t.text ?? '').width;
+    }
+    if (maxWidth !== undefined && total > maxWidth) {
+      const plain = this.stripEmoji(text);
+      ctx.fillText(plain, x, y, maxWidth);
+      return;
+    }
+    const align = ctx.textAlign;
+    let pen = align === 'center' ? x - total * 0.5 : align === 'right' ? x - total : x;
+    const cy = this.textCenterY(y, fontPx, ctx.textBaseline);
+    ctx.save();
+    ctx.textAlign = 'left';
+    for (const t of tokens) {
+      if (t.icon) {
+        this.drawIcon(ctx, t.icon, pen + iconSize * 0.5, cy, iconSize * 0.46);
+        pen += iconSize;
+      } else if (t.text) {
+        ctx.fillText(t.text, pen, y);
+        pen += ctx.measureText(t.text).width;
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Same treatment for stroked text (emoji are simply dropped). */
+  public static drawStrokeText(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    x: number,
+    y: number,
+    maxWidth?: number
+  ): void {
+    const plain = this.stripEmoji(text);
+    if (!plain) return;
+    if (maxWidth !== undefined) ctx.strokeText(plain, x, y, maxWidth);
+    else ctx.strokeText(plain, x, y);
+  }
+
+  /** Small procedural icon set (24px design, drawn at any radius). */
+  public static drawIcon(
+    ctx: CanvasRenderingContext2D,
+    name: string,
+    cx: number,
+    cy: number,
+    r: number
+  ): void {
+    const ink = '#3A2111';
+    const gold = '#F59E0B';
+    const goldLight = '#FDE68A';
+    const red = '#DC2626';
+    const blue = '#38BDF8';
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(r, r);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 0.16;
+    ctx.strokeStyle = ink;
+    const fill = (color: string) => { ctx.fillStyle = color; ctx.fill(); ctx.stroke(); };
+    const path = () => ctx.beginPath();
+    switch (name) {
+      case 'bolt':
+        path();
+        ctx.moveTo(0.12, -1); ctx.lineTo(-0.55, 0.12); ctx.lineTo(-0.08, 0.12);
+        ctx.lineTo(-0.18, 1); ctx.lineTo(0.55, -0.2); ctx.lineTo(0.08, -0.2);
+        ctx.closePath(); fill(gold);
+        break;
+      case 'star': {
+        path();
+        for (let i = 0; i < 10; i++) {
+          const a = -Math.PI / 2 + (i * Math.PI) / 5;
+          const rr = i % 2 === 0 ? 1 : 0.44;
+          const px = Math.cos(a) * rr, py = Math.sin(a) * rr;
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath(); fill(gold);
+        break;
+      }
+      case 'crown':
+        path();
+        ctx.moveTo(-1, 0.7); ctx.lineTo(-0.9, -0.55); ctx.lineTo(-0.35, -0.05);
+        ctx.lineTo(0, -0.85); ctx.lineTo(0.35, -0.05); ctx.lineTo(0.9, -0.55);
+        ctx.lineTo(1, 0.7); ctx.closePath(); fill(gold);
+        break;
+      case 'fire':
+        path();
+        ctx.moveTo(0, 1); ctx.bezierCurveTo(-1, 0.5, -0.55, -0.3, -0.1, -1);
+        ctx.bezierCurveTo(-0.05, -0.35, 0.65, -0.4, 0.5, 0.15);
+        ctx.bezierCurveTo(0.95, 0.05, 0.95, 0.85, 0, 1);
+        ctx.closePath(); fill('#F97316');
+        break;
+      case 'check':
+        path(); ctx.moveTo(-0.8, 0.05); ctx.lineTo(-0.2, 0.65); ctx.lineTo(0.85, -0.6);
+        ctx.strokeStyle = '#16A34A'; ctx.lineWidth = 0.3; ctx.stroke();
+        break;
+      case 'close':
+        path(); ctx.moveTo(-0.7, -0.7); ctx.lineTo(0.7, 0.7);
+        ctx.moveTo(0.7, -0.7); ctx.lineTo(-0.7, 0.7);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.26; ctx.stroke();
+        break;
+      case 'warning':
+        path(); ctx.moveTo(0, -0.95); ctx.lineTo(1, 0.8); ctx.lineTo(-1, 0.8);
+        ctx.closePath(); fill(gold);
+        ctx.fillStyle = ink; ctx.fillRect(-0.12, -0.18, 0.24, 0.5);
+        ctx.beginPath(); ctx.arc(0, 0.55, 0.13, 0, Math.PI * 2); ctx.fill();
+        break;
+      case 'lock':
+        path(); ctx.roundRect(-0.7, -0.15, 1.4, 1.0, 0.18); fill('#9CA3AF');
+        path(); ctx.arc(0, -0.2, 0.46, Math.PI, 0); ctx.strokeStyle = ink; ctx.lineWidth = 0.22; ctx.stroke();
+        break;
+      case 'clock':
+        path(); ctx.arc(0, 0, 0.9, 0, Math.PI * 2); fill('#FEF3C7');
+        path(); ctx.moveTo(0, 0); ctx.lineTo(0, -0.55); ctx.moveTo(0, 0); ctx.lineTo(0.45, 0.1);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.18; ctx.stroke();
+        break;
+      case 'target':
+        path(); ctx.arc(0, 0, 0.95, 0, Math.PI * 2); ctx.strokeStyle = red; ctx.lineWidth = 0.18; ctx.stroke();
+        path(); ctx.arc(0, 0, 0.55, 0, Math.PI * 2); ctx.stroke();
+        path(); ctx.arc(0, 0, 0.18, 0, Math.PI * 2); ctx.fillStyle = red; ctx.fill();
+        break;
+      case 'flag':
+        path(); ctx.moveTo(-0.55, 1); ctx.lineTo(-0.55, -0.95);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.18; ctx.stroke();
+        path(); ctx.moveTo(-0.5, -0.9); ctx.lineTo(0.9, -0.55); ctx.lineTo(-0.5, -0.05);
+        ctx.closePath(); fill(gold);
+        break;
+      case 'trophy':
+        path(); ctx.roundRect(-0.55, -0.95, 1.1, 0.9, 0.18); fill(gold);
+        path(); ctx.moveTo(-0.55, -0.7); ctx.quadraticCurveTo(-1.05, -0.7, -0.6, -0.1);
+        ctx.moveTo(0.55, -0.7); ctx.quadraticCurveTo(1.05, -0.7, 0.6, -0.1);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.14; ctx.stroke();
+        path(); ctx.roundRect(-0.16, -0.08, 0.32, 0.5, 0.08); fill(gold);
+        path(); ctx.roundRect(-0.55, 0.4, 1.1, 0.22, 0.1); fill(gold);
+        break;
+      case 'gift':
+        path(); ctx.roundRect(-0.85, -0.25, 1.7, 1.15, 0.12); fill(red);
+        ctx.fillStyle = goldLight; ctx.fillRect(-0.85, -0.2, 1.7, 0.22);
+        ctx.fillRect(-0.13, -0.25, 0.26, 1.15);
+        path(); ctx.arc(-0.28, -0.55, 0.3, Math.PI * 0.2, Math.PI * 1.4);
+        ctx.arc(0.28, -0.55, 0.3, Math.PI * 1.6, Math.PI * 0.8);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.12; ctx.stroke();
+        break;
+      case 'map':
+        path(); ctx.moveTo(-0.95, -0.7); ctx.lineTo(-0.35, -0.95); ctx.lineTo(0.35, -0.7);
+        ctx.lineTo(0.95, -0.95); ctx.lineTo(0.95, 0.7); ctx.lineTo(0.35, 0.95);
+        ctx.lineTo(-0.35, 0.7); ctx.lineTo(-0.95, 0.95); ctx.closePath(); fill('#FDE68A');
+        path(); ctx.moveTo(-0.35, -0.95); ctx.lineTo(-0.35, 0.7);
+        ctx.moveTo(0.35, -0.7); ctx.lineTo(0.35, 0.95);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.1; ctx.stroke();
+        break;
+      case 'receipt':
+        path(); ctx.roundRect(-0.7, -0.95, 1.4, 1.9, 0.1); fill('#FFFDF5');
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.1;
+        for (let i = 0; i < 4; i++) {
+          ctx.beginPath(); ctx.moveTo(-0.45, -0.55 + i * 0.38); ctx.lineTo(0.45, -0.55 + i * 0.38);
+          ctx.lineWidth = 0.12; ctx.stroke();
+        }
+        break;
+      case 'share':
+        path(); ctx.moveTo(0, 0.55); ctx.lineTo(0, -0.65); ctx.strokeStyle = ink; ctx.lineWidth = 0.18; ctx.stroke();
+        path(); ctx.moveTo(-0.45, -0.25); ctx.lineTo(0, -0.75); ctx.lineTo(0.45, -0.25);
+        ctx.fillStyle = ink; ctx.fill();
+        path(); ctx.roundRect(-0.85, 0.25, 1.7, 0.6, 0.1); fill(gold);
+        break;
+      case 'save':
+        path(); ctx.roundRect(-0.9, -0.9, 1.8, 1.8, 0.15); fill('#60A5FA');
+        ctx.fillStyle = '#FFFDF5'; ctx.fillRect(-0.5, -0.9, 1.0, 0.6);
+        ctx.fillStyle = ink; ctx.fillRect(-0.5, 0.15, 1.0, 0.6);
+        break;
+      case 'ad':
+        path(); ctx.roundRect(-0.95, -0.7, 1.9, 1.35, 0.12); fill('#1F2937');
+        path(); ctx.moveTo(-0.95, -0.7); ctx.lineTo(0.95, -0.7); ctx.lineTo(0.7, -1.05);
+        ctx.lineTo(-0.95, -1.05); ctx.closePath(); fill('#F97316');
+        ctx.fillStyle = '#FFFDF5'; ctx.fillRect(-0.6, -0.35, 1.2, 0.15);
+        break;
+      case 'sound':
+        path(); ctx.moveTo(-0.9, -0.35); ctx.lineTo(-0.35, -0.35); ctx.lineTo(0.15, -0.85);
+        ctx.lineTo(0.15, 0.85); ctx.lineTo(-0.35, 0.35); ctx.lineTo(-0.9, 0.35);
+        ctx.closePath(); fill(gold);
+        path(); ctx.arc(0.25, 0, 0.55, -0.9, 0.9); ctx.strokeStyle = ink; ctx.lineWidth = 0.14; ctx.stroke();
+        path(); ctx.arc(0.25, 0, 0.85, -0.9, 0.9); ctx.stroke();
+        break;
+      case 'mute':
+        path(); ctx.moveTo(-0.9, -0.35); ctx.lineTo(-0.35, -0.35); ctx.lineTo(0.15, -0.85);
+        ctx.lineTo(0.15, 0.85); ctx.lineTo(-0.35, 0.35); ctx.lineTo(-0.9, 0.35);
+        ctx.closePath(); fill('#9CA3AF');
+        path(); ctx.moveTo(0.35, -0.55); ctx.lineTo(0.95, 0.55);
+        ctx.moveTo(0.95, -0.55); ctx.lineTo(0.35, 0.55);
+        ctx.strokeStyle = red; ctx.lineWidth = 0.18; ctx.stroke();
+        break;
+      case 'scooter':
+        path(); ctx.arc(-0.55, 0.55, 0.3, 0, Math.PI * 2); fill('#2B2B2B');
+        path(); ctx.arc(0.55, 0.55, 0.3, 0, Math.PI * 2); fill('#2B2B2B');
+        path(); ctx.roundRect(-0.55, -0.35, 0.95, 0.55, 0.15); fill(gold);
+        path(); ctx.moveTo(0.35, -0.35); ctx.lineTo(0.5, -0.95);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.14; ctx.stroke();
+        break;
+      case 'box':
+        path(); ctx.roundRect(-0.8, -0.7, 1.6, 1.4, 0.12); fill('#FDE68A');
+        ctx.fillStyle = '#F59E0B'; ctx.fillRect(-0.8, -0.1, 1.6, 0.22);
+        ctx.fillRect(-0.55, -0.2, 0.2, 0.4);
+        break;
+      case 'hook':
+        path(); ctx.moveTo(0, -0.95); ctx.lineTo(0, 0.35);
+        ctx.arc(0, 0.45, 0.42, Math.PI, Math.PI * 2.05);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.2; ctx.stroke();
+        path(); ctx.arc(0, -0.95, 0.16, 0, Math.PI * 2); fill(gold);
+        break;
+      case 'guitar':
+        path(); ctx.ellipse(-0.15, 0.35, 0.55, 0.62, 0, 0, Math.PI * 2); fill('#B45309');
+        path(); ctx.moveTo(0.15, -0.1); ctx.lineTo(0.6, -1); ctx.lineWidth = 0.18;
+        ctx.strokeStyle = ink; ctx.stroke();
+        path(); ctx.arc(-0.15, 0.35, 0.18, 0, Math.PI * 2); fill('#FDE68A');
+        break;
+      case 'rain':
+        path(); ctx.arc(-0.3, -0.35, 0.42, Math.PI, Math.PI * 2); ctx.arc(0.25, -0.35, 0.5, Math.PI, Math.PI * 2);
+        ctx.lineTo(0.75, -0.05); ctx.lineTo(-0.75, -0.05); ctx.closePath(); fill('#94A3B8');
+        ctx.strokeStyle = blue; ctx.lineWidth = 0.16;
+        for (let i = -1; i <= 1; i++) {
+          ctx.beginPath(); ctx.moveTo(i * 0.4, 0.25); ctx.lineTo(i * 0.4 - 0.12, 0.75); ctx.stroke();
+        }
+        break;
+      case 'wind':
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.16;
+        for (let i = -1; i <= 1; i++) {
+          ctx.beginPath();
+          ctx.moveTo(-0.9, i * 0.45);
+          ctx.bezierCurveTo(-0.2, i * 0.45 - 0.25, 0.2, i * 0.45 + 0.25, 0.9, i * 0.45);
+          ctx.stroke();
+        }
+        break;
+      case 'sun':
+        path(); ctx.arc(0, 0, 0.48, 0, Math.PI * 2); fill('#FBBF24');
+        ctx.strokeStyle = '#F59E0B'; ctx.lineWidth = 0.14;
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * 0.62, Math.sin(a) * 0.62);
+          ctx.lineTo(Math.cos(a) * 0.95, Math.sin(a) * 0.95);
+          ctx.stroke();
+        }
+        break;
+      case 'snow':
+        ctx.strokeStyle = blue; ctx.lineWidth = 0.16;
+        for (let i = 0; i < 3; i++) {
+          const a = (i * Math.PI) / 3;
+          ctx.beginPath();
+          ctx.moveTo(-Math.cos(a) * 0.9, -Math.sin(a) * 0.9);
+          ctx.lineTo(Math.cos(a) * 0.9, Math.sin(a) * 0.9);
+          ctx.stroke();
+        }
+        break;
+      case 'medalGold':
+      case 'medalSilver':
+      case 'medalBronze': {
+        const color = name === 'medalGold' ? gold : name === 'medalSilver' ? '#C0C7D1' : '#C08457';
+        path(); ctx.moveTo(-0.35, -0.95); ctx.lineTo(-0.05, -0.15);
+        ctx.moveTo(0.35, -0.95); ctx.lineTo(0.05, -0.15);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.16; ctx.stroke();
+        path(); ctx.arc(0, 0.35, 0.55, 0, Math.PI * 2); fill(color);
+        break;
+      }
+      case 'calendar':
+        path(); ctx.roundRect(-0.8, -0.7, 1.6, 1.55, 0.12); fill('#FFFDF5');
+        ctx.fillStyle = red; ctx.fillRect(-0.8, -0.7, 1.6, 0.35);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.1;
+        for (let i = 0; i < 2; i++) {
+          ctx.beginPath(); ctx.moveTo(-0.55, 0.05 + i * 0.35); ctx.lineTo(0.55, 0.05 + i * 0.35); ctx.stroke();
+        }
+        break;
+      case 'pin':
+        path(); ctx.moveTo(0, 0.95); ctx.bezierCurveTo(-0.7, 0.15, -0.7, -0.75, 0, -0.75);
+        ctx.bezierCurveTo(0.7, -0.75, 0.7, 0.15, 0, 0.95); ctx.closePath(); fill(red);
+        path(); ctx.arc(0, -0.2, 0.22, 0, Math.PI * 2); fill('#FFFDF5');
+        break;
+      case 'hand':
+        path(); ctx.roundRect(-0.45, -0.2, 0.9, 1.0, 0.3); fill('#FDBA74');
+        for (let i = -1; i <= 1; i++) {
+          path(); ctx.roundRect(i * 0.3 - 0.1, -0.95, 0.2, 0.8, 0.1); fill('#FDBA74');
+        }
+        break;
+      case 'cart':
+        path(); ctx.moveTo(-0.9, -0.8); ctx.lineTo(-0.6, -0.8); ctx.lineTo(-0.35, 0.35);
+        ctx.lineTo(0.75, 0.35); ctx.lineTo(0.95, -0.45); ctx.lineTo(-0.5, -0.45);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.16; ctx.stroke();
+        ctx.fillStyle = ink;
+        ctx.beginPath(); ctx.arc(-0.25, 0.65, 0.16, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(0.65, 0.65, 0.16, 0, Math.PI * 2); ctx.fill();
+        break;
+      case 'tool':
+        path(); ctx.arc(-0.35, -0.35, 0.42, 0.6, Math.PI * 1.9); ctx.strokeStyle = ink; ctx.lineWidth = 0.18; ctx.stroke();
+        path(); ctx.moveTo(-0.05, -0.05); ctx.lineTo(0.8, 0.8);
+        ctx.lineWidth = 0.26; ctx.stroke();
+        break;
+      case 'door':
+        path(); ctx.roundRect(-0.55, -0.95, 1.1, 1.9, 0.1); fill('#B45309');
+        ctx.fillStyle = '#FDE68A';
+        ctx.beginPath(); ctx.arc(0.28, 0.15, 0.1, 0, Math.PI * 2); ctx.fill();
+        break;
+      case 'sparkle':
+        path();
+        ctx.moveTo(0, -1); ctx.quadraticCurveTo(0.15, -0.15, 1, 0);
+        ctx.quadraticCurveTo(0.15, 0.15, 0, 1);
+        ctx.quadraticCurveTo(-0.15, 0.15, -1, 0);
+        ctx.quadraticCurveTo(-0.15, -0.15, 0, -1);
+        ctx.closePath(); fill(goldLight);
+        break;
+      case 'heart':
+        path(); ctx.moveTo(0, 0.85);
+        ctx.bezierCurveTo(-1.1, 0.05, -0.6, -0.95, 0, -0.35);
+        ctx.bezierCurveTo(0.6, -0.95, 1.1, 0.05, 0, 0.85);
+        ctx.closePath(); fill(red);
+        break;
+      case 'shield':
+        path(); ctx.moveTo(0, -0.95); ctx.lineTo(0.85, -0.65); ctx.lineTo(0.75, 0.3);
+        ctx.quadraticCurveTo(0.6, 0.85, 0, 1);
+        ctx.quadraticCurveTo(-0.6, 0.85, -0.75, 0.3); ctx.lineTo(-0.85, -0.65);
+        ctx.closePath(); fill('#60A5FA');
+        break;
+      case 'cake':
+        path(); ctx.roundRect(-0.85, 0.05, 1.7, 0.8, 0.1); fill('#F9B6C4');
+        path(); ctx.roundRect(-0.65, -0.35, 1.3, 0.45, 0.1); fill('#FDE68A');
+        ctx.fillStyle = red; ctx.fillRect(-0.08, -0.95, 0.16, 0.5);
+        break;
+      case 'cup':
+        path(); ctx.moveTo(-0.55, -0.9); ctx.lineTo(0.55, -0.9); ctx.lineTo(0.4, 0.85);
+        ctx.lineTo(-0.4, 0.85); ctx.closePath(); fill('#FDE68A');
+        ctx.fillStyle = '#10B981'; ctx.fillRect(0.1, -1.15, 0.14, 0.45);
+        break;
+      case 'lantern':
+        path(); ctx.ellipse(0, 0.05, 0.62, 0.78, 0, 0, Math.PI * 2); fill(red);
+        ctx.fillStyle = gold; ctx.fillRect(-0.3, -0.95, 0.6, 0.18);
+        ctx.fillRect(-0.3, 0.8, 0.6, 0.18);
+        break;
+      case 'cat':
+      case 'dog': {
+        path(); ctx.arc(0, 0.05, 0.8, 0, Math.PI * 2); fill('#FDBA74');
+        ctx.fillStyle = ink;
+        ctx.beginPath(); ctx.arc(-0.28, -0.05, 0.1, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(0.28, -0.05, 0.1, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(0, 0.25, 0.1, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case 'paw':
+        path(); ctx.ellipse(0, 0.35, 0.55, 0.45, 0, 0, Math.PI * 2); fill('#FDBA74');
+        for (let i = 0; i < 3; i++) {
+          path(); ctx.arc(-0.45 + i * 0.45, -0.45, 0.22, 0, Math.PI * 2); fill('#FDBA74');
+        }
+        break;
+      default:
+        path(); ctx.arc(0, 0, 0.28, 0, Math.PI * 2); fill(gold);
+        break;
+    }
+    ctx.restore();
+  }
+
+  /** Cel-shaded gold coin used across wallet / prices / receipts. */
+  public static drawCoinIcon(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number
+  ): void {
+    ctx.save();
+    // Drop shadow
+    ctx.fillStyle = 'rgba(58, 33, 17, 0.25)';
+    ctx.beginPath();
+    ctx.arc(cx, cy + r * 0.12, r, 0, Math.PI * 2);
+    ctx.fill();
+    // Rim + face
+    ctx.fillStyle = '#B45309';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#F59E0B';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.86, 0, Math.PI * 2);
+    ctx.fill();
+    // Top-left sheen
+    ctx.fillStyle = 'rgba(253, 230, 138, 0.9)';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.25, cy - r * 0.28, r * 0.42, r * 0.3, -0.6, 0, Math.PI * 2);
+    ctx.fill();
+    // Embossed ¥
+    ctx.fillStyle = '#92400E';
+    ctx.font = `900 ${Math.max(7, Math.round(r * 1.15))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '¥', cx, cy + r * 0.06);
+    ctx.restore();
+  }
+
   public static drawParcelFace(
     ctx: CanvasRenderingContext2D,
     cx: number,
@@ -3684,7 +4168,7 @@ export class ResourceManager {
     ctx.font = `bold ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, x + w / 2, y + h / 2 + dy + sf, Math.max(20, w - 16 * sf));
+    ResourceManager.drawText(ctx, text, x + w / 2, y + h / 2 + dy + sf, Math.max(20, w - 16 * sf));
 
     ctx.restore();
   }

@@ -90,16 +90,20 @@ export interface BoxUpgrade {
   towerWidth: number;
   /** Maximum tower height in units (sum of placed parcel heights). */
   towerHeight: number;
+  /** Side-mount slots unlocked by this rack (long parcels only). */
+  sideSlots: number;
   price: number;
   desc: string;
 }
 
 export const BOX_UPGRADES: BoxUpgrade[] = [
-  { id: 'b0', name: '标准货架 (2宽×5高)', cols: 2, rows: 5, towerWidth: 2, towerHeight: 5, price: 0, desc: '两格宽、五格高的基础货架，先学会把重的放低。' },
-  { id: 'b1', name: '加高货架 (2宽×6高)', cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 300, desc: '高度 +1，能多叠一件长件或两件小件。' },
-  { id: 'b2', name: '宽体货架 (3宽×6高)', cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 800, desc: '宽度 +1，左右偏移空间更大，但重心也更难控。' },
-  { id: 'b3', name: '单王巨无霸 (3宽×7高)', cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1800, desc: '三宽七高旗舰货架，装得最多，也最容易倒。' },
+  { id: 'b0', name: '标准货架 (2宽×5高)', sideSlots: 0, cols: 2, rows: 5, towerWidth: 2, towerHeight: 5, price: 0, desc: '两格宽、五格高的基础货架，先学会把重的放低。' },
+  { id: 'b1', name: '加高货架 (2宽×6高)', sideSlots: 0, cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 300, desc: '高度 +1，能多叠一件长件或两件小件。' },
+  { id: 'b2', name: '宽体货架 (3宽×6高)', sideSlots: 1, cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 800, desc: '宽度 +1，解锁 1 个侧挂位：吉他/长件可挂在货架侧边。' },
+  { id: 'b3', name: '单王巨无霸 (3宽×7高)', sideSlots: 2, cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1800, desc: '三宽七高旗舰货架，解锁 2 个侧挂位，装得最多也最容易倒。' },
 ];
+
+export type VehicleClass = 'scooter' | 'trike' | 'truck';
 
 export interface VehicleUpgrade {
   id: string;
@@ -109,14 +113,78 @@ export interface VehicleUpgrade {
   accentColor: string;
   price: number;
   desc: string;
+  /** Front-hook slots (small items / temp orders). */
+  frontSlots: number;
+  /** Bed slots behind the rider (bulky parcels). */
+  bedCapacity: number;
+  vehicleClass: VehicleClass;
+  /** >1 = slower lane changes. */
+  turnRadiusMult: number;
+  /** <1 = less tower sway from wind. */
+  windVulnerability: number;
+  /** Collection-only vehicle: requires this many neighbours at 5 hearts. */
+  requiredFiveHearts?: number;
 }
 
 export const VEHICLE_UPGRADES: VehicleUpgrade[] = [
-  { id: 'v0', name: '老街小黄驴', speedMult: 1.0, color: '#FFE833', accentColor: '#FF6B1A', price: 0, desc: '高明度亮黄经典电驴，走街串巷最醒目。' },
-  { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356' , price: 250, desc: '车体轻盈灵活，巡航与冲刺速度提升 12%。' },
-  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 700, desc: '加装双弹簧减震，极速飙升 24%，平稳过坎。' },
-  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1600, desc: '老街传奇定制战车，极速提升 38%！' },
+  { id: 'v0', name: '老街小黄驴', speedMult: 1.0, color: '#FFE833', accentColor: '#FF6B1A', price: 0, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 1, desc: '高明度亮黄经典电驴，走街串巷最醒目。' },
+  { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356' , price: 250, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 0.95, desc: '轻盈灵活，速度 +12%，解锁 1 个车头挂钩（奶茶/小件/临时单）。' },
+  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 700, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.95, windVulnerability: 0.9, desc: '双弹簧减震，速度 +24%，抗风更好；保留车头挂钩。' },
+  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1600, frontSlots: 2, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.92, windVulnerability: 0.85, desc: '速度 +38%，解锁 2 个车头挂钩；又稳又能挂。' },
+  { id: 'v4', name: '老街三轮车', speedMult: 0.9, color: '#8BAE7A', accentColor: '#4F6B43', price: 2600, frontSlots: 0, bedCapacity: 2, vehicleClass: 'trike', turnRadiusMult: 1.25, windVulnerability: 0.7, desc: '多出 2 个车斗位，大件/重件不占塔高；转弯更慢，但风里更稳。' },
+  { id: 'v6', name: '十五街坊·联名款', speedMult: 1.5, color: '#F5C542', accentColor: '#B91C1C', price: 0, frontSlots: 2, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.9, windVulnerability: 0.8, requiredFiveHearts: 15, desc: '15 位街坊全部 5 心解锁的纪念座驾。速度 ×1.5，2 个车头挂钩，车身带街坊联名铭牌。' },
+  { id: 'v5', name: '微型小货车', speedMult: 0.82, color: '#C9A227', accentColor: '#7A5C12', price: 4200, frontSlots: 0, bedCapacity: 4, vehicleClass: 'truck', turnRadiusMult: 1.45, windVulnerability: 0.6, desc: '4 个车斗位，最能装；车速慢、掉头难，适合稳扎稳打。' },
 ];
+
+export type MountSlotId = 'front_hook' | 'side_left' | 'side_right' | 'bed';
+
+export interface MountSlotDef {
+  id: MountSlotId;
+  label: string;
+  icon: string;
+  hint: string;
+}
+
+export const MOUNT_SLOT_DEFS: Record<MountSlotId, MountSlotDef> = {
+  front_hook: { id: 'front_hook', label: '车头挂钩', icon: '🪝', hint: '小件/奶茶' },
+  side_left: { id: 'side_left', label: '左侧挂', icon: '🎸', hint: '吉他/长件' },
+  side_right: { id: 'side_right', label: '右侧挂', icon: '🎸', hint: '吉他/长件' },
+  bed: { id: 'bed', label: '车斗', icon: '📦', hint: '大件/重物' },
+};
+
+/** Which parcel types each mount slot accepts. */
+export function parcelCanMount(type: ParcelType, slot: MountSlotId): boolean {
+  switch (slot) {
+    case 'front_hook':
+      // Only small, light, non-fragile items may hang off the handlebar.
+      return type === 'fresh' || type === 'normal';
+    case 'side_left':
+    case 'side_right':
+      // Side rails are for long parcels only; heavy appliances never hang here.
+      return type === 'long';
+    case 'bed':
+      return type === 'fan' || type === 'fragile';
+    default:
+      return false;
+  }
+}
+
+/** Human-readable reason a parcel cannot go on a slot (null = allowed). */
+export function mountRejectionReason(type: ParcelType, slot: MountSlotId): string | null {
+  if (parcelCanMount(type, slot)) return null;
+  if (type === 'fan') return '电风扇又大又重，只能放车斗';
+  if (slot === 'front_hook') {
+    if (type === 'fragile') return '易碎件别挂车头，放车斗更稳';
+    if (type === 'long') return '长件请挂货架侧边';
+    return '车头只放奶茶/小件';
+  }
+  if (slot === 'side_left' || slot === 'side_right') {
+    if (type === 'fragile') return '易碎件别挂侧边';
+    return '侧挂只放吉他/长件';
+  }
+  if (slot === 'bed') return '车斗只放大件/重物（风扇、蛋糕）';
+  return '这个件不能挂这里';
+}
 
 export interface ScooterSkin {
   id: string;
@@ -128,6 +196,8 @@ export interface ScooterSkin {
   accentColor?: string;
   /** Limited paint unlocked by completing this festival. */
   festivalId?: FestivalId;
+  /** Limited paint unlocked by a 7-day sign-in streak. */
+  streakReward?: boolean;
 }
 
 export const SCOOTER_SKINS: ScooterSkin[] = [
@@ -182,6 +252,15 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
     bodyColor: '#2F6F8F',
     accentColor: '#E0F2FE',
     festivalId: 'winter_warm',
+  },
+  {
+    id: 's7',
+    name: '七日同行',
+    desc: '连续签到 7 天的限定涂装：暮色橙车身 + 电光蓝点缀。',
+    price: 0,
+    bodyColor: '#F97316',
+    accentColor: '#22D3EE',
+    streakReward: true,
   },
 ];
 
@@ -403,10 +482,15 @@ export type NeighborId =
   | 'fishmonger'
   | 'dockworker'
   | 'station_attendant'
-  | 'porter';
+  | 'porter'
+  | 'tower_guard'
+  | 'esports_manager'
+  | 'drone_pilot';
 
 export interface NeighborStoryChapter {
   minDeliveries: number;
+  /** Optional familiarity gate (5th act unlocks at 5 hearts / 25 familiarity). */
+  minFamiliarity?: number;
   title: string;
   line: string;
   unboxLine: string;
@@ -429,6 +513,13 @@ export interface NeighborProfile {
   landmarkLabel: string;
   /** 4-chapter continuous storyline unlocked as delivery count grows. */
   storyChapters: NeighborStoryChapter[];
+  /** Earned relationship points; only special orders on successful mainline runs count. */
+  familiarity?: number;
+  /** Claimed heart gifts: 'h4', 'h5'. */
+  claimedGifts?: string[];
+  /** Daily familiarity cap bookkeeping. */
+  familiarityDay?: string;
+  familiarityToday?: number;
 }
 
 /** First level at which each neighbor can appear as a delivery destination. */
@@ -445,12 +536,94 @@ export const NEIGHBOR_UNLOCK_LEVEL: Record<NeighborId, number> = {
   dockworker: 37,
   station_attendant: 46,
   porter: 46,
+  tower_guard: 19,
+  esports_manager: 28,
+  drone_pilot: 28,
 };
 
 export function getNeighborsForLevel<T extends { id: NeighborId }>(neighbors: T[], level: number): T[] {
   const available = neighbors.filter((n) => level >= (NEIGHBOR_UNLOCK_LEVEL[n.id] ?? 1));
   return available.length > 0 ? available : neighbors.slice(0, 4);
 }
+
+/**
+ * Each neighbour's "心头好": only this exact type + urgency counts toward familiarity.
+ * Normal deliveries still unlock the codex and progress the story.
+ */
+export const SPECIAL_ORDERS: Record<NeighborId, { type: ParcelType; urgency: ParcelUrgency }> = {
+  programmer: { type: 'fresh', urgency: 'express' },
+  mask_girl: { type: 'fragile', urgency: 'express' },
+  grandpa: { type: 'normal', urgency: 'priority' },
+  coach: { type: 'long', urgency: 'express' },
+  auntie_lin: { type: 'fan', urgency: 'priority' },
+  cat_cafe: { type: 'fragile', urgency: 'priority' },
+  skater_boy: { type: 'long', urgency: 'express' },
+  office_lady: { type: 'fresh', urgency: 'express' },
+  fishmonger: { type: 'fresh', urgency: 'express' },
+  dockworker: { type: 'normal', urgency: 'priority' },
+  tower_guard: { type: 'normal', urgency: 'priority' },
+  esports_manager: { type: 'fresh', urgency: 'express' },
+  drone_pilot: { type: 'normal', urgency: 'express' },
+  station_attendant: { type: 'long', urgency: 'priority' },
+  porter: { type: 'fan', urgency: 'express' },
+};
+
+export const FAMILIARITY_HEARTS = [3, 7, 12, 18, 25];
+
+/** Long-term collection rewards: equip in the garage for a small, capped stat bonus. */
+export interface RareCollectible {
+  id: string;
+  name: string;
+  desc: string;
+  /** Requires this many neighbours at 5 hearts. */
+  requiredFiveHearts: number;
+  tipMult: number;
+  strapBonus?: number;
+}
+
+export const RARE_COLLECTIBLES: RareCollectible[] = [
+  {
+    id: 'r1',
+    name: '老街人脉·铜',
+    desc: '集齐 5 位 5 心街坊。全单小费 +5%。',
+    requiredFiveHearts: 5,
+    tipMult: 1.05,
+  },
+  {
+    id: 'r2',
+    name: '老街人脉·银',
+    desc: '集齐 10 位 5 心街坊。全单小费 +10%。',
+    requiredFiveHearts: 10,
+    tipMult: 1.1,
+  },
+  {
+    id: 'r3',
+    name: '老街人脉·金',
+    desc: '集齐 15 位 5 心街坊。全单小费 +15%，绑带 +1。',
+    requiredFiveHearts: 15,
+    tipMult: 1.15,
+    strapBonus: 1,
+  },
+];
+
+/** Fifth act for every neighbour: only the 5-heart relationship unlocks it. */
+export const FIFTH_CHAPTERS: Record<NeighborId, NeighborStoryChapter> = {
+  programmer: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·并肩熬夜', line: '以后我的 Bug，分你一半。', unboxLine: '他把“首席外卖官”的贴纸贴在你车头。', unboxOutcome: 'delight' },
+  mask_girl: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·面膜搭子', line: '今天不赶时间，坐下来一起敷一张？', unboxLine: '她把限定面膜塞进你的车筐。', unboxOutcome: 'delight' },
+  grandpa: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·鸟友', line: '我这鸟只认你的车铃声。', unboxLine: '大爷把鸟笼挂饰送给你。', unboxOutcome: 'delight' },
+  coach: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·夜跑搭子', line: '以后夜跑，你骑车我跑步。', unboxLine: '教练把护腕绑在你车把上。', unboxOutcome: 'delight' },
+  auntie_lin: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·包子管够', line: '以后来铺子，包子管够。', unboxLine: '林姨多塞了两笼包子。', unboxOutcome: 'delight' },
+  cat_cafe: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·猫咖编外', line: '胖橘说你可以随时来撸猫。', unboxLine: '阿喵把猫爪贴纸贴在你车头。', unboxOutcome: 'delight' },
+  skater_boy: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·街头兄弟', line: '下次滑板赛，你来当后勤。', unboxLine: '阿亮把限定板贴送你。', unboxOutcome: 'delight' },
+  office_lady: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·下午茶搭子', line: '以后下午茶，永远给你留一杯。', unboxLine: 'Vivi 给了你一张终身折扣卡。', unboxOutcome: 'delight' },
+  fishmonger: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·鱼汤管够', line: '码头这锅鱼汤，永远有你一碗。', unboxLine: '陈叔把“码头御用”木牌挂上你的车。', unboxOutcome: 'delight' },
+  dockworker: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·泊位兄弟', line: '以后进码头，报我名字。', unboxLine: '阿海把缆绳结挂在车头。', unboxOutcome: 'delight' },
+  tower_guard: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·塔内熟人', line: '整座双子塔都认得你了。', unboxLine: '小周给了你一张永久通行贴。', unboxOutcome: 'delight' },
+  esports_manager: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·荣誉网管', line: '以后来开黑，机位永远留一个。', unboxLine: '阿凯把你的名字写上荣誉墙。', unboxOutcome: 'delight' },
+  drone_pilot: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·空地双线', line: '空中这条线，也算你一份。', unboxLine: '小羽把“地面指挥”贴纸贴在你车头。', unboxOutcome: 'delight' },
+  station_attendant: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·站台老友', line: '以后赶车，找我走快速通道。', unboxLine: '老周把站台纪念徽章别在你袖口。', unboxOutcome: 'delight' },
+  porter: { minDeliveries: 0, minFamiliarity: 25, title: '第5幕·山城兄弟', line: '行李房就是你的补给站。', unboxLine: '阿力把“山城货塔王”臂章送给你。', unboxOutcome: 'delight' },
+};
 
 export const INITIAL_NEIGHBORS: NeighborProfile[] = [
   {
@@ -669,14 +842,68 @@ export const INITIAL_NEIGHBORS: NeighborProfile[] = [
       { minDeliveries: 10, title: '第4幕·山城兄弟', line: '以后行李房就是你的补给站！', unboxLine: '阿力把“山城货塔王”的臂章别在你袖子上。', unboxOutcome: 'delight' },
     ],
   },
+  {
+    id: 'tower_guard',
+    name: '双子塔前台 小周',
+    dest: '双子塔前台',
+    title: '门禁活地图',
+    tag: '金融双子塔 1F 大堂',
+    bio: '能凭工牌颜色认出全楼三千号人，最怕访客登记表被咖啡打湿。',
+    favParcel: '普通文件',
+    deliveries: 0,
+    preferredSide: 0,
+    landmarkLabel: '双子塔·旋转门',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·访客登记', line: '放前台就行，我帮你刷电梯。', unboxLine: '文件袋干干爽爽，小周比了个 OK。', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·全楼跑腿', line: '28 楼、35 楼、42 楼，今天你包圆了。', unboxLine: '前台给你留了张“免登记”通行贴。', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·消防演练', line: '电梯停了，走货梯，别慌！', unboxLine: '你扛着箱子走完 28 层，小周直接敬礼。', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·塔内熟人', line: '以后进来不用登记，刷脸就行。', unboxLine: '整座双子塔都认得你这辆小电驴。', unboxOutcome: 'delight' },
+    ],
+  },
+  {
+    id: 'esports_manager',
+    name: '电竞馆网管 阿凯',
+    dest: '电竞馆',
+    title: '通宵开黑守夜人',
+    tag: '霓虹电竞馆 3F',
+    bio: '白天修机器晚上修心态，外卖只认冰的，说常温可乐没有灵魂。',
+    favParcel: '冰爽奶茶',
+    deliveries: 0,
+    preferredSide: 2,
+    landmarkLabel: '电竞馆·霓虹招牌',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·续命冰饮', line: '冰的！一定要冰的！机子可以卡，奶茶不能温。', unboxLine: '阿凯猛吸一口，顺手把风扇对准主机。', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·五连坐', line: '今晚五连坐，十杯奶茶，你车斗够不够？', unboxLine: '整排奶茶一字排开，全馆欢呼。', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·断电夜', line: '街区跳闸了，借你车灯照个明！', unboxLine: '你用车灯撑起半场夜赛，阿凯直呼神操作。', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·网管老友', line: '以后来开黑，机位永远给你留一个。', unboxLine: '阿凯把你的 ID 写上了“荣誉网管”墙。', unboxOutcome: 'delight' },
+    ],
+  },
+  {
+    id: 'drone_pilot',
+    name: '天桥飞手 小羽',
+    dest: '天桥飞手',
+    title: '空中快递调度员',
+    tag: '赛博天桥 12 号机位',
+    bio: '整天在天桥上试飞无人机，口袋里永远有备用螺旋桨和一包压缩饼干。',
+    favParcel: '普通文件',
+    deliveries: 0,
+    preferredSide: 0,
+    landmarkLabel: '天桥·12号机位',
+    storyChapters: [
+      { minDeliveries: 0, title: '第1幕·空投测试', line: '放机位就行，我用无人机吊上去。', unboxLine: '小羽一拉操纵杆，包裹稳稳升空。', unboxOutcome: 'delight' },
+      { minDeliveries: 2, title: '第2幕·逆风试飞', line: '今天风大，你走桥下，我走天上。', unboxLine: '无人机顶着侧风返航，小羽冲你比了个大拇指。', unboxOutcome: 'delight' },
+      { minDeliveries: 5, title: '第3幕·信号干扰', line: '天桥信号乱，你的车灯帮我照一下航线！', unboxLine: '你打亮车灯，无人机擦着霓虹安全落地。', unboxOutcome: 'delight' },
+      { minDeliveries: 10, title: '第4幕·双线并行', line: '以后空中这条线，也算你一份。', unboxLine: '小羽把“地面指挥”的贴纸贴在你车头。', unboxOutcome: 'delight' },
+    ],
+  },
 ];
 
 /** Which neighbours each parcel type naturally belongs to (unique destination per parcel). */
 export const PARCEL_DEST_PREFS: Record<ParcelType, NeighborId[]> = {
-  normal: ['grandpa', 'cat_cafe', 'programmer'],
-  fresh: ['programmer', 'office_lady', 'cat_cafe'],
-  fragile: ['mask_girl', 'cat_cafe', 'office_lady'],
-  long: ['coach', 'skater_boy', 'grandpa'],
+  normal: ['grandpa', 'cat_cafe', 'programmer', 'tower_guard', 'drone_pilot'],
+  fresh: ['programmer', 'office_lady', 'cat_cafe', 'esports_manager'],
+  fragile: ['mask_girl', 'cat_cafe', 'office_lady', 'tower_guard'],
+  long: ['coach', 'skater_boy', 'grandpa', 'drone_pilot'],
   fan: ['auntie_lin', 'coach', 'skater_boy'],
 };
 
@@ -788,13 +1015,13 @@ export interface RiderRankTier {
 }
 
 export const RIDER_TITLES: RiderRankTier[] = [
-  { level: 1, minDeliveries: 0, title: '实习小骑手', maxSelect: 4, shelfCount: 6, priorityChance: 0.14, expressChance: 0.0 },
-  { level: 2, minDeliveries: 5, title: '街巷熟手', maxSelect: 5, shelfCount: 8, priorityChance: 0.22, expressChance: 0.08 },
-  { level: 3, minDeliveries: 15, title: '顺路打包王', maxSelect: 5, shelfCount: 8, priorityChance: 0.26, expressChance: 0.14 },
-  { level: 4, minDeliveries: 30, title: '金牌快递侠', maxSelect: 6, shelfCount: 10, priorityChance: 0.30, expressChance: 0.20 },
-  { level: 5, minDeliveries: 55, title: '极速单王', maxSelect: 6, shelfCount: 10, priorityChance: 0.34, expressChance: 0.26 },
-  { level: 6, minDeliveries: 90, title: '传奇单王', maxSelect: 7, shelfCount: 12, priorityChance: 0.38, expressChance: 0.32 },
-  { level: 7, minDeliveries: 140, title: '老街神级单王', maxSelect: 8, shelfCount: 12, priorityChance: 0.42, expressChance: 0.38 },
+  { level: 1, minDeliveries: 0, title: '实习小骑手', maxSelect: 5, shelfCount: 7, priorityChance: 0.14, expressChance: 0.0 },
+  { level: 2, minDeliveries: 8, title: '街巷熟手', maxSelect: 6, shelfCount: 8, priorityChance: 0.22, expressChance: 0.08 },
+  { level: 3, minDeliveries: 30, title: '顺路打包王', maxSelect: 7, shelfCount: 9, priorityChance: 0.26, expressChance: 0.14 },
+  { level: 4, minDeliveries: 75, title: '金牌快递侠', maxSelect: 8, shelfCount: 10, priorityChance: 0.30, expressChance: 0.20 },
+  { level: 5, minDeliveries: 140, title: '极速单王', maxSelect: 8, shelfCount: 11, priorityChance: 0.34, expressChance: 0.26 },
+  { level: 6, minDeliveries: 220, title: '传奇单王', maxSelect: 9, shelfCount: 12, priorityChance: 0.38, expressChance: 0.32 },
+  { level: 7, minDeliveries: 320, title: '老街神级单王', maxSelect: 10, shelfCount: 13, priorityChance: 0.42, expressChance: 0.38 },
 ];
 
 export function getRiderRank(totalDeliveries: number): { current: RiderRankTier; next: RiderRankTier | null } {
@@ -883,7 +1110,12 @@ export function getComboMultiplier(combo: number): number {
 export const REWARDED_AD_UNIT_ID = '';
 
 /** One parcel can be "必须带上" but the box can not fit everything: players pick at most this many. */
-export const PICKUP_MAX_SELECT = 5;
+export const PICKUP_MAX_SELECT = 10;
+
+/** Settlement fare (¥) -> wallet coin conversion. Keeps one run from buying the whole garage. */
+export const RUN_COIN_RATE = 0.25;
+/** Minimum coins for a run that delivered at least one order. */
+export const MIN_RUN_COINS = 15;
 
 /**
  * The pickup shelf always stocks this exact flavour mix, then shuffles it.
@@ -959,7 +1191,10 @@ export const NEIGHBOR_LINES: Record<NeighborId, string[]> = {
   fishmonger: ['趁鲜送到，陈叔给你留条鱼！', '江风大，货塔绑好了没？'],
   dockworker: ['湿滑木板，刹车早点踩！', '放这儿，缆绳我来扛。'],
   station_attendant: ['列车快进站了，注意安全。', '站台停稳再交付，别急。'],
-  porter: ['行李房急件，麻烦跑一趟！', '坡上推车，腰得稳住！'],
+  porter: ['阿力，行李放哪？', '这箱不轻，搭把手！'],
+  tower_guard: ['访客登记表放前台就行，别沾水。', '你这速度，比电梯快多了。'],
+  esports_manager: ['冰的！一定要冰的！', '机子又蓝屏了，先给我口奶茶压压惊。'],
+  drone_pilot: ['放机位上，我用无人机吊上去。', '今天风大，你走桥下，我走天上。'],
 };
 
 /** Seconds shaved off the packing timer when the player straps the cargo tower. */
@@ -1177,6 +1412,8 @@ export interface LevelMechanics {
   horn: boolean;
   /** L1 centre gate -> L2 one side gate -> L3+ left/right choice. */
   gateMode: 'center' | 'single' | 'pair';
+  /** Delivery order follows the tower from top to bottom (LIFO). Off by default. */
+  lifoTower?: boolean;
 }
 
 export interface LevelConfig {
@@ -1223,6 +1460,7 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       pedals: false,
       horn: false,
       gateMode: 'center',
+      lifoTower: true,
     },
     traffic: {
       spacingMult: 1.55,
@@ -1278,6 +1516,7 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       pedals: false,
       horn: false,
       gateMode: 'single',
+      lifoTower: true,
     },
     traffic: {
       spacingMult: 1.3,
@@ -1334,6 +1573,7 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       pedals: false,
       horn: false,
       gateMode: 'pair',
+      lifoTower: true,
     },
     traffic: {
       spacingMult: 1.2,
@@ -1452,6 +1692,7 @@ export function getLevelConfig(level: number): LevelConfig {
       pedals: lv >= 5,
       horn: lv >= 5,
       gateMode: 'pair',
+      lifoTower: true,
     },
   };
 }

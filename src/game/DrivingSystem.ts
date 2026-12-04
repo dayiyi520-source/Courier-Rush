@@ -1007,9 +1007,9 @@ export class DrivingSystem {
       ctx.textAlign = 'center';
       ctx.lineWidth = Math.max(2, 3.5 * ws);
       ctx.strokeStyle = INK;
-      ctx.strokeText(ft.text, ft.x, ft.y);
+      ResourceManager.drawStrokeText(ctx, ft.text, ft.x, ft.y);
       ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, ft.x, ft.y);
+      ResourceManager.drawText(ctx, ft.text, ft.x, ft.y);
       ctx.restore();
     });
 
@@ -1109,38 +1109,38 @@ export class DrivingSystem {
       const isDelivery = ent.zoneType === 'delivery_zone';
       const glowPulse = 0.75 + Math.sin(this.elapsedTime * 7) * 0.25;
 
-      // Color scheme based on parcel route category
-      let routeBorder = isDelivery ? '#4ADE80' : '#FACC15';
-      let routeGlow = isDelivery ? `rgba(34, 197, 94, ${0.32 * glowPulse})` : `rgba(250, 204, 21, ${0.32 * glowPulse})`;
-      let routeBadge = isDelivery ? '[送达点]' : '[揽件点]';
-      let routeTitleColor = isDelivery ? '#15803D' : '#B45309';
+      // Action channel first (接 = cyan, 送 = route colour), so the two never collide.
+      let routeBorder = isDelivery ? '#4ADE80' : '#22D3EE';
+      let routeGlow = isDelivery ? `rgba(34, 197, 94, ${0.32 * glowPulse})` : `rgba(34, 211, 238, ${0.34 * glowPulse})`;
+      let routeBadge = isDelivery ? '[送达]' : '[揽件]';
+      let routeTitleColor = isDelivery ? '#15803D' : '#0E7490';
 
       if (isDelivery) {
         if (ent.urgency === 'express') {
           const urgentPulse = 0.7 + Math.sin(this.elapsedTime * 12) * 0.3;
           routeBorder = '#EF4444';
           routeGlow = `rgba(239, 68, 68, ${0.46 * urgentPulse})`;
-          routeBadge = '[⚡加急]';
+          routeBadge = '[⚡加急送达]';
           routeTitleColor = '#DC2626';
         } else if (ent.urgency === 'priority') {
           routeBorder = '#F59E0B';
           routeGlow = `rgba(245, 158, 11, ${0.42 * glowPulse})`;
-          routeBadge = '[★优先]';
+          routeBadge = '[★优先送达]';
           routeTitleColor = '#D97706';
         } else if (ent.targetRouteColor === 'red') {
           routeBorder = '#F87171';
           routeGlow = `rgba(239, 68, 68, ${0.35 * glowPulse})`;
-          routeBadge = '[红急送]';
+          routeBadge = '[送达·红线]';
           routeTitleColor = '#DC2626';
         } else if (ent.targetRouteColor === 'blue') {
           routeBorder = '#38BDF8';
           routeGlow = `rgba(56, 189, 248, ${0.35 * glowPulse})`;
-          routeBadge = '[蓝冷链]';
+          routeBadge = '[送达·蓝线]';
           routeTitleColor = '#0284C7';
         } else {
           routeBorder = '#FACC15';
           routeGlow = `rgba(250, 204, 21, ${0.35 * glowPulse})`;
-          routeBadge = '[黄老街]';
+          routeBadge = '[送达·黄线]';
           routeTitleColor = '#D97706';
         }
       }
@@ -1187,7 +1187,7 @@ export class DrivingSystem {
           ctx.fillStyle = '#FFFFFF';
           ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
           const secLeft = ent.patienceSec !== undefined ? `${ent.patienceSec}s` : '';
-          ctx.fillText(
+          ResourceManager.drawText(ctx, 
             `${ent.urgency === 'express' ? '⚡加急' : '★优先'} ${secLeft}`,
             0,
             -36.5
@@ -1196,25 +1196,25 @@ export class DrivingSystem {
         // Gate sign: destination + door number (who & where), readable as you approach.
         ctx.fillStyle = '#FFFFFF';
         ctx.font = 'bold 12px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.fillText(`→ ${ent.destLabel || ent.customerName || '终点'}`, 0, -4);
+        ResourceManager.drawText(ctx, `送 → ${ent.destLabel || ent.customerName || '终点'}`, 0, -4);
         ctx.fillStyle = ent.urgency === 'express' ? '#FEE2E2' : '#FEF08A';
         ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.fillText(
+        ResourceManager.drawText(ctx, 
           ent.reward ? `${ent.door || '送达'} · ¥${ent.reward}` : ent.door || '收件地址',
           0,
           13
         );
       } else if (isDelivery) {
         const pName = ent.targetParcelName || '加急包裹';
-        ctx.fillText(`${routeBadge} ${pName}`, 0, -4);
+        ResourceManager.drawText(ctx, `${routeBadge} ${pName}`, 0, -4);
         ctx.fillStyle = '#FEF08A';
         ctx.font = 'bold 10px sans-serif';
-        ctx.fillText(`收件: ${ent.customerName || '街坊'}`, 0, 14);
+        ResourceManager.drawText(ctx, `收件: ${ent.customerName || '街坊'}`, 0, 14);
       } else {
-        ctx.fillText('【顺路揽件】+¥75', 0, -4);
+        ResourceManager.drawText(ctx, '[揽件] 顺路单 +¥75', 0, -4);
         ctx.fillStyle = '#FEF08A';
         ctx.font = 'bold 10px sans-serif';
-        ctx.fillText('前方加急配送', 0, 14);
+        ResourceManager.drawText(ctx, '挂车头 · 前方送达', 0, 14);
       }
 
       // 2. 3D Floating Parcel Icon Hovering Above Zone
@@ -1225,7 +1225,29 @@ export class DrivingSystem {
 
       ctx.save();
       ctx.translate(0, iconY);
-      if (pType === 'fragile' || pName.includes('蛋糕')) {
+      if (!isDelivery) {
+        // 揽件：向下的抓取箭头 + 小包裹（与送达的门/旗图标区分）
+        ctx.strokeStyle = '#22D3EE';
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-9, -22);
+        ctx.lineTo(0, -13);
+        ctx.lineTo(9, -22);
+        ctx.moveTo(-9, -13);
+        ctx.lineTo(0, -4);
+        ctx.lineTo(9, -13);
+        ctx.stroke();
+        ctx.fillStyle = '#EAB308';
+        ctx.strokeStyle = '#3A2111';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-11, 2, 22, 16, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(-5, 7, 10, 6);
+      } else if (pType === 'fragile' || pName.includes('蛋糕')) {
         // Pink strawberry cake box with cream
         ctx.fillStyle = '#F472B6';
         ctx.strokeStyle = '#3A2111';
@@ -1270,7 +1292,7 @@ export class DrivingSystem {
         ctx.stroke();
         ctx.fillStyle = '#E0F2FE';
         ctx.font = 'bold 9px sans-serif';
-        ctx.fillText('❄', 0, 4);
+        ResourceManager.drawText(ctx, '❄', 0, 4);
       } else if (pType === 'long' || pName.includes('吉他')) {
         // Guitar case
         ctx.fillStyle = '#854D0E';
@@ -1367,7 +1389,7 @@ export class DrivingSystem {
         ctx.fillStyle = lowPatience ? '#DC2626' : routeTitleColor;
         ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(callout, sideX, -56);
+        ResourceManager.drawText(ctx, callout, sideX, -56);
       }
     } else {
       // Hazards
@@ -1428,8 +1450,8 @@ export class DrivingSystem {
           ctx.lineWidth = 3;
           ctx.font = 'bold 11px sans-serif';
           ctx.textAlign = 'center';
-          ctx.strokeText('减速带', 0, -14);
-          ctx.fillText('减速带', 0, -14);
+          ResourceManager.drawStrokeText(ctx, '减速带', 0, -14);
+          ResourceManager.drawText(ctx, '减速带', 0, -14);
           break;
         }
         case 'puddle': {
@@ -1458,7 +1480,7 @@ export class DrivingSystem {
             ctx.fillStyle = '#DC2626';
             ctx.font = 'bold 10px sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('鸣笛让路', 0, -44);
+            ResourceManager.drawText(ctx, '鸣笛让路', 0, -44);
           }
           break;
         }
@@ -1677,7 +1699,7 @@ export class DrivingSystem {
     ctx.font = 'bold 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(tagText, 0, -47.2, pw - 6);
+    ResourceManager.drawText(ctx, tagText, 0, -47.2, pw - 6);
 
     ctx.restore();
   }

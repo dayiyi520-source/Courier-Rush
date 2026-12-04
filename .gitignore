@@ -10,3 +10,6 @@ coverage/
 dist-minigame/
 
 server/data/
+
+.workbuddy/
+project.private.config.json

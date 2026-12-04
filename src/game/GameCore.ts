@@ -36,19 +36,29 @@ import {
   PHASE_CONFIGS,
   RouteColor,
   PICKUP_MAX_SELECT,
+  PARCEL_TEMPLATES,
+  SPECIAL_ORDERS,
+  FAMILIARITY_HEARTS,
+  FIFTH_CHAPTERS,
+  RUN_COIN_RATE,
+  MIN_RUN_COINS,
   ROUTE_COLOR_NAMES,
-  STRAP_TIME_COST,
   SuddenEventKind,
   TOWER_PHYSICS,
   URGENCY_PROFILES,
   VEHICLE_UPGRADES,
   VehicleUpgrade,
+  MountSlotId,
+  MOUNT_SLOT_DEFS,
+  parcelCanMount,
+  mountRejectionReason,
   WeatherType,
   WEATHER_MODIFIERS,
 } from './GameConfig';
 import { ParcelInstance, PackingStats, PackingSystem, PlacedParcel } from './PackingSystem';
 import { getRemoteConfig, refreshRemoteConfig, track } from './Telemetry';
 import { ChallengeMode, leaderboard, LeaderboardEntry, LeaderboardTab } from './Leaderboard';
+import { dailySystem, SIGN_IN_SKIN_ID, todayKey } from './DailySystem';
 import {
   getActiveFestival,
   getFestivalById,
@@ -110,6 +120,11 @@ export interface DeliveryOrder {
   customerName: string;
   /** Short destination label, e.g. 猫咖. */
   destLabel: string;
+  /** Neighbour's 心头好 order: only these count toward familiarity. */
+  isSpecial?: boolean;
+  specialNeighborId?: NeighborProfile['id'];
+  /** True when this neighbour comes from a finished district (old regular). */
+  isOldRegular?: boolean;
   /** Door / address, e.g. 清风小巷 8 号. */
   door: string;
   /** Seconds left before the customer gives up. */
@@ -963,7 +978,7 @@ export class HUDManager {
     ctx.font = `bold ${vp.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('EXPRESS · 派送时效', lx + vp.s(7), ly + vp.s(8.5), lw - vp.s(40));
+    ResourceManager.drawText(ctx, 'EXPRESS · 派送时效', lx + vp.s(7), ly + vp.s(8.5), lw - vp.s(40));
     this.drawMiniBarcode(ctx, lx + lw - vp.s(31), ly + vp.s(4), vp.s(9), 'rgba(255, 253, 245, 0.9)', sf);
 
     // Countdown Timer Readout
@@ -971,12 +986,12 @@ export class HUDManager {
     ctx.fillStyle = isUrgent ? '#DC2626' : this.ticketInk;
     ctx.font = `900 ${vp.font(18, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText(`${secLeft}s`, lx + vp.s(8), ly + vp.s(32));
+    ResourceManager.drawText(ctx, `${secLeft}s`, lx + vp.s(8), ly + vp.s(32));
 
     ctx.fillStyle = '#78553A';
     ctx.font = `bold ${vp.font(9, 8)}px sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText('剩余时间', lx + lw - vp.s(8), ly + vp.s(28));
+    ResourceManager.drawText(ctx, '剩余时间', lx + lw - vp.s(8), ly + vp.s(28));
 
     // Compact remaining time bar
     const timeRatio = Math.max(0, Math.min(1, data.drivingTime / Math.max(1, data.maxDrivingTime)));
@@ -998,7 +1013,7 @@ export class HUDManager {
       ctx.fillStyle = '#DC2626';
       ctx.font = `bold ${vp.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(
+      ResourceManager.drawText(ctx, 
         `⚠ 碰撞惩罚 ${data.collisionPenalty.timer.toFixed(1)}s · ×${data.collisionPenalty.speedMultiplier.toFixed(2)}`,
         lx + lw / 2,
         perfY + vp.s(13.5),
@@ -1009,7 +1024,7 @@ export class HUDManager {
       ctx.fillStyle = '#EA580C';
       ctx.font = `900 ${vp.font(12, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(`🔥 ${data.combo}连击`, lx + vp.s(8), perfY + vp.s(13.5));
+      ResourceManager.drawText(ctx, `🔥 ${data.combo}连击`, lx + vp.s(8), perfY + vp.s(13.5));
 
       // Multiplier pill stamp inside ticket stub
       const pillW = vp.s(46);
@@ -1026,17 +1041,17 @@ export class HUDManager {
       ctx.fillStyle = this.ticketInk;
       ctx.font = `900 ${vp.font(10, 8)}px sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(`×${data.comboMultiplier.toFixed(1)}倍`, pillX + pillW * 0.5, perfY + vp.s(13.5));
+      ResourceManager.drawText(ctx, `×${data.comboMultiplier.toFixed(1)}倍`, pillX + pillW * 0.5, perfY + vp.s(13.5));
     } else {
       ctx.fillStyle = '#78553A';
       ctx.font = `bold ${vp.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText('连击倍率', lx + vp.s(8), perfY + vp.s(13.5));
+      ResourceManager.drawText(ctx, '连击倍率', lx + vp.s(8), perfY + vp.s(13.5));
 
       ctx.fillStyle = '#57534E';
       ctx.font = `bold ${vp.font(11, 9)}px sans-serif`;
       ctx.textAlign = 'right';
-      ctx.fillText(`×${data.comboMultiplier.toFixed(1)}`, lx + lw - vp.s(8), perfY + vp.s(13.5));
+      ResourceManager.drawText(ctx, `×${data.comboMultiplier.toFixed(1)}`, lx + lw - vp.s(8), perfY + vp.s(13.5));
     }
 
     // Compact Weather & Road Traction Logistics Strip directly below Countdown Ticket
@@ -1075,7 +1090,7 @@ export class HUDManager {
     ctx.fillStyle = this.ticketInk;
     ctx.font = `bold ${vp.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText(`${weatherIcon} ${weatherMod.label}`, lx + vp.s(7), wy + wh * 0.5, lw * 0.52);
+    ResourceManager.drawText(ctx, `${weatherIcon} ${weatherMod.label}`, lx + vp.s(7), wy + wh * 0.5, lw * 0.52);
 
     ctx.fillStyle = isSlipping
       ? '#DC2626'
@@ -1090,7 +1105,7 @@ export class HUDManager {
       : '#78553A';
     ctx.font = `bold ${vp.font(9.5, 8)}px sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText(`抓地 ${tractionPct}%`, lx + lw - vp.s(7), wy + wh * 0.5);
+    ResourceManager.drawText(ctx, `抓地 ${tractionPct}%`, lx + lw - vp.s(7), wy + wh * 0.5);
 
     // === 2. RIGHT LOGISTICS TICKET: CURRENT SCORE / MONEY ===
     const rw = Math.min(vp.s(154), vp.stageW(0.415));
@@ -1103,20 +1118,20 @@ export class HUDManager {
     ctx.fillStyle = this.ticketInk;
     ctx.font = `bold ${vp.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('WAYBILL · 实时营收', rx + vp.s(7), ry + rHeaderH * 0.5, rw - vp.s(40));
+    ResourceManager.drawText(ctx, 'WAYBILL · 实时营收', rx + vp.s(7), ry + rHeaderH * 0.5, rw - vp.s(40));
     this.drawMiniBarcode(ctx, rx + rw - vp.s(31), ry + vp.s(3.5), vp.s(9), this.ticketInk, sf);
 
     // Score / Money Readout
     ctx.fillStyle = '#B45309';
     ctx.font = `900 ${vp.font(18, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText(`¥${data.runTotal}`, rx + vp.s(8), ry + vp.s(33), rw * 0.52);
+    ResourceManager.drawText(ctx, `¥${data.runTotal}`, rx + vp.s(8), ry + vp.s(33), rw * 0.52);
 
     // Deliveries stamp on right side of money ticket
     ctx.fillStyle = '#15803D';
     ctx.font = `bold ${vp.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       `已送 ${data.runDeliveries}/${Math.max(data.totalOrders, data.runDeliveries)}单`,
       rx + rw - vp.s(8),
       ry + vp.s(33),
@@ -1133,7 +1148,7 @@ export class HUDManager {
     ctx.font = `bold ${vp.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('⏸ 暂停', pauseX + pauseW * 0.5, pauseY + pauseH * 0.5);
+    ResourceManager.drawText(ctx, '⏸ 暂停', pauseX + pauseW * 0.5, pauseY + pauseH * 0.5);
 
     // Fragile & Fresh mini cargo sticker tags below Pause button
     if (data.fragileDurability > 0 || data.freshMaxTimer > 0) {
@@ -1146,7 +1161,7 @@ export class HUDManager {
         ctx.fillStyle = '#BE123C';
         ctx.font = `bold ${vp.font(10, 8.5)}px sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText(`🎂 易碎 ${'♥'.repeat(data.fragileDurability)}`, stickerX + stickerW * 0.5, sy + stickerH * 0.52);
+        ResourceManager.drawText(ctx, `🎂 易碎 ${'♥'.repeat(data.fragileDurability)}`, stickerX + stickerW * 0.5, sy + stickerH * 0.52);
         sy += vp.s(25);
       }
       if (data.freshTimer > 0) {
@@ -1154,7 +1169,7 @@ export class HUDManager {
         ctx.fillStyle = '#0369A1';
         ctx.font = `bold ${vp.font(10, 8.5)}px sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText(`🧋 保鲜 ${data.freshTimer.toFixed(0)}s`, stickerX + stickerW * 0.5, sy + stickerH * 0.52);
+        ResourceManager.drawText(ctx, `🧋 保鲜 ${data.freshTimer.toFixed(0)}s`, stickerX + stickerW * 0.5, sy + stickerH * 0.52);
       }
     }
 
@@ -1173,22 +1188,23 @@ export class HUDManager {
     const tw = Math.max(vp.s(150), vp.stageWidth - vp.s(182));
     const th = vp.s(46);
     const headerH = vp.s(15);
-    const isUrgent = data.packingTime < 6;
+    const noLimit = data.packingTime < 0;
+    const isUrgent = !noLimit && data.packingTime < 6;
     this.drawLogisticsTicket(ctx, tx, ty, tw, th, isUrgent ? '#EF4444' : '#FF6B1A', headerH, ty + headerH);
 
     ctx.fillStyle = '#FFFDF5';
     ctx.font = `bold ${vp.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('PACKING ORDER · 装车工单', tx + vp.s(8), ty + headerH * 0.5, tw - vp.s(16));
+    ResourceManager.drawText(ctx, 'PACKING ORDER · 装车工单', tx + vp.s(8), ty + headerH * 0.5, tw - vp.s(16));
 
     ctx.fillStyle = this.ticketInk;
     ctx.font = `bold ${vp.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText('这单真装不下了', tx + vp.s(8), ty + vp.s(31), tw - vp.s(54));
+    ResourceManager.drawText(ctx, '这单真装不下了', tx + vp.s(8), ty + vp.s(31), tw - vp.s(54));
 
     ctx.fillStyle = isUrgent ? '#DC2626' : '#B45309';
     ctx.font = `900 ${vp.font(13, 10)}px sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText(`${data.packingTime.toFixed(1)}s`, tx + tw - vp.s(8), ty + vp.s(31));
+    ResourceManager.drawText(ctx, noLimit ? '∞' : `${data.packingTime.toFixed(1)}s`, tx + tw - vp.s(8), ty + vp.s(31));
 
     // Mid-screen waybill summary strip above waiting tray
     if (data.showSummary === false) {
@@ -1203,11 +1219,11 @@ export class HUDManager {
     ctx.fillStyle = this.ticketInk;
     ctx.font = `bold ${vp.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText(`${data.capacityLabel ?? '余格'} ${data.freeCells}/${data.totalCells}`, sx + vp.s(12), sy + sh * 0.5);
+    ResourceManager.drawText(ctx, `${data.capacityLabel ?? '余格'} ${data.freeCells}/${data.totalCells}`, sx + vp.s(12), sy + sh * 0.5);
 
     ctx.fillStyle = '#B45309';
     ctx.textAlign = 'center';
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       data.synergyPairs > 0
         ? `顺路连击×${data.synergyPairs} (+${Math.round(data.synergyPairs * data.colorBonusRate * 100)}%)`
         : '同色贴靠可触发顺路加成',
@@ -1218,7 +1234,7 @@ export class HUDManager {
 
     ctx.fillStyle = '#15803D';
     ctx.textAlign = 'right';
-    ctx.fillText(`预估 ¥${data.totalEstimate}`, sx + sw - vp.s(12), sy + sh * 0.5);
+    ResourceManager.drawText(ctx, `预估 ¥${data.totalEstimate}`, sx + sw - vp.s(12), sy + sh * 0.5);
 
     ctx.restore();
   }
@@ -1696,7 +1712,7 @@ export class ObstacleManager {
           ctx.fillStyle = '#DC2626';
           ctx.font = 'bold 10px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('鸣笛让路', 0, -44);
+          ResourceManager.drawText(ctx, '鸣笛让路', 0, -44);
         }
         break;
       }
@@ -1804,7 +1820,7 @@ export class ObstacleManager {
           ctx.fillStyle = '#D97706';
           ctx.font = 'bold 9.5px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('小狗汪!', 0, -35);
+          ResourceManager.drawText(ctx, '小狗汪!', 0, -35);
         }
         break;
       }
@@ -1840,8 +1856,8 @@ export class ObstacleManager {
         ctx.lineWidth = 3.2;
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeText('减速带', 0, -14);
-        ctx.fillText('减速带', 0, -14);
+        ResourceManager.drawStrokeText(ctx, '减速带', 0, -14);
+        ResourceManager.drawText(ctx, '减速带', 0, -14);
         break;
       }
 
@@ -1921,8 +1937,8 @@ export class ObstacleManager {
           ctx.lineWidth = 3;
           ctx.font = 'bold 10px sans-serif';
           ctx.textAlign = 'center';
-          ctx.strokeText('施工围挡', 0, -28);
-          ctx.fillText('施工围挡', 0, -28);
+          ResourceManager.drawStrokeText(ctx, '施工围挡', 0, -28);
+          ResourceManager.drawText(ctx, '施工围挡', 0, -28);
         }
         break;
       }
@@ -1968,7 +1984,7 @@ export class ObstacleManager {
           ctx.fillStyle = '#B45309';
           ctx.font = 'bold 9.5px sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText('慢车绕行', 0, -41);
+          ResourceManager.drawText(ctx, '慢车绕行', 0, -41);
         }
         break;
       }
@@ -2034,13 +2050,13 @@ export class ObstacleManager {
         ctx.fillStyle = '#FFFDF5';
         ctx.font = 'bold 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('鲜鱼', 0, 3);
+        ResourceManager.drawText(ctx, '鲜鱼', 0, 3);
         ctx.restore();
         spriteManager.drawCelPanel(ctx, -26, -52, 52, 16, 8, '#CCFBF1', '#0F766E', 2.0);
         ctx.fillStyle = '#0F766E';
         ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('鱼车抢道', 0, -41);
+        ResourceManager.drawText(ctx, '鱼车抢道', 0, -41);
         break;
       }
 
@@ -2070,7 +2086,7 @@ export class ObstacleManager {
         ctx.fillStyle = '#92400E';
         ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('行李车', 0, -43);
+        ResourceManager.drawText(ctx, '行李车', 0, -43);
         break;
       }
 
@@ -2099,7 +2115,7 @@ export class ObstacleManager {
         ctx.fillStyle = '#FFFDF5';
         ctx.font = 'bold 10px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('列车进站', 0, -2);
+        ResourceManager.drawText(ctx, '列车进站', 0, -2);
         break;
       }
 
@@ -2119,7 +2135,7 @@ export class ObstacleManager {
         ctx.fillStyle = '#0F766E';
         ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('码头工人', 0, -45);
+        ResourceManager.drawText(ctx, '码头工人', 0, -45);
         break;
       }
 
@@ -2142,7 +2158,7 @@ export class ObstacleManager {
         ctx.fillStyle = '#1D4ED8';
         ctx.font = 'bold 9px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('站台人流', 0, -51);
+        ResourceManager.drawText(ctx, '站台人流', 0, -51);
         break;
       }
     }
@@ -2487,7 +2503,7 @@ export class SuddenEventManager {
       ctx.font = '900 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('!', 0, 2);
+      ResourceManager.drawText(ctx, '!', 0, 2);
       ctx.restore();
 
       if (!landed) {
@@ -2496,15 +2512,15 @@ export class SuddenEventManager {
         ctx.font = 'bold 9.5px sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('⚠ 货箱掉落', 0, -27.5);
+        ResourceManager.drawText(ctx, '⚠ 货箱掉落', 0, -27.5);
       } else {
         ctx.fillStyle = '#FFFFFF';
         ctx.strokeStyle = outline;
         ctx.lineWidth = 3;
         ctx.font = 'bold 10px sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeText('掉落货箱', 0, -34);
-        ctx.fillText('掉落货箱', 0, -34);
+        ResourceManager.drawStrokeText(ctx, '掉落货箱', 0, -34);
+        ResourceManager.drawText(ctx, '掉落货箱', 0, -34);
       }
 
       ctx.restore();
@@ -2630,7 +2646,7 @@ export class SuddenEventManager {
       ctx.font = 'bold 9.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(this.event.petKind === 'cat' ? '🐱 橘猫横穿' : '🐶 柯基横穿', 0, -36);
+      ResourceManager.drawText(ctx, this.event.petKind === 'cat' ? '🐱 橘猫横穿' : '🐶 柯基横穿', 0, -36);
 
       ctx.restore();
       return;
@@ -2658,8 +2674,8 @@ export class SuddenEventManager {
     ctx.textBaseline = 'middle';
     ctx.save();
     ctx.scale(openPulse, openPulse);
-    ctx.strokeText('✅ 通行', 0, 0);
-    ctx.fillText('✅ 通行', 0, 0);
+    ResourceManager.drawStrokeText(ctx, '✅ 通行', 0, 0);
+    ResourceManager.drawText(ctx, '✅ 通行', 0, 0);
     ctx.restore();
     ctx.restore();
 
@@ -2713,8 +2729,8 @@ export class SuddenEventManager {
         ctx.lineWidth = 2.6;
         ctx.font = 'bold 9.5px sans-serif';
         ctx.textAlign = 'center';
-        ctx.strokeText('🚧 管制', 0, -37);
-        ctx.fillText('🚧 管制', 0, -37);
+        ResourceManager.drawStrokeText(ctx, '🚧 管制', 0, -37);
+        ResourceManager.drawText(ctx, '🚧 管制', 0, -37);
       }
       ctx.restore();
     }
@@ -2754,7 +2770,7 @@ export class SuddenEventManager {
     ctx.font = `bold ${vp.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(title, bx + bw * 0.5, topY + vp.s(12), bw - vp.s(17));
+    ResourceManager.drawText(ctx, title, bx + bw * 0.5, topY + vp.s(12), bw - vp.s(17));
 
     if (isWarn) {
       const ratio = Math.max(0, Math.min(1, this.event.warningTimer / Math.max(0.05, this.event.warningDuration)));
@@ -3774,7 +3790,7 @@ export class WeatherEffectLayer {
             : windRight
             ? '强侧风 →'
             : '← 强侧风';
-        ctx.fillText(cueLabel, bx + bw * 0.5, by + bh * 0.5);
+        ResourceManager.drawText(ctx, cueLabel, bx + bw * 0.5, by + bh * 0.5);
         ctx.restore();
       }
     }
@@ -3847,6 +3863,7 @@ export class StateManager {
   private handlers: StateUpdateHandlers = {};
 
   constructor(initialState: GameState = 'LOBBY') {
+    dailySystem.ensureToday();
     this.currentState = initialState;
   }
 
@@ -3915,10 +3932,12 @@ export class StateManager {
 /** Tutorial hint with a screen position near the target control it refers to. */
 interface TutorialHint {
   text: string;
-  /** Y for the hint strip, placed adjacent to the target control. */
+  /** Fallback Y when no anchor is available. */
   y: number;
   /** Optional target control centre; draws a pulsing highlight + pointer. */
   target?: { x: number; y: number; w: number; h: number };
+  /** Optional fixed bubble Y so the callout can sit in real free space. */
+  bubbleY?: number;
 }
 
 /** A neighbor enters the codex after two successful deliveries. */
@@ -3939,6 +3958,8 @@ export class GameCore {
 
   // Persistent Player Progression
   public coins: number = 280;
+  /** Coins credited by the last run (fare total x RUN_COIN_RATE). */
+  private lastCoinReward: number = 0;
   public totalDeliveries: number = 0;
   public bestReward: number = 0;
   public currentLevel: number = 1;
@@ -3950,6 +3971,7 @@ export class GameCore {
   public currentSkinId: string = 's0';
   public currentTowerSkinId: string = 't0';
   public unlockedBoxes: string[] = ['b0'];
+
   public unlockedVehicles: string[] = ['v0'];
   public unlockedAccessories: string[] = ['a0'];
   public unlockedSkins: string[] = ['s0'];
@@ -3960,12 +3982,9 @@ export class GameCore {
   public todayDate: string = '';
   public todayEarnings: number = 0;
   public todayDeliveries: number = 0;
-  public todayBestRun: number = 0;
   public todayMaxTower: number = 0;
   public todayBestTowerUnits: number = 0;
   public todayRuns: number = 0;
-  public todayCleanRuns: number = 0;
-  public todayIntactRuns: number = 0;
   public catHijackCount: number = 1;
   public leaderboardTab: 'earnings' | 'tower' | 'single' | 'clean' | 'intact' = 'earnings';
   public showReceiptPoster: boolean = false;
@@ -4046,6 +4065,7 @@ export class GameCore {
   private packingStats: PackingStats = {
     usedCells: 0,
     totalCells: 6,
+    loadRatio: 0,
     fillRatio: 0,
     isFull: false,
     synergyPairs: 0,
@@ -4060,6 +4080,8 @@ export class GameCore {
   private runTipEarned: number = 0;
   private runComboBonus: number = 0;
   private runDeliveries: number = 0;
+  /** Total units (height) actually delivered this run; used by the tower board. */
+  private runDeliveredUnits: number = 0;
   private runTotalOrders: number = 0;
   private runRoadPickups: number = 0;
   private runEventDodges: number = 0;
@@ -4108,7 +4130,6 @@ export class GameCore {
   private isFestivalChallenge: boolean = false;
   private activeFestival: FestivalId | null = null;
   private festivalBestScore: number = 0;
-  private showFestivalBoard: boolean = false;
   private challengeMode: ChallengeMode | null = null;
   private challengeBoardMode: ChallengeMode | null = null;
   private dailyRng: (() => number) | null = null;
@@ -4133,9 +4154,15 @@ export class GameCore {
   private garageTab: GarageTab = 'box';
   private garagePage: number = 0;
   private codexSelectedIdx: number = -1;
-  private codexPage: number = 0; // 0 = 老街坊 (1-4), 1 = 新潮客 (5-8)
+  private codexPage: number = 0; // page index; 4 neighbours per page
   private codexActionMode: NpcActionMode = 'auto';
+  private showCodexStory: boolean = false;
+  private showMedalPanel: boolean = false;
+  private sharePosterRect: { x: number; y: number; w: number; h: number } | null = null;
+  private sharePosterShareRect: { x: number; y: number; w: number; h: number } | null = null;
+  private sharePosterSaveRect: { x: number; y: number; w: number; h: number } | null = null;
   private lobbyNotice: { text: string; timer: number } = { text: '', timer: 0 };
+  private showProfile: boolean = false;
   private tutorialSwiped: boolean = false;
   private tutorialSkipLevels: number[] = [];
   private tutorialTracked: Set<string> = new Set();
@@ -4144,6 +4171,13 @@ export class GameCore {
   // Active delivery orders mapped to packed cargo
   public activeDeliveryOrders: DeliveryOrder[] = [];
   public remainingParcels: ParcelInstance[] = [];
+  /** Roadside temp orders ride the front hook: no tower height/weight, but they can be flung on hard braking. */
+  private hookParcels: ParcelInstance[] = [];
+  private hookRisk: number = 0;
+  private hookSwing: number = 0;
+  /** Player-mounted cargo: side rails (long parcels) and the bed (bulky parcels). */
+  private sideParcels: ParcelInstance[] = [];
+  private bedParcels: ParcelInstance[] = [];
 
   // Pointer Drag & Swipe Tracking
   private pointerDown: boolean = false;
@@ -4156,6 +4190,34 @@ export class GameCore {
   private dragPlacedIdx: number | null = null;
   private isDraggingParcel: boolean = false;
   private packingPointerHandled: boolean = false;
+  /** Challenge-mode reward for leaving the depot quickly (fraction of first-order payout). */
+  private fastDepartBonus: number = 0;
+  /** First delivery of a run gets a one-off highlight (slow-mo + ribbon). */
+  private firstDeliverySlowmo: number = 0;
+  /** Last neighbour delivered this run, used by the settlement story card. */
+  private lastDeliveredNeighborId: NeighborProfile['id'] | null = null;
+  /** First-session funnel telemetry. */
+  private readonly sessionStartMs: number = Date.now();
+  private trackedFirstDelivery: boolean = false;
+  private trackedFirstStory: boolean = false;
+  private trackedFirstSettlement: boolean = false;
+  private firstDeliveryBanner: number = 0;
+  private firstDeliveryPayout: number = 0;
+  /** Load-stress callout throttle (turn / brake / wind). */
+  private loadStressCooldown: number = 0;
+  private windStressTimer: number = 6;
+  private dangerSlowmo: number = 0;
+  private dangerCooldown: number = 0;
+  private pickupSeed: number = 0;
+  private runSpecialNeighbors: Set<NeighborProfile['id']> = new Set();
+  private runDestinationPool: NeighborProfile[] = [];
+  private l2BalanceShown: boolean = false;
+  /** Short screen flash used by the three-level feedback language. */
+  private feedbackFlash = { rgb: '255, 255, 255', timer: 0, max: 0.2 };
+  /** Brief hit-stop for the catch recovery animation. */
+  private hitStop: number = 0;
+  /** True once the player actively taps a tray parcel; gates the mount eligibility hint. */
+  private packingTrayTouched: boolean = false;
   private swipeHandled: boolean = false;
   private holdAccelPointer: boolean = false;
   private holdBrakePointer: boolean = false;
@@ -4197,6 +4259,191 @@ export class GameCore {
       PACKING: (dt) => this.updatePackingState(dt),
       DRIVING: (dt) => this.updateDrivingState(dt),
       GAMEOVER: (dt) => this.updateGameOverState(dt),
+    });
+  }
+
+  private getWeekKey(): string {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), 0, 1);
+    const week = Math.floor((now.getTime() - start.getTime()) / (7 * 86400000));
+    return `${now.getFullYear()}-W${week}`;
+  }
+
+  /** One shared weekly gift across all neighbours (only 2-heart+ regulars qualify). */
+  private ensureWeeklyGift(): void {
+    const week = this.getWeekKey();
+    if (platform.loadData<string>('weeklyGiftWeek', '') === week) return;
+    const candidates = this.neighbors.filter((n) => this.getHeartLevel(n) >= 2);
+    const pick = candidates.length > 0 ? candidates[Math.floor(Math.random() * candidates.length)] : null;
+    platform.saveData('weeklyGiftWeek', week);
+    platform.saveData('weeklyGiftNeighbor', pick?.id ?? '');
+    platform.saveData('weeklyGiftClaimedWeek', '');
+  }
+
+  private ensureDailyGreeting(): void {
+    const today = todayKey();
+    if (platform.loadData<string>('greetingDay', '') === today) return;
+    const unlocked = this.neighbors.filter(
+      (n) => this.maxUnlockedLevel >= (NEIGHBOR_UNLOCK_LEVEL[n.id] ?? 1)
+    );
+    if (!unlocked.length) return;
+    const pick = unlocked[Math.floor(Math.random() * unlocked.length)];
+    platform.saveData('greetingDay', today);
+    platform.saveData('greetingNeighbor', pick.id);
+    platform.saveData('greetingSeen', false);
+    this.showNotice(`${pick.name} 跟你打了招呼，去图鉴看看`);
+  }
+
+  private weeklyGiftClaimable(nb: NeighborProfile): boolean {
+    return (
+      platform.loadData<string>('weeklyGiftNeighbor', '') === nb.id &&
+      platform.loadData<string>('weeklyGiftClaimedWeek', '') !== this.getWeekKey()
+    );
+  }
+
+  private neighborGiftClaimable(nb: NeighborProfile): boolean {
+    const hearts = this.getHeartLevel(nb);
+    const claimed = nb.claimedGifts ?? [];
+    return (
+      (hearts >= 4 && !claimed.includes('h4')) ||
+      (hearts >= 5 && !claimed.includes('h5')) ||
+      this.weeklyGiftClaimable(nb)
+    );
+  }
+
+  private hasAnyCodexNotif(): boolean {
+    const greetingUnseen = !platform.loadData<boolean>('greetingSeen', true);
+    return greetingUnseen || this.neighbors.some((n) => this.neighborGiftClaimable(n));
+  }
+
+  private claimNeighborGifts(nb: NeighborProfile): void {
+    const hearts = this.getHeartLevel(nb);
+    const claimed = nb.claimedGifts ?? [];
+    let coins = 0;
+    const gifts: string[] = [];
+    if (hearts >= 4 && !claimed.includes('h4')) {
+      coins += 200;
+      gifts.push('h4');
+    }
+    if (hearts >= 5 && !claimed.includes('h5')) {
+      coins += 500;
+      gifts.push('h5');
+    }
+    if (this.weeklyGiftClaimable(nb)) {
+      coins += 100;
+      platform.saveData('weeklyGiftClaimedWeek', this.getWeekKey());
+    }
+    if (coins <= 0) return;
+    nb.claimedGifts = [...claimed, ...gifts];
+    this.coins += coins;
+    this.saveProgress();
+    track('neighbor_gift', { neighbor: nb.id, coins, gifts });
+    this.showNotice(`收到 ${nb.name} 的礼物 +${coins} 金币`);
+    platform.playSound('upgrade');
+  }
+
+  private getFiveHeartTier(): number {
+    const count = this.getFiveHeartCount();
+    return count >= 15 ? 3 : count >= 10 ? 2 : count >= 5 ? 1 : 0;
+  }
+
+  private getFiveHeartCount(): number {
+    return this.neighbors.filter((n) => this.getHeartLevel(n) >= 5).length;
+  }
+
+  private isChapterUnlocked(nb: NeighborProfile, ch: { minDeliveries: number; minFamiliarity?: number }): boolean {
+    if (nb.deliveries < ch.minDeliveries) return false;
+    if (ch.minFamiliarity && (nb.familiarity ?? 0) < ch.minFamiliarity) return false;
+    return true;
+  }
+
+  private isCrossDistrictNeighbor(nb: NeighborProfile): boolean {
+    const district = getLevelConfig(NEIGHBOR_UNLOCK_LEVEL[nb.id] ?? 1).district;
+    return district !== this.getActiveLevelConfig().district;
+  }
+
+  private getHeartLevel(nb: NeighborProfile): number {
+    return FAMILIARITY_HEARTS.filter((t) => (nb.familiarity ?? 0) >= t).length;
+  }
+
+  /**
+   * District-first destination pool: current district neighbours, plus a 12% chance
+   * for one old regular from a finished district (familiarity >= 2 hearts).
+   */
+  private getDestinationPool(levelCfg: LevelConfig): NeighborProfile[] {
+    const all = getNeighborsForLevel(this.neighbors, levelCfg.level);
+    const districtOf = (n: NeighborProfile) =>
+      getLevelConfig(NEIGHBOR_UNLOCK_LEVEL[n.id] ?? 1).district;
+    const current = all.filter((n) => districtOf(n) === levelCfg.district);
+    const oldRegulars = all.filter(
+      (n) => districtOf(n) !== levelCfg.district && this.getHeartLevel(n) >= 2
+    );
+    const pool = [...current];
+    if (oldRegulars.length > 0 && Math.random() < 0.12) {
+      pool.push(oldRegulars[Math.floor(Math.random() * oldRegulars.length)]);
+    }
+    return pool.length > 0 ? pool : all.slice(0, 4);
+  }
+
+  /** Replaces one shelf parcel with a neighbour's 心头好 (max one per shelf). */
+  private applySpecialOrder(levelCfg: LevelConfig): void {
+    if (this.challengeMode || this.isFestivalChallenge) return;
+    const candidates = this.pickup.candidates;
+    if (!candidates.length) return;
+    const today = todayKey();
+    const firstOfDay = platform.loadData<string>('specialOrderDay', '') !== today;
+    if (!firstOfDay && Math.random() > 0.3) return;
+
+    const eligible = this.neighbors.filter(
+      (n) =>
+        levelCfg.level >= (NEIGHBOR_UNLOCK_LEVEL[n.id] ?? 1) && (n.familiarity ?? 0) < 25
+    );
+    if (!eligible.length) return;
+    const districtOf = (id: NeighborProfile['id']) => {
+      const unlock = NEIGHBOR_UNLOCK_LEVEL[id] ?? 1;
+      return getLevelConfig(unlock).district;
+    };
+    const inDistrict = eligible.filter((n) => districtOf(n.id) === levelCfg.district);
+    const focusId = platform.loadData<string>('focusNeighbor', '');
+    const focus = eligible.find((n) => n.id === focusId);
+    let target: NeighborProfile;
+    if (focus && (firstOfDay || Math.random() < 0.75)) {
+      target = focus;
+    } else {
+      const pool = inDistrict.length > 0 ? inDistrict : eligible;
+      target = pool[Math.floor(Math.random() * pool.length)];
+    }
+    const spec = SPECIAL_ORDERS[target.id];
+    if (!spec) return;
+    const tpl = PARCEL_TEMPLATES[spec.type];
+    const uProf = URGENCY_PROFILES[spec.urgency];
+    const cand = candidates[Math.floor(Math.random() * candidates.length)];
+    cand.type = spec.type;
+    cand.name = tpl.name;
+    cand.w = tpl.w;
+    cand.h = tpl.h;
+    cand.baseFee = tpl.baseFee;
+    cand.tip = Math.round(tpl.tip * uProf.tipMult) + uProf.tipFlatBonus;
+    cand.urgency = spec.urgency;
+    cand.timeoutPenalty = uProf.timeoutPenalty;
+    cand.freshTimer = tpl.freshTimer;
+    cand.maxFreshTimer = tpl.freshTimer;
+    cand.durability = tpl.durability;
+    cand.maxDurability = tpl.durability;
+    cand.widthPenalty = tpl.widthPenalty;
+    cand.weight = tpl.weight ?? 1;
+    cand.destId = target.id;
+    cand.isSpecial = true;
+    cand.specialNeighborId = target.id;
+    if (!this.runDestinationPool.some((n) => n.id === target.id)) {
+      this.runDestinationPool.push(target);
+    }
+    if (firstOfDay) platform.saveData('specialOrderDay', today);
+    track('special_order_offer', {
+      neighbor: target.id,
+      type: spec.type,
+      urgency: spec.urgency,
+      focus: focus?.id === target.id,
     });
   }
 
@@ -4306,6 +4553,24 @@ export class GameCore {
     return pat.slice(0, count);
   }
 
+  /** Runtime midnight rollover: today's board and stats must reset even if the app stays open. */
+  private rolloverTodayStats(): void {
+    const todayStr = todayKey();
+    if (this.todayDate === todayStr) return;
+    this.todayDate = todayStr;
+    this.todayEarnings = 0;
+    this.todayDeliveries = 0;
+    this.todayMaxTower = 0;
+    this.todayBestTowerUnits = 0;
+    this.todayRuns = 0;
+    platform.saveData('todayDate', todayStr);
+    platform.saveData('todayEarnings', 0);
+    platform.saveData('todayDeliveries', 0);
+    platform.saveData('todayMaxTower', 0);
+    platform.saveData('todayBestTowerUnits', 0);
+    platform.saveData('todayRuns', 0);
+  }
+
   private loadSave(): void {
     this.coins = platform.loadData('coins', 280);
     this.totalDeliveries = platform.loadData('totalDeliveries', 0);
@@ -4318,6 +4583,7 @@ export class GameCore {
     this.currentSkinId = platform.loadData('skinId', 's0');
     this.currentTowerSkinId = platform.loadData('towerSkinId', 't0');
     this.unlockedBoxes = platform.loadData('unlockedBoxes', ['b0']);
+
     this.unlockedVehicles = platform.loadData('unlockedVehicles', ['v0']);
     this.unlockedAccessories = platform.loadData('unlockedAccessories', ['a0']);
     this.unlockedSkins = platform.loadData('unlockedSkins', ['s0']);
@@ -4336,38 +4602,28 @@ export class GameCore {
     }
 
     // Real Daily King date-based tracking
-    const now = new Date();
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const todayStr = todayKey();
     const savedDate = platform.loadData('todayDate', '');
     if (savedDate !== todayStr) {
       this.todayDate = todayStr;
       this.todayEarnings = 0;
       this.todayDeliveries = 0;
-      this.todayBestRun = 0;
       this.todayMaxTower = 0;
       this.todayBestTowerUnits = 0;
       this.todayRuns = 0;
-      this.todayCleanRuns = 0;
-      this.todayIntactRuns = 0;
       platform.saveData('todayDate', todayStr);
       platform.saveData('todayEarnings', 0);
       platform.saveData('todayDeliveries', 0);
-      platform.saveData('todayBestRun', 0);
       platform.saveData('todayMaxTower', 0);
       platform.saveData('todayBestTowerUnits', 0);
       platform.saveData('todayRuns', 0);
-      platform.saveData('todayCleanRuns', 0);
-      platform.saveData('todayIntactRuns', 0);
     } else {
       this.todayDate = todayStr;
       this.todayEarnings = platform.loadData('todayEarnings', 0);
       this.todayDeliveries = platform.loadData('todayDeliveries', 0);
-      this.todayBestRun = platform.loadData('todayBestRun', 0);
       this.todayMaxTower = platform.loadData('todayMaxTower', 0);
       this.todayBestTowerUnits = platform.loadData('todayBestTowerUnits', 0);
       this.todayRuns = platform.loadData('todayRuns', 0);
-      this.todayCleanRuns = platform.loadData('todayCleanRuns', 0);
-      this.todayIntactRuns = platform.loadData('todayIntactRuns', 0);
     }
 
     const savedNeighbors = platform.loadData<NeighborProfile[] | null>('neighbors', null);
@@ -4377,7 +4633,16 @@ export class GameCore {
         const savedCount = found && typeof found.deliveries === 'number' ? found.deliveries : 0;
         // Repair older saves polluted by the unrestricted destination pool.
         const available = this.maxUnlockedLevel >= (NEIGHBOR_UNLOCK_LEVEL[def.id] ?? 1);
-        return { ...def, deliveries: available ? savedCount : 0 };
+        const fifth = FIFTH_CHAPTERS[def.id];
+        return {
+          ...def,
+          storyChapters: fifth ? [...def.storyChapters, fifth] : def.storyChapters,
+          deliveries: available ? savedCount : 0,
+          familiarity: found?.familiarity ?? 0,
+          claimedGifts: found?.claimedGifts ?? [],
+          familiarityDay: found?.familiarityDay ?? '',
+          familiarityToday: found?.familiarityToday ?? 0,
+        };
       });
     }
     this.syncPhaseWithLevel();
@@ -4395,6 +4660,7 @@ export class GameCore {
     platform.saveData('skinId', this.currentSkinId);
     platform.saveData('towerSkinId', this.currentTowerSkinId);
     platform.saveData('unlockedBoxes', this.unlockedBoxes);
+
     platform.saveData('unlockedVehicles', this.unlockedVehicles);
     platform.saveData('unlockedAccessories', this.unlockedAccessories);
     platform.saveData('unlockedSkins', this.unlockedSkins);
@@ -4405,12 +4671,9 @@ export class GameCore {
     platform.saveData('todayDate', this.todayDate);
     platform.saveData('todayEarnings', this.todayEarnings);
     platform.saveData('todayDeliveries', this.todayDeliveries);
-    platform.saveData('todayBestRun', this.todayBestRun);
     platform.saveData('todayMaxTower', this.todayMaxTower);
     platform.saveData('todayBestTowerUnits', this.todayBestTowerUnits);
     platform.saveData('todayRuns', this.todayRuns);
-    platform.saveData('todayCleanRuns', this.todayCleanRuns);
-    platform.saveData('todayIntactRuns', this.todayIntactRuns);
     platform.saveData('neighbors', this.neighbors);
     platform.saveData('tutorialSkipLevels', this.tutorialSkipLevels);
     platform.saveData('failStreak', this.failStreak);
@@ -4455,6 +4718,38 @@ export class GameCore {
 
   private showNotice(text: string): void {
     this.lobbyNotice = { text, timer: 2.0 };
+  }
+
+  /** Anchored coach callout used for guidance; replaces the easy-to-miss center toast. */
+  private guideBubble: {
+    text: string;
+    icon: string;
+    tone: 'tip' | 'blocked' | 'success';
+    target?: { x: number; y: number; w: number; h: number };
+    timer: number;
+    maxTimer: number;
+  } | null = null;
+
+  private showGuide(
+    text: string,
+    opts: {
+      icon?: string;
+      tone?: 'tip' | 'blocked' | 'success';
+      target?: { x: number; y: number; w: number; h: number };
+      duration?: number;
+    } = {}
+  ): void {
+    const duration = opts.duration ?? 2.8;
+    this.guideBubble = {
+      text,
+      icon: opts.icon ?? '👆',
+      tone: opts.tone ?? 'tip',
+      target: opts.target,
+      timer: duration,
+      maxTimer: duration,
+    };
+    // Guidance replaces the plain toast so the two never stack.
+    this.lobbyNotice = { text: '', timer: 0 };
   }
 
   private getViewportMetrics() {
@@ -4549,8 +4844,8 @@ export class GameCore {
       minTitleY,
       Math.min(pillY - vm.s(136), vm.topPad + vm.s(86) + Math.round(sceneShift * 0.22))
     );
-    const sideBtnW = vm.s(58);
-    const sideBtnH = vm.s(64);
+    const sideBtnW = vm.s(64);
+    const sideBtnH = vm.s(56);
     const sideBtnY = Math.max(
       titleY + vm.s(24),
       Math.min(pillY - sideBtnH - vm.s(10), topBarY + topBarH + vm.s(124) + sceneShift * 0.35)
@@ -4569,15 +4864,17 @@ export class GameCore {
     const padX = vm.s(14);
     const muteW = vm.s(36);
     const muteRect = { x: vm.stageRight - padX - muteW, y: topBarY, w: muteW, h: topBarH };
-    const rankW = Math.round((vm.stageWidth - padX * 2 - muteW - vm.s(16)) * 0.63);
+    const rankNow = getRiderRank(this.totalDeliveries).current;
+    const rankText = `★ Lv.${rankNow.level} ${rankNow.title} · ${this.totalDeliveries}单`;
+    const estimatedTextW = [...rankText].reduce(
+      (sum, ch) => sum + (/[\u4e00-\u9fa5]/.test(ch) ? 11.8 : 6),
+      0
+    );
+    const rankW = Math.min(
+      vm.stageWidth - padX * 2 - muteW - vm.s(14),
+      Math.max(vm.s(158), vm.s(estimatedTextW + 38))
+    );
     const rankPillRect = { x: vm.stageLeft + padX, y: topBarY, w: rankW, h: topBarH };
-    const coinX = rankPillRect.x + rankW + vm.s(8);
-    const coinPillRect = {
-      x: coinX,
-      y: topBarY,
-      w: muteRect.x - vm.s(8) - coinX,
-      h: topBarH,
-    };
 
     const festivalBtnRect = { x: vm.stageLeft + padX, y: sideBtnY, w: sideBtnW, h: sideBtnH };
     const challengeBtnRect = {
@@ -4620,7 +4917,6 @@ export class GameCore {
       heroScale,
       muteRect,
       rankPillRect,
-      coinPillRect,
       festivalBtnRect,
       challengeBtnRect,
       levelPillRect,
@@ -4702,7 +4998,8 @@ export class GameCore {
       w: vm.stageWidth - padX * 2,
       h: coachH,
     };
-    const summaryY = coachY + coachH + vm.s(6);
+    // The static coach strip is gone; the summary ticket moves up into its space.
+    const summaryY = coachY;
     const summaryH = vm.s(38);
     const summaryRect = {
       x: vm.stageLeft + padX,
@@ -4721,22 +5018,42 @@ export class GameCore {
       w: vm.stageRight - vm.s(20) - departX,
       h: btnH + vm.s(2),
     };
-    const trayPanelH = vm.s(74);
-    const trayPanelY = btnY - trayPanelH - vm.s(8);
+    const trayPanelH = vm.s(70);
+    // Keep a clear >=14px breathing gap between the tray card and the bottom button row.
+    const trayPanelY = btnY - trayPanelH - vm.s(14);
     const trayPanelRect = {
       x: vm.stageLeft + padX,
       y: trayPanelY,
       w: vm.stageWidth - padX * 2,
       h: trayPanelH,
     };
-    const trayItemY = trayPanelY + vm.s(12);
-    const baseY = trayPanelY - vm.s(11);
-    const availH = Math.max(90, baseY - (summaryY + summaryH) - vm.s(16));
-    const maxUnitW = Math.floor((vm.stageWidth - vm.s(64)) / Math.max(3, this.packing.towerWidth));
-    const unit = Math.min(
-      vm.s(52),
-      maxUnitW,
-      Math.max(vm.s(22), Math.floor(availH / Math.max(5, this.packing.towerHeightLimit)))
+    const trayItemY = trayPanelY + vm.s(10);
+    // Mount strip (front hook / side rails / bed) sits between the bay and the tray.
+    const mountSlots = this.getMountSlots();
+    const mountH = mountSlots.length > 0 ? vm.s(44) : 0;
+    const mountY = trayPanelY - mountH - (mountH > 0 ? vm.s(8) : 0);
+    const mountGap = vm.s(6);
+    const mountSlotW = Math.min(
+      vm.s(76),
+      (vm.stageWidth - padX * 2 - mountGap * Math.max(0, mountSlots.length - 1)) /
+        Math.max(1, mountSlots.length)
+    );
+    const mountTotalW = mountSlots.length * mountSlotW + Math.max(0, mountSlots.length - 1) * mountGap;
+    const mountStartX = vm.cx - mountTotalW * 0.5;
+    const mountRects = mountSlots.map((sl, i) => ({
+      ...sl,
+      rect: { x: mountStartX + i * (mountSlotW + mountGap), y: mountY, w: mountSlotW, h: mountH },
+    }));
+    // Dedicated loading-bay card that separates the cargo stage from the street backdrop.
+    const stageBottom = (mountH > 0 ? mountY : trayPanelY) - vm.s(12);
+    const baseY = stageBottom - vm.s(24);
+    const stageTop = summaryY + summaryH + vm.s(8);
+    const availH = Math.max(90, baseY - stageTop - vm.s(30));
+    const maxUnitW = Math.floor((vm.stageWidth - vm.s(72)) / Math.max(2, this.packing.towerWidth));
+    // Fill the bay vertically: a small fixed cell size left a large empty card above the grid.
+    const unit = Math.max(
+      vm.s(24),
+      Math.min(vm.s(96), maxUnitW, Math.floor(availH / Math.max(5, this.packing.towerHeightLimit)))
     );
     return {
       ...vm,
@@ -4761,7 +5078,203 @@ export class GameCore {
       trayItemY,
       baseY,
       unit,
+      stageTop,
+      stageBottom,
+      mountRects,
     };
+  }
+
+  /** Mount slots unlocked by the current vehicle + rack. */
+  private getMountSlots(): { id: string; kind: MountSlotId }[] {
+    // Tutorial levels stay clean: no mount slots until the player has a real upgrade.
+    if (this.currentLevel <= 3) return [];
+    const veh = this.getCurrentVehicle();
+    const box = this.getCurrentBox();
+    const slots: { id: string; kind: MountSlotId }[] = [];
+    for (let i = 0; i < Math.min(2, veh.frontSlots); i++) {
+      slots.push({ id: `front_hook_${i + 1}`, kind: 'front_hook' });
+    }
+    for (let i = 0; i < Math.min(2, box.sideSlots); i++) {
+      const left = i % 2 === 0;
+      slots.push({ id: left ? 'side_left_1' : 'side_right_1', kind: left ? 'side_left' : 'side_right' });
+    }
+    for (let i = 0; i < veh.bedCapacity; i++) {
+      slots.push({ id: `bed_${i + 1}`, kind: 'bed' });
+    }
+    return slots;
+  }
+
+  /** Small rear-view window: watch your own tower sway while driving. */
+  private renderCargoWindow(ctx: CanvasRenderingContext2D): void {
+    const dl = this.getDrivingControlsLayout();
+    const stack = this.getTowerStack();
+    const w = dl.s(68);
+    const h = dl.s(98);
+    const x = dl.stageLeft + dl.s(8);
+    const y = dl.topPad + dl.s(250);
+    const risk = Math.min(1, this.towerRisk);
+    const riskColor = risk > 0.7 ? '#DC2626' : risk > 0.4 ? '#D97706' : '#16A34A';
+
+    ctx.save();
+    ctx.globalAlpha = 0.94;
+    spriteManager.drawCelPanel(ctx, x, y, w, h, dl.s(10), '#FFFDF5', '#D9B98C', dl.lw(2));
+    if (risk > 0.6 || this.towerDrop) {
+      const pulse = this.towerDrop ? 1 : 0.45 + 0.55 * Math.sin(this.visualTime * 8);
+      ctx.strokeStyle = this.towerDrop
+        ? '#DC2626'
+        : `rgba(220, 38, 38, ${0.35 + 0.5 * pulse})`;
+      ctx.lineWidth = dl.lw(this.towerDrop ? 3 : 2.4);
+      ctx.beginPath();
+      ctx.roundRect(x - dl.s(2), y - dl.s(2), w + dl.s(4), h + dl.s(4), dl.s(12));
+      ctx.stroke();
+      if (this.towerDrop) {
+        ctx.fillStyle = '#DC2626';
+        ctx.font = `900 ${dl.font(10, 8.5)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, '!', x + w - dl.s(10), y + dl.s(9));
+      }
+    }
+
+    ctx.fillStyle = '#7C4A21';
+    ctx.font = `900 ${dl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const tempCount = this.hookParcels.length + this.sideParcels.length + this.bedParcels.length;
+    ResourceManager.drawText(ctx, tempCount > 0 ? `货塔+${tempCount}` : '货塔', x + dl.s(7), y + dl.s(9));
+    ctx.fillStyle = riskColor;
+    ctx.textAlign = 'right';
+    ResourceManager.drawText(ctx, risk > 0.7 ? '危' : risk > 0.4 ? '晃' : '稳', x + w - dl.s(7), y + dl.s(9));
+
+    const baseX = x + w * 0.5;
+    const baseY = y + h - dl.s(13);
+    const sway = Math.max(-1, Math.min(1, this.towerSway / 12));
+    const shown = stack.slice(-6);
+    let cursor = 0;
+    shown.forEach((p, i) => {
+      const bw = dl.s(10 + (p.w - 1) * 5);
+      const bh = dl.s(6 + (p.h - 1) * 3);
+      const whip = sway * dl.s(2.4 + i * 1.1);
+      const px = baseX + dl.s((p.towerX ?? 0) * 4) + whip;
+      const py = baseY - cursor - bh;
+      const isTop = i === shown.length - 1;
+      const topColor = isTop ? riskColor : '#3A2111';
+      if (isTop && risk > 0.55) {
+        ctx.shadowColor = riskColor;
+        ctx.shadowBlur = dl.s(7);
+      }
+      ctx.fillStyle =
+        p.type === 'fragile'
+          ? '#F9B6C4'
+          : p.type === 'fresh'
+            ? '#BFE4FA'
+            : p.type === 'long'
+              ? '#F5D6A8'
+              : p.type === 'fan'
+                ? '#D7DEE8'
+                : '#F3D3A4';
+      ctx.strokeStyle = topColor;
+      ctx.lineWidth = dl.lw(isTop ? 2 : 1.1);
+      ctx.beginPath();
+      ctx.roundRect(px - bw * 0.5, py, bw, bh, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      if (isTop) {
+        ctx.fillStyle = riskColor;
+        ctx.beginPath();
+        ctx.moveTo(px, py - dl.s(6.5));
+        ctx.lineTo(px - dl.s(3.4), py - dl.s(1.6));
+        ctx.lineTo(px + dl.s(3.4), py - dl.s(1.6));
+        ctx.closePath();
+        ctx.fill();
+      }
+      cursor += bh + dl.s(1.4);
+    });
+
+    if (shown.length === 0) {
+      if (tempCount > 0) {
+        // Temp hook/side/bed orders still ride the scooter even when the tower is empty.
+        ctx.fillStyle = '#CFFAFE';
+        ctx.strokeStyle = '#0891B2';
+        ctx.lineWidth = dl.lw(1.4);
+        ctx.beginPath();
+        ctx.roundRect(baseX - dl.s(9), baseY - dl.s(11), dl.s(18), dl.s(10), dl.s(3));
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#8C6239';
+        ctx.textAlign = 'center';
+        ctx.font = `bold ${dl.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, '空车', baseX, baseY - dl.s(12));
+      }
+    }
+
+    const barY = y + h - dl.s(5);
+    ctx.fillStyle = 'rgba(74, 44, 24, 0.15)';
+    ctx.fillRect(x + dl.s(7), barY, w - dl.s(14), dl.s(3));
+    ctx.fillStyle = riskColor;
+    ctx.fillRect(x + dl.s(7), barY, (w - dl.s(14)) * risk, dl.s(3));
+    ctx.restore();
+  }
+
+  /** One-off first delivery celebration: slow-mo is already applied in the update loop. */
+  private renderFirstDeliveryRibbon(ctx: CanvasRenderingContext2D): void {
+    if (this.firstDeliveryBanner <= 0) return;
+    const vm = this.getViewportMetrics();
+    const alpha = Math.min(1, this.firstDeliveryBanner * 2) * Math.min(1, (1.8 - this.firstDeliveryBanner) * 6 + 0.3);
+    const w = Math.min(vm.stageWidth - vm.s(40), vm.s(300));
+    const h = vm.s(44);
+    const x = vm.cx - w * 0.5;
+    const y = vm.topPad + vm.s(96);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const glow = ctx.createRadialGradient(vm.cx, y + h * 0.5, 0, vm.cx, y + h * 0.5, w * 0.72);
+    glow.addColorStop(0, 'rgba(250, 204, 21, 0.4)');
+    glow.addColorStop(1, 'rgba(250, 204, 21, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - vm.s(24), y - vm.s(24), w + vm.s(48), h + vm.s(48));
+
+    ResourceManager.drawCreamPanel(ctx, x, y, w, h, vm.s(12));
+    ctx.fillStyle = '#B45309';
+    ctx.font = `900 ${vm.font(14, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, `首单送达 · +¥${this.firstDeliveryPayout}`, vm.cx, y + h * 0.36, w - vm.s(24));
+    ctx.fillStyle = '#8C6239';
+    ctx.font = `bold ${vm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, `${this.doorstep?.name ?? '街坊'} 签收了你的第一单`, vm.cx, y + h * 0.72, w - vm.s(24));
+    ctx.restore();
+  }
+
+  /** Persistent "who is next" chip between route-choice gates. */
+  private renderTargetChip(ctx: CanvasRenderingContext2D): void {
+    const order = this.activeDeliveryOrders.find((o) => !o.delivered && !o.atRisk);
+    if (!order) return;
+    const dl = this.getDrivingControlsLayout();
+    const { x, y, w, h } = dl.targetRect;
+    const secs = this.orderPatienceSec(order.orderId);
+    const urgent = order.urgency === 'express';
+    const accent = urgent ? '#DC2626' : order.urgency === 'priority' ? '#D97706' : '#15803D';
+    const prefix = urgent ? '⚡' : order.urgency === 'priority' ? '★' : '';
+
+    ctx.save();
+    ResourceManager.drawCreamPanel(ctx, x, y, w, h, dl.s(11));
+    ctx.fillStyle = accent;
+    ctx.fillRect(x + dl.s(7), y + dl.s(7), dl.s(4), h - dl.s(14));
+
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = accent;
+    ctx.font = `bold ${dl.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, `${prefix}${order.customerName} · ${order.door}`, x + dl.s(18), y + h * 0.5, w * 0.62);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = secs <= 6 || urgent ? '#DC2626' : '#6B4226';
+    ctx.font = `bold ${dl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, `${order.parcelName} · ${secs}s`, x + w - dl.s(10), y + h * 0.5, w * 0.34);
+    ctx.restore();
   }
 
   private getDrivingControlsLayout() {
@@ -4771,11 +5284,19 @@ export class GameCore {
     const pauseX = vm.stageRight - vm.s(10) - pauseW;
     const pauseY = vm.topPad + vm.s(6);
     const pauseRect = { x: pauseX, y: pauseY, w: pauseW, h: pauseH };
-    const contextX = vm.stageRight - vm.s(57);
-    const contextY = vm.h - vm.botPad - vm.s(112);
-    const contextRadius = vm.s(36);
-    const contextHitRadius = vm.s(46);
-    const cruiseY = vm.h - vm.botPad - vm.s(54);
+    const brakeR = vm.s(40);
+    const brakeCx = vm.stageRight - vm.s(54);
+    const brakeCy = vm.h - vm.botPad - vm.s(58);
+    const brakeRect = { x: brakeCx - brakeR, y: brakeCy - brakeR, w: brakeR * 2, h: brakeR * 2 };
+    const hornR = vm.s(25);
+    const hornCx = vm.stageRight - vm.s(132);
+    const hornCy = vm.h - vm.botPad - vm.s(58);
+    const hornRect = { x: hornCx - hornR, y: hornCy - hornR, w: hornR * 2, h: hornR * 2 };
+    const boostR = vm.s(26);
+    const boostCx = vm.stageRight - vm.s(54);
+    const boostCy = vm.h - vm.botPad - vm.s(142);
+    const boostRect = { x: boostCx - boostR, y: boostCy - boostR, w: boostR * 2, h: boostR * 2 };
+    const cruiseY = vm.h - vm.botPad - vm.s(196);
     const strapBtnX = vm.stageLeft + vm.s(14);
     const strapBtnY = vm.h - vm.botPad - vm.s(165);
     const strapRect = { x: strapBtnX, y: strapBtnY, w: vm.s(92), h: vm.s(28) };
@@ -4814,15 +5335,31 @@ export class GameCore {
       w: vm.s(179),
       h: vm.s(46),
     };
+    const targetW = Math.min(vm.stageWidth - vm.s(28), vm.s(327));
+    const targetH = vm.s(32);
+    const targetRect = {
+      x: vm.cx - targetW * 0.5,
+      y: vm.topPad + vm.s(204),
+      w: targetW,
+      h: targetH,
+    };
     return {
       ...vm,
       pauseX,
       pauseY,
       pauseRect,
-      contextX,
-      contextY,
-      contextRadius,
-      contextHitRadius,
+      brakeRect,
+      brakeCx,
+      brakeCy,
+      brakeR,
+      hornRect,
+      hornCx,
+      hornCy,
+      hornR,
+      boostRect,
+      boostCx,
+      boostCy,
+      boostR,
       cruiseY,
       strapBtnX,
       strapBtnY,
@@ -4842,6 +5379,7 @@ export class GameCore {
       countdownPanelW,
       countdownPanelH,
       countdownSkipRect,
+      targetRect,
     };
   }
 
@@ -4898,6 +5436,47 @@ export class GameCore {
     };
   }
 
+  /** Compact settlement rows (income / bonus / deduction), shared by layout + render. */
+  private getSummaryRows(): [string, string][] {
+    const rows: [string, string][] = [];
+    const income = this.runFreightEarned + this.runTipEarned + this.runComboBonus;
+    rows.push(['跑单收入', `¥${income}`]);
+    const extraBonus =
+      this.runEventBonus +
+      this.runCleanBonus +
+      this.runFirstClearBonus +
+      this.runFestivalReward +
+      this.runRatingBonus;
+    if (extraBonus > 0) rows.push(['额外奖励', `+¥${extraBonus}`]);
+    if (
+      this.runCargoLoss > 0 ||
+      this.towerLostCount > 0 ||
+      this.runExpired > 0 ||
+      this.runTimeoutPenalty > 0
+    ) {
+      const bits: string[] = [];
+      if (this.runCargoLoss > 0) bits.push(`货损 -¥${this.runCargoLoss}`);
+      if (this.towerLostCount > 0) bits.push(`丢件 -¥${this.towerLostPenalty}`);
+      if (this.runTimeoutPenalty > 0) bits.push(`加急超时 -¥${this.runTimeoutPenalty}`);
+      else if (this.runExpired > 0) bits.push(`超时 ${this.runExpired} 单`);
+      rows.push(['扣款', bits.join(' · ')]);
+    }
+    return rows;
+  }
+
+  /** Story card shown on the receipt: the last neighbour the player actually delivered to. */
+  private getLastNeighborCard(): { name: string; chapterTitle: string; line: string } | null {
+    const id = this.lastDeliveredNeighborId;
+    if (!id) return null;
+    const nb = this.neighbors.find((n) => n.id === id);
+    if (!nb) return null;
+    let chapter = nb.storyChapters[0];
+    for (const ch of nb.storyChapters) {
+      if (this.isChapterUnlocked(nb, ch)) chapter = ch;
+    }
+    return { name: nb.name, chapterTitle: chapter?.title ?? '', line: chapter?.line ?? '' };
+  }
+
   private getSummaryLayout() {
     const vm = this.getViewportMetrics();
     const adEnabled = REWARDED_AD_UNIT_ID.length > 0 && !this.adBonusClaimed;
@@ -4910,7 +5489,12 @@ export class GameCore {
       vm.s(180),
       vm.safeHeight - vm.topPad - vm.botPad - bottomH - vm.s(24)
     );
-    const rh = Math.min(vm.s(382), maxRh);
+    // Compact receipt: height follows the actual row count so there is no dead space.
+    const showBadge = this.levelPassed && !this.isFestivalChallenge && !this.challengeMode;
+    const rows = this.getSummaryRows();
+    const neighborCard = this.getLastNeighborCard();
+    const neighborH = neighborCard ? vm.s(50) : 0;
+    const rh = Math.min(vm.s(190 + rows.length * 30 + neighborH + (showBadge ? 40 : 0) + 56), maxRh);
     const rx = vm.cx - rw * 0.5;
     const ry = Math.max(
       vm.topPad + vm.s(12),
@@ -4939,6 +5523,7 @@ export class GameCore {
       ry,
       rw,
       rh,
+      neighborCard,
       btnH,
       actionH,
       adEnabled,
@@ -4992,9 +5577,9 @@ export class GameCore {
       x: ticketX,
       y: hy,
       w: vm.stageRight - padX - ticketX,
-      h: vm.s(54),
+      h: vm.s(66),
     };
-    const tabY = hy + vm.s(64);
+    const tabY = hy + vm.s(78);
     const tabH = vm.s(36);
     const tabGap = vm.s(5);
     const tabStartX = vm.stageLeft + vm.s(16);
@@ -5050,7 +5635,7 @@ export class GameCore {
     const tabH = vm.s(28);
     const tabGap = vm.s(8);
     const tabStartX = vm.stageLeft + vm.s(18);
-    const tabW = (vm.stageWidth - vm.s(36) - tabGap * 2) / 3;
+    const tabW = (vm.stageWidth - vm.s(36) - tabGap * 3) / 4;
     const gridTop = tabY + tabH + vm.s(12);
     const bioH = Math.min(vm.s(116), Math.max(vm.s(84), vm.safeHeight * 0.175));
     const bioY = vm.h - vm.botPad - bioH - vm.s(14);
@@ -5085,6 +5670,17 @@ export class GameCore {
     };
   }
 
+  private getLeaderboardTabScore(tab: LeaderboardTab): number {
+    switch (tab) {
+      case 'earnings':
+        return this.todayEarnings;
+      case 'tower':
+        return this.todayBestTowerUnits;
+      default:
+        return 0;
+    }
+  }
+
   private getLeaderboardLayout() {
     const vm = this.getViewportMetrics();
     const padX = vm.s(14);
@@ -5096,7 +5692,7 @@ export class GameCore {
     const tabH = vm.s(32);
     const tabGap = vm.s(4);
     const tabStartX = vm.stageLeft + vm.s(16);
-    const tabW = (vm.stageWidth - vm.s(32) - tabGap * 4) / 5;
+    const tabW = (vm.stageWidth - vm.s(32) - tabGap * 1) / 2;
     const playerCardY = tabY + tabH + vm.s(8);
     const playerCardH = vm.s(62);
     const playerCardRect = {
@@ -5113,7 +5709,14 @@ export class GameCore {
       w: vm.stageWidth - vm.s(44),
       h: ctaH,
     };
-    const listTop = playerCardY + playerCardH + vm.s(8);
+    const percentileH = vm.s(56);
+    const percentileRect = {
+      x: vm.stageLeft + vm.s(16),
+      y: playerCardY,
+      w: vm.stageWidth - vm.s(32),
+      h: percentileH,
+    };
+    const listTop = playerCardY + percentileH + vm.s(8);
     const rowStride = Math.max(
       vm.s(24),
       Math.min(vm.s(78), Math.floor((ctaY - listTop - vm.s(6)) / 6))
@@ -5143,6 +5746,7 @@ export class GameCore {
       rowH,
       rowX,
       rowW,
+      percentileRect,
     };
   }
 
@@ -5185,6 +5789,35 @@ export class GameCore {
     };
   }
 
+  private unlockStreakSkin(): void {
+    if (this.unlockedSkins.includes(SIGN_IN_SKIN_ID)) return;
+    this.unlockedSkins.push(SIGN_IN_SKIN_ID);
+    platform.saveData('unlockedSkins', this.unlockedSkins);
+  }
+
+  private showSignInDoubleAd(): void {
+    if (!REWARDED_AD_UNIT_ID || this.adShowing) return;
+    if (dailySystem.snapshot.signInDoubled) return;
+    this.adShowing = true;
+    track('ad_request', { placement: 'signin_double' });
+    platform.showRewardedAd(REWARDED_AD_UNIT_ID, (ok) => {
+      this.adShowing = false;
+      track('ad_result', { placement: 'signin_double', ok });
+      if (!ok) {
+        this.showNotice('广告未完成，未获得双倍');
+        return;
+      }
+      const bonus = dailySystem.claimSignInDouble();
+      if (bonus > 0) {
+        this.coins += bonus;
+        this.saveProgress();
+        track('signin_double', { reward: bonus });
+        this.showNotice(`签到双倍 +${bonus} 金币`);
+        platform.playSound('upgrade');
+      }
+    });
+  }
+
   private getChallengeHubLayout() {
     const vm = this.getViewportMetrics();
     const padX = vm.s(14);
@@ -5192,38 +5825,57 @@ export class GameCore {
     const backRect = { x: vm.stageLeft + padX, y: topY, w: vm.s(38), h: vm.s(38) };
     const titleY = vm.topPad + vm.s(32);
     const subY = vm.topPad + vm.s(52);
-    const cardsTop = subY + vm.s(16);
-    const footerNoteH = vm.s(30);
-    const availH = Math.max(150, vm.h - vm.botPad - cardsTop - footerNoteH - vm.s(12));
-    const cardGap = vm.s(12);
-    const cardH = Math.min(vm.s(226), Math.floor((availH - cardGap) / 2));
-    const cardX = vm.stageLeft + vm.s(18);
-    const cardW = vm.stageWidth - vm.s(36);
-    const card1Y = cardsTop;
-    const card2Y = card1Y + cardH + cardGap;
-    const noteY = card2Y + cardH + vm.s(14);
-    const card1Rect = { x: cardX, y: card1Y, w: cardW, h: cardH };
-    const card2Rect = { x: cardX, y: card2Y, w: cardW, h: cardH };
-    const ctaH = Math.min(vm.s(34), Math.max(vm.s(24), Math.round(cardH * 0.2)));
-    const ctaW = Math.min(cardW - vm.s(28), vm.s(232));
-    const card1CtaRect = { x: cardX + vm.s(14), y: card1Y + cardH - ctaH - vm.s(10), w: ctaW, h: ctaH };
-    const card2CtaRect = { x: cardX + vm.s(14), y: card2Y + cardH - ctaH - vm.s(10), w: ctaW, h: ctaH };
+    const signInY = subY + vm.s(14);
+    const signInH = vm.s(104);
+    const signInRect = {
+      x: vm.stageLeft + vm.s(18),
+      y: signInY,
+      w: vm.stageWidth - vm.s(36),
+      h: signInH,
+    };
+    const cardY = signInY + signInH + vm.s(12);
+    const cardH = Math.min(
+      vm.s(196),
+      Math.max(vm.s(176), vm.h - vm.botPad - cardY - vm.s(76))
+    );
+    const cardRect = {
+      x: vm.stageLeft + vm.s(18),
+      y: cardY,
+      w: vm.stageWidth - vm.s(36),
+      h: cardH,
+    };
+    const ctaH = vm.s(42);
+    const ctaRect = {
+      x: cardRect.x + vm.s(14),
+      y: cardY + cardH - ctaH - vm.s(14),
+      w: cardRect.w - vm.s(28),
+      h: ctaH,
+    };
+    const signBtnW = vm.s(92);
+    const signBtnH = vm.s(32);
+    const signBtnRect = {
+      x: signInRect.x + signInRect.w - signBtnW - vm.s(12),
+      y: signInRect.y + vm.s(56),
+      w: signBtnW,
+      h: signBtnH,
+    };
+    const noteY = cardY + cardH + vm.s(18);
     return {
       ...vm,
       topY,
       backRect,
       titleY,
       subY,
-      cardX,
-      cardW,
+      signInY,
+      signInH,
+      signInRect,
+      cardY,
       cardH,
-      card1Y,
-      card2Y,
+      cardRect,
+      ctaH,
+      ctaRect,
+      signBtnRect,
       noteY,
-      card1Rect,
-      card2Rect,
-      card1CtaRect,
-      card2CtaRect,
     };
   }
 
@@ -5236,73 +5888,30 @@ export class GameCore {
     const subY = vm.topPad + vm.s(52);
     const cardX = vm.stageLeft + vm.s(18);
     const cardW = vm.stageWidth - vm.s(36);
-    const cardY = subY + vm.s(14);
-    const footerH = vm.s(38);
-    const footerY = vm.h - vm.botPad - footerH - vm.s(10);
-    const availBody = Math.max(150, footerY - cardY - vm.s(10));
-    const cardH = Math.min(vm.s(200), Math.round(availBody * 0.46));
-    const cardRect = { x: cardX, y: cardY, w: cardW, h: cardH };
-    const ctaH = Math.min(vm.s(34), Math.max(vm.s(26), Math.round(cardH * 0.19)));
-    const ctaPad = vm.s(14);
-    const ctaGap = vm.s(8);
-    const ctaInnerW = cardW - ctaPad * 2 - ctaGap;
-    const startW = Math.round(ctaInnerW * 0.635);
-    const boardBtnW = ctaInnerW - startW;
-    const ctaY = cardY + cardH - ctaH - vm.s(10);
-    const cardCtaRect = { x: cardX + ctaPad, y: ctaY, w: cardW - ctaPad * 2, h: ctaH };
-    const startBtnRect = { x: cardX + ctaPad, y: ctaY, w: startW, h: ctaH };
-    const boardBtnRect = { x: cardX + ctaPad + startW + ctaGap, y: ctaY, w: boardBtnW, h: ctaH };
-    const upcomingTitleY = cardY + cardH + vm.s(16);
-    const upcomingListY = upcomingTitleY + vm.s(10);
-    const upcomingRowH = Math.max(
-      vm.s(24),
-      Math.min(vm.s(56), Math.floor((footerY - upcomingListY - vm.s(8)) / 4))
-    );
-    const boardW = Math.min(vm.stageWidth - vm.s(28), vm.s(331));
-    const boardH = Math.min(vm.safeHeight - vm.s(28), vm.s(522));
-    const boardX = vm.cx - boardW * 0.5;
-    const boardY = Math.max(vm.topPad + vm.s(14), Math.round((vm.h - vm.botPad - boardH) * 0.48));
-    const boardCloseRect = {
-      x: boardX + boardW - vm.s(42),
-      y: boardY + vm.s(10),
-      w: vm.s(32),
-      h: vm.s(28),
+    const gap = vm.s(14);
+    const availTop = subY + vm.s(18);
+    const noteH = vm.s(34);
+    const avail = Math.max(320, vm.h - vm.botPad - availTop - noteH - vm.s(10));
+    const cardH = Math.min(vm.s(230), Math.max(vm.s(160), Math.floor((avail - gap) / 2)));
+    const eventRect = { x: cardX, y: availTop, w: cardW, h: cardH };
+    const endlessRect = { x: cardX, y: availTop + cardH + gap, w: cardW, h: cardH };
+    const ctaH = vm.s(40);
+    const eventCta = {
+      x: cardX + vm.s(14),
+      y: eventRect.y + cardH - ctaH - vm.s(12),
+      w: cardW - vm.s(28),
+      h: ctaH,
     };
-    const boardCtaRect = {
-      x: boardX + vm.s(20),
-      y: boardY + boardH - vm.s(54),
-      w: boardW - vm.s(40),
-      h: vm.s(42),
+    const endlessCta = {
+      x: cardX + vm.s(14),
+      y: endlessRect.y + cardH - ctaH - vm.s(12),
+      w: cardW - vm.s(28),
+      h: ctaH,
     };
-    return {
-      ...vm,
-      topY,
-      backRect,
-      titleY,
-      subY,
-      cardX,
-      cardW,
-      cardY,
-      cardH,
-      cardRect,
-      cardCtaRect,
-      startBtnRect,
-      upcomingTitleY,
-      upcomingListY,
-      upcomingRowH,
-      footerY,
-      footerH,
-      boardBtnRect,
-      boardX,
-      boardY,
-      boardW,
-      boardH,
-      boardCloseRect,
-      boardCtaRect,
-    };
+    const noteY = endlessRect.y + cardH + vm.s(18);
+    return { ...vm, backRect, titleY, subY, eventRect, endlessRect, eventCta, endlessCta, noteY, cardH };
   }
 
-  /** Tutorial only runs for the first pass of levels 1-3 and can be skipped. */
   private tutorialActive(): boolean {
     return (
       getRemoteConfig().tutorialEnabled &&
@@ -5356,9 +5965,11 @@ export class GameCore {
         w: firstCard.w,
         h: firstCard.h,
       };
+      // Empty road below the cards: a long leader line points back up at the card.
+      const freeBubbleY = pLayout.footerY - pLayout.s(104);
       if (level === 1) {
         if (this.pickup.count === 0) {
-          return { text: '① 点选 1 件包裹', y: pLayout.tipY + pLayout.s(4), target: cardTarget };
+          return { text: '① 点选 1 件包裹', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
         }
         return {
           text: '② 点右下「扫码装车」',
@@ -5371,8 +5982,10 @@ export class GameCore {
           },
         };
       }
-      if (level === 2) return { text: '挑 2 件，货塔会晃，重的放低', y: pLayout.tipY + pLayout.s(4), target: cardTarget };
-      return { text: '挑 2 件不同目的地，路上要选门', y: pLayout.tipY + pLayout.s(4), target: cardTarget };
+      if (level === 2) {
+        return { text: '挑 2 件 · 重的放低 · 最上面先送', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
+      }
+      return { text: '挑 2 件不同目的地，路上要选门', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
     }
     if (this.state === 'PACKING') {
       const pk = this.getPackingLayout();
@@ -5396,19 +6009,19 @@ export class GameCore {
       };
       if (level === 1) {
         if (this.packing.placed.length === 0) {
-          return { text: '① 点下面包裹，再点货架位置叠上去', y: pk.trayPanelY - pk.s(42), target: trayTarget };
+          return { text: '① 点包裹放上货架（最上面那件先送）', y: pk.stageTop + pk.s(84), target: trayTarget };
         }
         return { text: '② 点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
       }
       if (level === 2) {
         if (!this.strapBound) return { text: '先点右上「绑带」稳住货塔', y: pk.coachY, target: strapTarget };
         if (this.packing.placed.length === 0) {
-          return { text: '把包裹叠上货架', y: pk.trayPanelY - pk.s(42), target: trayTarget };
+          return { text: '把包裹叠上货架', y: pk.stageTop + pk.s(84), target: trayTarget };
         }
         return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
       }
       if (this.packing.placed.length < 2) {
-        return { text: '把两件都叠稳，注意重心', y: pk.trayPanelY - pk.s(42), target: trayTarget };
+        return { text: '把两件都叠稳，注意重心', y: pk.stageTop + pk.s(84), target: trayTarget };
       }
       return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
     }
@@ -5425,7 +6038,7 @@ export class GameCore {
       if (level === 1) {
         if (!this.tutorialSwiped) return { text: '① 向右滑到中间门面', y: hintY, target: driveTarget };
         return this.runDeliveries < goal
-          ? { text: '② 驶入中间绿色门面送达', y: hintY, target: driveTarget }
+          ? { text: '② 塔顶那件先送，驶入绿色门面', y: hintY, target: driveTarget }
           : null;
       }
       if (level === 2) {
@@ -5434,7 +6047,7 @@ export class GameCore {
           : null;
       }
       return this.runDeliveries < goal
-        ? { text: '两扇门选一扇，先送急的', y: hintY, target: driveTarget }
+        ? { text: '两扇门选一扇 · 只送塔顶两件', y: hintY, target: driveTarget }
         : null;
     }
     return null;
@@ -5454,42 +6067,163 @@ export class GameCore {
     ctx.roundRect(t.x - t.w / 2 - pad, t.y - t.h / 2 - pad, t.w + pad * 2, t.h + pad * 2, r);
     ctx.stroke();
     ctx.setLineDash([]);
-    // Downward pointer triangle above the target when the hint sits above it.
-    ctx.fillStyle = `rgba(217, 119, 6, ${0.7 + pulse * 0.3})`;
+    ctx.restore();
+  }
+
+  /**
+   * Anchored coach callout: a speech bubble with an arrow pointing at the control.
+   * Much harder to ignore than the old fixed strip / center toast.
+   */
+  private renderCoachCallout(
+    ctx: CanvasRenderingContext2D,
+    data: {
+      text: string;
+      icon?: string;
+      tone?: 'tip' | 'blocked' | 'success';
+      target?: { x: number; y: number; w: number; h: number };
+      showSkip?: boolean;
+      fixedY?: number;
+      alpha?: number;
+    }
+  ): void {
+    const vm = this.getViewportMetrics();
+    const tone = data.tone ?? 'tip';
+    const palette = {
+      tip: { border: '#D97706', fill: '#FFFBEB', ink: '#92400E' },
+      blocked: { border: '#DC2626', fill: '#FEF2F2', ink: '#991B1B' },
+      success: { border: '#16A34A', fill: '#F0FDF4', ink: '#166534' },
+    }[tone];
+    const alpha = Math.max(0, Math.min(1, data.alpha ?? 1));
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = `bold ${vm.font(11, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const maxBubbleW = Math.min(vm.stageWidth - vm.s(32), vm.s(300));
+    const textW = Math.min(maxBubbleW - vm.s(64), ctx.measureText(data.text).width);
+    const skipW = data.showSkip ? vm.s(44) : vm.s(0);
+    const bw = Math.max(vm.s(158), Math.min(maxBubbleW, textW + vm.s(52) + skipW));
+    const bh = vm.s(38);
+
+    let bx = vm.cx - bw * 0.5;
+    let by = data.fixedY ?? Math.round(vm.h * 0.3);
+    const pinnedY = data.fixedY !== undefined;
+    if (data.target) {
+      bx = Math.max(
+        vm.stageLeft + vm.s(8),
+        Math.min(vm.stageRight - vm.s(8) - bw, data.target.x - bw * 0.5)
+      );
+      if (!pinnedY) {
+        const top = data.target.y - data.target.h / 2;
+        const bottom = data.target.y + data.target.h / 2;
+        const above = top - bh - vm.s(16);
+        const headerFloor = vm.topPad + vm.s(72);
+        if (above >= headerFloor) {
+          by = above;
+        } else if (above >= vm.topPad + vm.s(8)) {
+          by = headerFloor;
+        } else {
+          by = Math.min(vm.h - vm.s(12) - bh, bottom + vm.s(16));
+        }
+      }
+    }
+
+    // Shadow + cream panel
+    ctx.fillStyle = 'rgba(40, 22, 10, 0.20)';
     ctx.beginPath();
-    const top = t.y - t.h / 2 - pad;
-    const triW = vm.s(6);
-    const triH = vm.s(10);
-    ctx.moveTo(t.x - triW, top - triH);
-    ctx.lineTo(t.x + triW, top - triH);
-    ctx.lineTo(t.x, top - 1);
-    ctx.closePath();
+    ctx.roundRect(bx + vm.s(2), by + vm.s(3), bw, bh, vm.s(13));
     ctx.fill();
+    spriteManager.drawCelPanel(ctx, bx, by, bw, bh, vm.s(13), palette.fill, palette.border, vm.lw(2.2));
+
+    // Leader line + arrowhead that always lands on the target edge.
+    if (data.target) {
+      const top = data.target.y - data.target.h / 2;
+      const bottom = data.target.y + data.target.h / 2;
+      const ax = Math.max(bx + vm.s(14), Math.min(bx + bw - vm.s(14), data.target.x));
+      const bubbleBottom = by + bh;
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = vm.lw(2);
+      ctx.fillStyle = palette.border;
+      ctx.setLineDash([vm.s(4), vm.s(4)]);
+      if (bubbleBottom <= top - vm.s(2)) {
+        // Bubble above target: line down, arrowhead at the target top.
+        ctx.beginPath();
+        ctx.moveTo(ax, bubbleBottom);
+        ctx.lineTo(ax, top - vm.s(2));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(ax - vm.s(6), top - vm.s(10));
+        ctx.lineTo(ax + vm.s(6), top - vm.s(10));
+        ctx.lineTo(ax, top - vm.s(1));
+        ctx.closePath();
+        ctx.fill();
+      } else if (by >= bottom + vm.s(2)) {
+        // Bubble below target: line up, arrowhead at the target bottom.
+        ctx.beginPath();
+        ctx.moveTo(ax, by);
+        ctx.lineTo(ax, bottom + vm.s(2));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(ax - vm.s(6), bottom + vm.s(10));
+        ctx.lineTo(ax + vm.s(6), bottom + vm.s(10));
+        ctx.lineTo(ax, bottom + vm.s(1));
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // Icon badge
+    ctx.fillStyle = palette.border;
+    ctx.beginPath();
+    ctx.arc(bx + vm.s(20), by + bh * 0.5, vm.s(11), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `${vm.font(12, 10)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, data.icon ?? '👆', bx + vm.s(20), by + bh * 0.5 + vm.s(0.5));
+
+    // Text
+    ctx.fillStyle = palette.ink;
+    ctx.font = `bold ${vm.font(11, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ResourceManager.drawText(ctx, 
+      data.text,
+      bx + vm.s(38),
+      by + bh * 0.5,
+      bw - vm.s(54) - (data.showSkip ? vm.s(42) : vm.s(0))
+    );
+
+    if (data.showSkip) {
+      ctx.fillStyle = palette.ink;
+      ctx.textAlign = 'right';
+      ctx.font = `bold ${vm.font(9, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '跳过 ›', bx + bw - vm.s(10), by + bh * 0.5);
+      this.tutorialSkipHit = {
+        x: bx + bw - vm.s(52),
+        y: by + vm.s(4),
+        w: vm.s(48),
+        h: bh - vm.s(8),
+      };
+    }
     ctx.restore();
   }
 
   private renderTutorialHint(ctx: CanvasRenderingContext2D, hint: TutorialHint): void {
-    const { text, y } = hint;
-    if (!text) {
+    if (!hint.text) {
       this.tutorialSkipHit = null;
       return;
     }
     if (hint.target) this.renderTutorialTarget(ctx, hint.target);
-    const vm = this.getViewportMetrics();
-    const x = vm.stageLeft + vm.s(20);
-    const w = vm.stageWidth - vm.s(40);
-    const h = vm.s(28);
-    spriteManager.drawCelPanel(ctx, x, y, w, h, vm.s(12), '#FFFBEB', '#D97706', vm.lw(2.0));
-    ctx.fillStyle = '#92400E';
-    ctx.font = `bold ${vm.font(9.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`👆 ${text}`, x + vm.s(10), y + h * 0.5, w - vm.s(76));
-    ctx.fillStyle = '#B45309';
-    ctx.textAlign = 'right';
-    ctx.font = `bold ${vm.font(9, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText('跳过 ›', x + w - vm.s(10), y + h * 0.5);
-    this.tutorialSkipHit = { x: x + w - vm.s(58), y: y + vm.s(2), w: vm.s(54), h: h - vm.s(4) };
+    this.renderCoachCallout(ctx, {
+      text: hint.text,
+      icon: '👆',
+      tone: 'tip',
+      target: hint.target,
+      showSkip: true,
+      fixedY: hint.bubbleY,
+    });
   }
 
   private updatePickupState(_dt: number): void {
@@ -5497,15 +6231,19 @@ export class GameCore {
   }
 
   /** Opens the courier station shelf: the player chooses which parcels to load. */
-  public startPicking(festival?: FestivalId, challenge?: ChallengeMode): void {
+  public startPicking(festival?: FestivalId, challenge?: ChallengeMode, replaySeed?: number): void {
+    this.rolloverTodayStats();
     this.isFestivalChallenge = !!festival;
+    this.pickupSeed = replaySeed ?? Math.floor(Math.random() * 0x7fffffff);
+    this.l2BalanceShown = false;
     this.activeFestival = festival ?? null;
     this.challengeMode = challenge ?? null;
     if (challenge) {
       track('challenge_start', { mode: challenge, level: this.currentLevel });
     }
-    this.dailyRng = challenge === 'daily' ? this.createDailyRng() : null;
+    this.dailyRng = challenge === 'daily' ? this.createDailyRng() : this.mulberry32(this.pickupSeed);
     this.obstacleManager.rng = this.dailyRng ?? Math.random;
+    this.runSpecialNeighbors.clear();
     this.syncPhaseWithLevel();
     if (this.failStreakLevel !== this.currentLevel) {
       this.failStreak = 0;
@@ -5514,14 +6252,17 @@ export class GameCore {
     const acc = this.getCurrentAccessory();
     const rank = getRiderRank(this.totalDeliveries).current;
     const levelCfg = this.getActiveLevelConfig();
+    this.runDestinationPool = this.getDestinationPool(levelCfg);
     this.pickup.init(
       acc.freshBonusSec,
       acc.fragileExtraDurability,
       rank,
       levelCfg,
       levelCfg.mechanics.urgency,
-      this.dailyRng ?? Math.random
+      this.dailyRng ?? Math.random,
+      this.runDestinationPool.map((n) => n.id)
     );
+    this.applySpecialOrder(levelCfg);
     const festivalDef = getFestivalById(festival);
     if (festivalDef?.parcelNames) {
       for (const parcel of this.pickup.candidates) {
@@ -5533,7 +6274,7 @@ export class GameCore {
       track('festival_start', { id: festival, level: this.currentLevel });
     }
     this.tutorialTracked.clear();
-    this.packingTime = getRemoteConfig().packingTime;
+    this.packingTime = this.challengeMode ? 30 : -1;
     this.trackTutorial('lobby_cta');
     track('level_start', {
       level: levelCfg.level,
@@ -5560,18 +6301,19 @@ export class GameCore {
     const box = this.getCurrentBox();
     const chosen = this.pickup.getSelected();
     if (chosen.length < this.pickup.minSelect) {
-      if (this.pickup.minSelect >= 2) {
-        this.showNotice('至少带 2 件再出发（顺路单也算）');
-      } else {
-        this.showNotice('还没拿件呢，先挑几件包裹');
-      }
+      const pLayout = this.getPickupLayout();
+      this.showGuide(
+        this.pickup.minSelect >= 2 ? '至少带 2 件再出发（顺路单也算）' : '还没拿件呢，先挑几件包裹',
+        { icon: '🛒', tone: 'blocked', target: pLayout.confirmCtaRect }
+      );
       platform.playSound('timeout');
       return;
     }
     // Option A: packing is a side-view tower, not a 2D grid.
     this.packing.loadTower(chosen, box.towerWidth, box.towerHeight);
+    this.packingTrayTouched = false;
     this.currentBlockedCells = [];
-    this.packingTime = getRemoteConfig().packingTime;
+    this.packingTime = this.challengeMode ? 30 : -1;
     this.trackTutorial('pickup_confirm');
     this.dragTrayIdx = null;
     this.dragPlacedIdx = null;
@@ -5593,16 +6335,11 @@ export class GameCore {
       platform.playSound('tap');
       return;
     }
-    if (this.packingTime < STRAP_TIME_COST + 2) {
-      this.showNotice('时间不够绑带了，直接出发（可路上补绑）');
-      return;
-    }
     this.strapBound = true;
     this.strapsRemaining--;
-    this.packingTime = Math.max(1, this.packingTime - STRAP_TIME_COST);
     platform.playSound('tape');
     platform.playSound('seal');
-    this.showNotice(`绑带绑紧！-${STRAP_TIME_COST}s（余${this.strapsRemaining}条备用）`);
+    this.showNotice(`绑带绑紧！（余${this.strapsRemaining}条备用）`);
   }
 
   /**
@@ -5807,7 +6544,11 @@ export class GameCore {
   public startDriving(): void {
     if (this.packing.placed.length === 0) {
       // No auto-packing any more: a run must be built by the player.
-      this.showNotice('先装几件包裹再出发');
+      this.showGuide('先装几件包裹再出发', {
+        icon: '📦',
+        tone: 'blocked',
+        target: this.getPackingLayout().trayPanelRect,
+      });
       return;
     }
     if (this.tutorialActive()) {
@@ -5862,7 +6603,7 @@ export class GameCore {
         ? 120
         : this.challengeMode === 'endless'
           ? 180
-          : cfg.baseTime;
+          : Math.round(cfg.baseTime * 0.7);
     this.drivingTime = startingTime;
     this.maxDrivingTime = this.challengeMode === 'endless' ? 9999 : startingTime;
     this.assistBonusActive = this.failStreak >= 2;
@@ -5893,6 +6634,7 @@ export class GameCore {
     this.runTipEarned = 0;
     this.runComboBonus = 0;
     this.runDeliveries = 0;
+    this.runDeliveredUnits = 0;
     this.runTotalOrders = 0;
     this.runRoadPickups = 0;
     this.runEventDodges = 0;
@@ -5932,10 +6674,36 @@ export class GameCore {
     this.towerLostCount = 0;
     this.towerLostPenalty = 0;
     this.towerCatchCount = 0;
+    this.fastDepartBonus = this.challengeMode && this.packingTime >= 15 ? 0.1 : 0;
+    this.firstDeliverySlowmo = 0;
+    this.firstDeliveryBanner = 0;
+    this.lastDeliveredNeighborId = null;
+    this.firstDeliveryPayout = 0;
+    this.loadStressCooldown = 0;
+    this.windStressTimer = 6;
+    this.dangerSlowmo = 0;
+    this.dangerCooldown = 0;
+    this.feedbackFlash.timer = 0;
+    this.hitStop = 0;
+    const lifo = !!this.getActiveLevelConfig().mechanics.lifoTower;
+    const placedBottomUp = [...this.packing.placed].sort(
+      (a, b) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0)
+    );
     this.runTowerUnits = this.packing.getTowerHeight();
     this.runParcelCount = this.packing.placed.length;
     this.towerMaxLayers = this.packing.placed.length;
-    this.towerPeakTypes = this.getTowerStack(this.packing.placed.map((p) => p.parcel)).map((p) => p.type);
+    this.towerPeakTypes = placedBottomUp.map((p) => p.parcel.type);
+    this.hookParcels = [];
+    this.sideParcels = [];
+    this.bedParcels = [];
+    this.hookRisk = 0;
+    this.hookSwing = 0;
+    for (const m of this.packing.mounts) {
+      const copy = { ...m.parcel };
+      if (m.kind === 'front_hook') this.hookParcels.push(copy);
+      else if (m.kind === 'bed') this.bedParcels.push(copy);
+      else this.sideParcels.push(copy);
+    }
     this.doorstep = null;
 
     // Fragile & Fresh tracking across packed items
@@ -5954,11 +6722,26 @@ export class GameCore {
     }
 
     // Map packed parcels to concrete customer delivery orders & tracking stack
-    this.remainingParcels = this.packing.placed.map((item) => ({ ...item.parcel }));
+    this.remainingParcels = placedBottomUp.map((item) => ({ ...item.parcel, towerY: item.y ?? 0 }));
     const usedDestinations = new Set<NeighborProfile['id']>();
     const orderSidePref = new Map<string, 0 | 2>();
-    const availableNeighbors = getNeighborsForLevel(this.neighbors, this.getActiveLevelConfig().level);
-    const rawOrders: DeliveryOrder[] = this.packing.placed.map((item, idx) => {
+    const availableNeighbors =
+      this.runDestinationPool.length > 0
+        ? this.runDestinationPool
+        : getNeighborsForLevel(this.neighbors, this.getActiveLevelConfig().level);
+    // LIFO pilot: build orders from the top of the tower downward so the first door is the top parcel.
+    const placedTopDown = [...this.packing.placed].sort((a, b) => {
+      const ta = (a.y ?? 0) + a.parcel.h;
+      const tb = (b.y ?? 0) + b.parcel.h;
+      if (tb !== ta) return tb - ta;
+      if ((b.y ?? 0) !== (a.y ?? 0)) return (b.y ?? 0) - (a.y ?? 0);
+      return (b.x ?? 0) - (a.x ?? 0);
+    });
+    const orderSource: { parcel: ParcelInstance }[] = [
+      ...(lifo ? placedTopDown : this.packing.placed),
+      ...this.packing.mounts.map((m) => ({ parcel: m.parcel })),
+    ];
+    const rawOrders: DeliveryOrder[] = orderSource.map((item, idx) => {
       // Destination is chosen on the pickup shelf; fall back within this district's available neighbors.
       let nb = item.parcel.destId
         ? availableNeighbors.find((n) => n.id === item.parcel.destId)
@@ -5971,6 +6754,7 @@ export class GameCore {
       }
       usedDestinations.add(nb.id);
       const urgency = item.parcel.urgency ?? 'normal';
+      const isOldRegular = this.isCrossDistrictNeighbor(nb);
       const patienceVal = item.parcel.customPatience ?? PARCEL_PATIENCE[item.parcel.type];
       const orderId = `order_${idx}_${Date.now()}`;
       orderSidePref.set(orderId, nb.preferredSide);
@@ -5984,8 +6768,11 @@ export class GameCore {
         tip: item.parcel.tip,
         customerId: nb.id,
         customerName: nb.name,
-        destLabel: nb.dest,
-        door: nb.tag,
+        isSpecial: item.parcel.isSpecial,
+        specialNeighborId: item.parcel.specialNeighborId,
+        destLabel: isOldRegular ? '老主顾来访' : nb.dest,
+        door: isOldRegular ? '老主顾来访' : nb.tag,
+        isOldRegular,
         patience: patienceVal,
         maxPatience: patienceVal,
         patienceStarted: false,
@@ -5998,9 +6785,12 @@ export class GameCore {
       };
     });
 
-    // Prioritize express & priority orders toward earlier road waves while preserving memorable street sides
+    // Prioritize express & priority orders toward earlier road waves while preserving memorable street sides.
+    // LIFO pilot keeps the packing order instead, so urgency becomes a deadline rather than a queue key.
     const urgencyRank = (u?: ParcelUrgency): number => (u === 'express' ? 0 : u === 'priority' ? 1 : 2);
-    rawOrders.sort((a, b) => urgencyRank(a.urgency) - urgencyRank(b.urgency) || a.patience - b.patience);
+    if (!lifo) {
+      rawOrders.sort((a, b) => urgencyRank(a.urgency) - urgencyRank(b.urgency) || a.patience - b.patience);
+    }
     for (let i = 0; i < rawOrders.length; i += 2) {
       const waveIndex = Math.floor(i / 2);
       const first = rawOrders[i];
@@ -6031,10 +6821,21 @@ export class GameCore {
       return pending || null;
     };
     this.driving.getGateOrders = (limit: number = 2) => {
-      const selected = this.activeDeliveryOrders
-        .filter((o) => !o.delivered && !o.atRisk)
-        .sort((a, b) => urgencyRank(a.urgency) - urgencyRank(b.urgency) || a.patience - b.patience)
-        .slice(0, limit);
+      const pending = this.activeDeliveryOrders.filter((o) => !o.delivered && !o.atRisk);
+      let ordered: DeliveryOrder[];
+      if (lifo) {
+        // Hook temp orders can be dropped at any time, so offer them first.
+        const hookIds = new Set(this.hookParcels.map((p) => p.id));
+        ordered = [
+          ...pending.filter((o) => hookIds.has(o.parcelId)),
+          ...pending.filter((o) => !hookIds.has(o.parcelId)),
+        ];
+      } else {
+        ordered = pending.sort(
+          (a, b) => urgencyRank(a.urgency) - urgencyRank(b.urgency) || a.patience - b.patience
+        );
+      }
+      const selected = ordered.slice(0, limit);
       // Patience starts only when the gate is actually spawned; queued orders stay frozen.
       for (const o of selected) {
         if (!o.patienceStarted) {
@@ -6061,6 +6862,7 @@ export class GameCore {
         }));
     };
 
+    // LIFO applies everywhere, but the level's gate layout stays: pair gates offer the top two parcels.
     this.driving.gateMode = levelCfg.mechanics.gateMode;
     this.resetPlayerLaneState();
     if (levelCfg.mechanics.gateMode === 'center' && this.tutorialActive()) {
@@ -6195,7 +6997,9 @@ export class GameCore {
     }
 
     this.playerPos.transitionDuration =
-      ((0.21 * (0.55 + 0.45 * Math.min(1.6, dist))) / tractionGrip) * windFactor;
+      ((0.21 * (0.55 + 0.45 * Math.min(1.6, dist))) / tractionGrip) *
+      windFactor *
+      this.getCurrentVehicle().turnRadiusMult;
 
     // Lower road traction amplifies lateral slide impulse on the rear cargo box stack
     this.cargoSpring.velocity += -dir * (125 + (1 - this.roadTraction) * 85);
@@ -6206,6 +7010,38 @@ export class GameCore {
     }
     this.driving.setTargetLane(nextX + 1, dir);
     this.suddenEventManager.notifyLaneSwitch();
+    if (this.state === 'DRIVING' && this.driving.speed > 115) {
+      this.maybeLoadStress('turn');
+    }
+    if (this.currentLevel === 4 && !this.l2BalanceShown) {
+      this.l2BalanceShown = true;
+      const placed = [...this.packing.placed].sort((a, b) => (a.y ?? 0) - (b.y ?? 0));
+      const bottom = placed[0];
+      const top = placed[placed.length - 1];
+      const area = (p: typeof bottom) => p.parcel.w * p.parcel.h;
+      const heavyOnTop =
+        placed.length >= 2 && !!bottom && !!top && area(top) > area(bottom) && (top.y ?? 0) > 0;
+      const com = this.packing.getCenterOfMass();
+      const halfWidth = Math.max(0.5, this.packing.towerWidth / 2);
+      const offCenter = Math.abs(com / halfWidth) > 0.3;
+      const vm = this.getViewportMetrics();
+      const winRect = {
+        x: vm.stageLeft + vm.s(8),
+        y: vm.topPad + vm.s(250),
+        w: vm.s(68),
+        h: vm.s(98),
+      };
+      if (heavyOnTop || offCenter) {
+        this.showGuide(
+          heavyOnTop ? '头重脚轻！重的放低才稳' : '重心偏了！过弯会甩',
+          { icon: '⚠', tone: 'blocked', target: winRect, duration: 2.8 }
+        );
+        platform.vibrateMedium();
+        this.dangerSlowmo = 0.25;
+      } else {
+        this.showGuide('重心稳了！保持住', { icon: '✓', tone: 'tip', target: winRect, duration: 2.2 });
+      }
+    }
     return true;
   }
 
@@ -6282,9 +7118,69 @@ export class GameCore {
   }
 
   private getTowerStack(source?: ParcelInstance[]): ParcelInstance[] {
-    // Option A: the stack order is exactly what the player stacked (bottom -> top).
-    // Never re-sort here: the packing layout is the physics.
-    return source ? [...source] : [...this.remainingParcels];
+    // Order by the packed geometry (bottom -> top) so drawing and "top parcel" agree.
+    const list = source ? [...source] : [...this.remainingParcels];
+    list.sort((a, b) => (a.towerY ?? 0) - (b.towerY ?? 0) || (a.towerX ?? 0) - (b.towerX ?? 0));
+    return list;
+  }
+
+  /** Highest remaining parcel by geometry; used as the only catchable/deliverable top. */
+  private flashFeedback(rgb: string, duration: number): void {
+    this.feedbackFlash = { rgb, timer: duration, max: duration };
+  }
+
+  /** One named load-stress beat, derived from the packed tower, not from random obstacles. */
+  private maybeLoadStress(type: 'turn' | 'brake' | 'wind'): void {
+    if (this.loadStressCooldown > 0) return;
+    const layers = this.remainingParcels.length;
+    if (layers < 2) return;
+    const com = this.packing.getCenterOfMass();
+    const halfWidth = Math.max(0.5, this.packing.towerWidth / 2);
+    const comNorm = com / halfWidth;
+    const heavy = Math.min(1, Math.abs(comNorm) * 0.9 + layers * 0.05);
+    let text: string;
+    if (type === 'turn') {
+      text = `重心${comNorm < 0 ? '偏左' : '偏右'} · 转弯甩尾!`;
+    } else if (type === 'brake') {
+      text = '高塔急刹 · 前倾危险!';
+    } else {
+      text = '横风侧倾 · 稳住货塔!';
+    }
+    const gain = (type === 'brake' ? 0.18 : type === 'turn' ? 0.14 : 0.1) * (0.5 + heavy);
+    this.towerRisk = Math.min(1, this.towerRisk + gain);
+    this.loadStressCooldown = 4.5;
+    platform.vibrateShort();
+    const ws = viewportAdapter.worldScale;
+    this.driving.spawnText(
+      text,
+      this.driving.renderLaneX,
+      this.driving.getPlayerScreenY() - 96 * ws,
+      '#FCA5A5',
+      1.05
+    );
+  }
+
+  /** Top N remaining parcels by geometry (used as the LIFO delivery window). */
+  private getTopParcels(limit: number): ParcelInstance[] {
+    return [...this.remainingParcels]
+      .sort(
+        (a, b) => (b.towerY ?? 0) - (a.towerY ?? 0) || (b.towerX ?? 0) - (a.towerX ?? 0)
+      )
+      .slice(0, limit);
+  }
+
+  private getTopParcel(): ParcelInstance | null {
+    if (this.remainingParcels.length === 0) return null;
+    let top = this.remainingParcels[0];
+    let topY = top.towerY ?? 0;
+    for (const p of this.remainingParcels) {
+      const y = p.towerY ?? 0;
+      if (y > topY || (y === topY && (p.towerX ?? 0) > (top.towerX ?? 0))) {
+        top = p;
+        topY = y;
+      }
+    }
+    return top;
   }
 
   /**
@@ -6351,7 +7247,12 @@ export class GameCore {
     }
 
     // Taller towers amplify the same spring sway: this is the "塔" the player sees.
-    const swayAmp = 1 + layers * TOWER_PHYSICS.swayPerLayer * (this.strapBound ? 0.55 : 1);
+    // Mounted side rails add sway; a loaded bed lowers the centre of mass and calms it.
+    const sideCount = this.sideParcels.length;
+    const bedCount = this.bedParcels.length;
+    const mountSway = 1 + sideCount * 0.12 - Math.min(0.18, bedCount * 0.05);
+    const swayAmp =
+      (1 + layers * TOWER_PHYSICS.swayPerLayer * (this.strapBound ? 0.55 : 1)) * mountSway;
     // Option A: the player's offsets are real; weight-averaged centre of mass adds a static lean.
     let weightSum = 0;
     let moment = 0;
@@ -6362,8 +7263,10 @@ export class GameCore {
     }
     const comNorm = weightSum > 0 ? moment / weightSum / Math.max(0.5, this.packing.towerWidth / 2) : 0;
     const comLean = comNorm * 6.5 * (this.strapBound ? 0.5 : 1);
-    const slopeLean = this.getDistrictSlope() * (layers + 3) * 1.2;
-    this.towerSway = this.cargoSpring.offset * swayAmp + comLean + slopeLean;
+    const veh = this.getCurrentVehicle();
+    const slopeLean = this.getDistrictSlope() * (layers + 3) * 1.2 * veh.windVulnerability;
+    const windLean = this.getDistrictWindBonus() * 0.08 * veh.windVulnerability * Math.min(4, layers);
+    this.towerSway = this.cargoSpring.offset * swayAmp + comLean + slopeLean + windLean;
 
     const speedFactor = Math.max(0, Math.min(1.35, (this.driving.speed - 95) / 150));
     const strapMult = this.strapBound ? TOWER_PHYSICS.strapThresholdMult : 1;
@@ -6397,8 +7300,8 @@ export class GameCore {
 
   private triggerTowerDrop(): void {
     if (this.towerDrop || this.remainingParcels.length === 0) return;
-    const stack = this.getTowerStack();
-    const parcel = stack[stack.length - 1];
+    const parcel = this.getTopParcel();
+    if (!parcel) return;
     const idx = this.remainingParcels.findIndex((p) => p.id === parcel.id);
     if (idx < 0) return;
 
@@ -6436,6 +7339,8 @@ export class GameCore {
     platform.playSound('tape');
     platform.playSound('pickup');
     platform.vibrateShort();
+    this.flashFeedback('34, 197, 94', 0.18);
+    this.hitStop = 0.22;
     const ws = viewportAdapter.worldScale;
     const py = this.driving.getPlayerScreenY();
     this.driving.spawnBurst(this.driving.renderLaneX, py - 52 * ws, '#4ADE80', 12);
@@ -6464,6 +7369,7 @@ export class GameCore {
     const py = this.driving.getPlayerScreenY();
     platform.playSound('crash');
     platform.vibrateHeavy();
+    this.flashFeedback('220, 38, 38', 0.26);
     this.driving.shakeMag = Math.max(this.driving.shakeMag, 10);
     this.particleSystem.emitSparks(this.driving.renderLaneX, py - 12 * ws, 14);
     this.driving.spawnText(
@@ -6472,6 +7378,34 @@ export class GameCore {
       py - 30 * ws,
       '#FCA5A5',
       1.06
+    );
+  }
+
+  /** Hard braking flings the front-hook temp order off the handlebar. */
+  private flingHookParcel(): void {
+    const parcel = this.hookParcels.pop();
+    if (!parcel) return;
+    this.hookRisk = 0;
+    this.hookSwing = 0;
+
+    const orderIdx = this.activeDeliveryOrders.findIndex(
+      (o) => o.parcelId === parcel.id && !o.delivered
+    );
+    if (orderIdx >= 0) this.activeDeliveryOrders.splice(orderIdx, 1);
+    this.runCargoLoss += 30;
+
+    const ws = viewportAdapter.worldScale;
+    const py = this.driving.getPlayerScreenY();
+    platform.playSound('crash');
+    platform.vibrateShort();
+    this.driving.shakeMag = Math.max(this.driving.shakeMag, 6);
+    this.particleSystem.emitSparks(this.driving.renderLaneX, py - 20 * ws, 10);
+    this.driving.spawnText(
+      `急刹！车头的${parcel.name}甩飞了 -¥30`,
+      this.driving.renderLaneX,
+      py - 42 * ws,
+      '#FCA5A5',
+      1.05
     );
   }
 
@@ -6528,13 +7462,6 @@ export class GameCore {
     return 'boost';
   }
 
-  private getContextActionLabel(): string {
-    if (this.crashTimer > 0) return '摔车';
-    if (this.contextCooldown > 0) return '冷却';
-    const action = this.getContextAction();
-    return action === 'horn' ? '喇叭' : action === 'brake' ? '刹车' : '冲刺';
-  }
-
   /** P2: optional rewarded video after a crash; repairs the scooter and one damaged order. */
   private showRepairAd(): void {
     if (!REWARDED_AD_UNIT_ID || this.repairAdUsed || this.adShowing) return;
@@ -6579,36 +7506,30 @@ export class GameCore {
     });
   }
 
-  /** The only driving action button for L4+: contextually horn, brake or a short boost. */
-  private triggerContextAction(): void {
+  /** Fixed boost button: a short burst, never auto-selected by context. */
+  private triggerBoost(): void {
     if (this.state !== 'DRIVING' || this.contextCooldown > 0 || this.crashTimer > 0) return;
-    if (this.towerDrop) {
-      const catchable = this.towerDrop.timer > TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow;
-      if (catchable) {
-        this.catchFallingParcel();
-        return;
-      }
-    }
-    const action = this.getContextAction();
-    const ws = viewportAdapter.worldScale;
-    const py = this.driving.getPlayerScreenY();
-    if (action === 'horn') {
-      this.triggerHorn();
-      this.contextCooldown = 0.35;
-      return;
-    }
-    if (action === 'brake') {
-      this.contextBrakeTimer = 0.6;
-      this.contextCooldown = 0.7;
-      platform.playSound('brake');
-      this.driving.spawnText('刹车!', this.driving.renderLaneX, py - 34 * ws, '#FCA5A5', 0.95);
-      return;
-    }
     this.contextBoostTimer = 0.8;
     this.contextCooldown = 1.1;
     platform.playSound('combo');
     platform.vibrateShort();
-    this.driving.spawnText('冲刺!', this.driving.renderLaneX, py - 34 * ws, '#FACC15', 0.98);
+    const ws = viewportAdapter.worldScale;
+    this.driving.spawnText(
+      '冲刺!',
+      this.driving.renderLaneX,
+      this.driving.getPlayerScreenY() - 34 * ws,
+      '#FACC15',
+      0.98
+    );
+  }
+
+  /** Human-readable suggestion for the hint pill; it never executes anything. */
+  private getContextHint(): string | null {
+    if (this.crashTimer > 0 || this.contextCooldown > 0) return null;
+    const action = this.getContextAction();
+    if (action === 'horn') return '鸣笛让路';
+    if (action === 'brake') return '点刹避让';
+    return null;
   }
 
   public update(rawDt: number): void {
@@ -6618,6 +7539,10 @@ export class GameCore {
 
     if (this.lobbyNotice.timer > 0) {
       this.lobbyNotice.timer = Math.max(0, this.lobbyNotice.timer - dt);
+    }
+    if (this.guideBubble) {
+      this.guideBubble.timer = Math.max(0, this.guideBubble.timer - dt);
+      if (this.guideBubble.timer <= 0) this.guideBubble = null;
     }
 
     const bgmMode =
@@ -6646,21 +7571,20 @@ export class GameCore {
   }
 
   private updatePackingState(dt: number): void {
-    // Guided levels freeze the packing timer while the coach strip is visible.
-    if (this.tutorialActive() && this.getTutorialHint()) return;
+    // Normal levels are untimed; daily/endless challenges keep a 30s packing clock.
+    if (!this.challengeMode || this.packingTime < 0) return;
     this.packingTime = Math.max(0, this.packingTime - dt);
-    if (this.packingTime <= 0) {
-      if (this.tutorialActive()) {
-        this.packingTime = 0;
-        return;
-      }
-      if (this.packing.placed.length === 0) {
-        this.showNotice('时间到，还没装车，回驿站重新取件');
-        this.startPicking();
-        return;
-      }
+    if (this.packingTime > 0) return;
+    if (this.packing.placed.length > 0) {
       this.startDriving();
+      return;
     }
+    this.packingTime = 8;
+    this.showGuide('时间到，快装一件再出发！', {
+      icon: '⏰',
+      tone: 'blocked',
+      target: this.getPackingLayout().trayPanelRect,
+    });
   }
 
   private updateDrivingState(dt: number): void {
@@ -6689,9 +7613,45 @@ export class GameCore {
     if (this.departGoBannerTimer > 0) {
       this.departGoBannerTimer = Math.max(0, this.departGoBannerTimer - dt);
     }
+    if (this.firstDeliveryBanner > 0) {
+      this.firstDeliveryBanner = Math.max(0, this.firstDeliveryBanner - dt);
+    }
 
     // Bullet-time slow motion if pickup popup OR diving-catch rescue window is active
     let simDt = dt;
+    if (this.firstDeliverySlowmo > 0) {
+      this.firstDeliverySlowmo = Math.max(0, this.firstDeliverySlowmo - dt);
+      simDt *= 0.45;
+    }
+    if (this.loadStressCooldown > 0) {
+      this.loadStressCooldown = Math.max(0, this.loadStressCooldown - dt);
+    }
+    if (this.feedbackFlash.timer > 0) {
+      this.feedbackFlash.timer = Math.max(0, this.feedbackFlash.timer - dt);
+    }
+    if (this.hitStop > 0) {
+      this.hitStop = Math.max(0, this.hitStop - dt);
+      simDt *= 0.55;
+    }
+    if (this.dangerCooldown > 0) {
+      this.dangerCooldown = Math.max(0, this.dangerCooldown - dt);
+    }
+    if (this.dangerSlowmo > 0) {
+      this.dangerSlowmo = Math.max(0, this.dangerSlowmo - dt);
+      simDt *= 0.5;
+    } else if (
+      this.towerRisk > 0.78 &&
+      this.remainingParcels.length >= 2 &&
+      this.dangerCooldown <= 0 &&
+      !this.towerDrop
+    ) {
+      this.dangerSlowmo = 0.4;
+      this.dangerCooldown = 4;
+      platform.vibrateMedium();
+    }
+    if (this.holdBrakePointer) {
+      this.contextBrakeTimer = Math.max(this.contextBrakeTimer, 0.12);
+    }
     if (this.pendingPickup.active) {
       this.pendingPickup.timer -= dt;
       if (this.pendingPickup.timer <= 0) {
@@ -6718,6 +7678,35 @@ export class GameCore {
     this.driving.isBraking =
       !this.driving.isAccelerating &&
       (this.contextBrakeTimer > 0 || this.heldKeys.has('s') || this.heldKeys.has('S') || this.heldKeys.has('ArrowDown'));
+
+    // Load stress: hard braking on a tall unstrapped tower pitches the cargo forward.
+    if (this.driving.isBraking && this.driving.speed > 130 && this.remainingParcels.length >= 3 && !this.strapBound) {
+      this.maybeLoadStress('brake');
+    }
+    // Load stress: gusty weather leans the tower; taller loads feel it more.
+    const gusty =
+      this.weather === 'gale' ||
+      this.weather === 'sandstorm' ||
+      this.getActiveDistrict().specialMechanic === 'crosswind';
+    if (gusty) {
+      this.windStressTimer -= dt;
+      if (this.windStressTimer <= 0) {
+        this.windStressTimer = 7;
+        this.maybeLoadStress('wind');
+      }
+    }
+
+    // Front-hook temp order: hard braking swings it; too much swing flings it off the handlebar.
+    if (this.hookParcels.length > 0) {
+      const swingTarget = this.driving.isBraking ? 1 : this.driving.speed > 140 ? 0.35 : 0;
+      this.hookSwing += (swingTarget - this.hookSwing) * Math.min(1, dt * 8);
+      if (this.driving.isBraking && this.driving.speed > 130) {
+        this.hookRisk += dt * (0.75 + Math.max(0, this.driving.speed - 130) / 200);
+        if (this.hookRisk >= 1) this.flingHookParcel();
+      } else {
+        this.hookRisk = Math.max(0, this.hookRisk - dt * 0.9);
+      }
+    }
 
     this.drivingTime -= simDt;
     if (this.freshTimer > 0) {
@@ -6944,6 +7933,9 @@ export class GameCore {
     // The customer is gone: take the parcel off the bike so the tower matches reality.
     const cargoIdx = this.remainingParcels.findIndex((p) => p.id === order.parcelId);
     if (cargoIdx >= 0) this.remainingParcels.splice(cargoIdx, 1);
+    this.hookParcels = this.hookParcels.filter((p) => p.id !== order.parcelId);
+    this.sideParcels = this.sideParcels.filter((p) => p.id !== order.parcelId);
+    this.bedParcels = this.bedParcels.filter((p) => p.id !== order.parcelId);
     this.packing.placed = this.packing.placed.filter((p) => p.parcel.id !== order.parcelId);
     this.driving.expireOrder(order.orderId);
     this.runExpired++;
@@ -7075,15 +8067,17 @@ export class GameCore {
           if (ent.zoneType === 'delivery_zone') {
             this.handleDeliveryZoneHit(ent, center.x, center.y);
           } else {
-            this.driving.spawnBurst(center.x, center.y, '#FACC15', 12);
+            this.driving.spawnBurst(center.x, center.y, '#22D3EE', 12);
             platform.playSound('pickup');
             platform.vibrateShort();
 
-            // Add an on-the-fly pickup order and increase remaining cargo stack!
+            // Roadside temp order rides the front hook: it adds no tower height / weight.
+            // Pick a district-appropriate customer, not from the full 12-neighbour roster.
             const pickName = '顺路急件';
-            const randNb = this.neighbors[Math.floor(Math.random() * this.neighbors.length)];
+            const tempPool = getNeighborsForLevel(this.neighbors, this.getActiveLevelConfig().level);
+            const randNb = tempPool[Math.floor(Math.random() * tempPool.length)];
             const newParcelId = `pickup_${Date.now()}`;
-            this.remainingParcels.push({
+            this.hookParcels.push({
               id: newParcelId,
               type: 'normal',
               name: pickName,
@@ -7112,7 +8106,7 @@ export class GameCore {
             this.runTotalOrders++;
             this.runRoadPickups++;
             this.runFreightEarned += 75;
-            this.driving.spawnText(`+¥75 临时单揽收! 前方送往 ${randNb.dest}`, this.driving.renderLaneX, playerY - 62 * ws, '#FACC15', 1.12);
+            this.driving.spawnText(`+¥75 临时单挂上车头! 前方送往 ${randNb.dest}`, this.driving.renderLaneX, playerY - 62 * ws, '#67E8F9', 1.12);
           }
         }
         return;
@@ -7149,6 +8143,27 @@ export class GameCore {
       );
       if (!exists) return;
     }
+
+    // LIFO pilot: only the parcel on top of the tower may be delivered; hook temp orders are exempt.
+    if (this.getActiveLevelConfig().mechanics.lifoTower) {
+      const candidate = ent.targetOrderId
+        ? this.activeDeliveryOrders.find((o) => o.orderId === ent.targetOrderId && !o.delivered && !o.atRisk)
+        : this.activeDeliveryOrders.find((o) => !o.delivered && !o.atRisk);
+      const onHook = candidate
+        ? this.hookParcels.some((p) => p.id === candidate.parcelId) ||
+          this.sideParcels.some((p) => p.id === candidate.parcelId) ||
+          this.bedParcels.some((p) => p.id === candidate.parcelId)
+        : false;
+      const topIds = this.getTopParcels(2).map((p) => p.id);
+      if (candidate && topIds.length > 0 && !topIds.includes(candidate.parcelId) && !onHook) {
+        this.showGuide('先送塔顶那一件', {
+          icon: '📦',
+          tone: 'blocked',
+          target: this.getDrivingControlsLayout().targetRect,
+        });
+        return;
+      }
+    }
     const wasAccelerating = this.driving.isAccelerating;
     this.driving.notifyDelivered();
     this.driving.spawnBurst(zx, zy, '#4ADE80', 14);
@@ -7156,6 +8171,7 @@ export class GameCore {
     platform.playSound('deliver');
     platform.playSound('doorbell');
     platform.vibrateMedium();
+    this.flashFeedback('34, 197, 94', 0.16);
 
     // 1. Identify specific parcel order delivered & pop from luggage stack!
     let targetOrder = ent.targetOrderId
@@ -7171,18 +8187,32 @@ export class GameCore {
 
     if (targetOrder) {
       targetOrder.delivered = true;
+      if (targetOrder.isSpecial && targetOrder.specialNeighborId) {
+        this.runSpecialNeighbors.add(targetOrder.specialNeighborId);
+      }
+      this.runDeliveredUnits += PARCEL_TEMPLATES[targetOrder.parcelType]?.h ?? 1;
       customerName = targetOrder.customerName;
       parcelName = targetOrder.parcelName;
       customerId = targetOrder.customerId;
 
-      // Pop / decrement parcel from player's luggage tower!
-      const pIdx = this.remainingParcels.findIndex(
-        (p) => p.id === targetOrder!.parcelId || p.name === targetOrder!.parcelName
-      );
+      // Pop / decrement parcel from the tower, front hook, side rails or bed.
+      const pIdx = this.remainingParcels.findIndex((p) => p.id === targetOrder!.parcelId);
+      const hIdx = this.hookParcels.findIndex((p) => p.id === targetOrder!.parcelId);
+      const sIdx = this.sideParcels.findIndex((p) => p.id === targetOrder!.parcelId);
+      const bIdx = this.bedParcels.findIndex((p) => p.id === targetOrder!.parcelId);
       if (pIdx >= 0) {
         this.remainingParcels.splice(pIdx, 1);
-      } else if (this.remainingParcels.length > 0) {
-        this.remainingParcels.pop();
+      } else if (hIdx >= 0) {
+        this.hookParcels.splice(hIdx, 1);
+        this.hookSwing = 0;
+      } else if (sIdx >= 0) {
+        this.sideParcels.splice(sIdx, 1);
+      } else if (bIdx >= 0) {
+        this.bedParcels.splice(bIdx, 1);
+      } else {
+        const nameIdx = this.remainingParcels.findIndex((p) => p.name === targetOrder!.parcelName);
+        if (nameIdx >= 0) this.remainingParcels.splice(nameIdx, 1);
+        else if (this.remainingParcels.length > 0) this.remainingParcels.pop();
       }
     } else if (this.remainingParcels.length > 0) {
       const removed = this.remainingParcels.pop();
@@ -7235,6 +8265,12 @@ export class GameCore {
 
     this.runFreightEarned += basePayout;
     this.runTipEarned += freshBonus + urgencyTipBonus + festivalTip + platformStopBonus;
+    if (this.fastDepartBonus > 0 && this.runDeliveries === 1) {
+      const fastBonus = Math.round(totalDrop * this.fastDepartBonus);
+      this.runTipEarned += fastBonus;
+      this.fastDepartBonus = 0;
+      this.driving.spawnText(`⚡ 快速出发 · 首单小费 +¥${fastBonus}`, cx, playerY - 74 * ws, '#FDE68A', 1.05);
+    }
     this.runComboBonus += Math.max(
       0,
       preDamageTotal - basePayout - freshBonus - urgencyTipBonus - festivalTip
@@ -7244,9 +8280,24 @@ export class GameCore {
     if (nb) {
       const prev = nb.deliveries;
       nb.deliveries++;
-      if (prev < CODEX_UNLOCK_DELIVERIES && nb.deliveries >= CODEX_UNLOCK_DELIVERIES) {
+      // Respect the district gate too: a locked neighbour must not celebrate early.
+      if (
+        prev < CODEX_UNLOCK_DELIVERIES &&
+        nb.deliveries >= CODEX_UNLOCK_DELIVERIES &&
+        this.maxUnlockedLevel >= (NEIGHBOR_UNLOCK_LEVEL[nb.id] ?? 1)
+      ) {
         this.newlyUnlockedNames.push(nb.name);
       }
+    }
+    this.lastDeliveredNeighborId = customerId;
+    const onboardSec = Math.round((Date.now() - this.sessionStartMs) / 1000);
+    if (!this.trackedFirstDelivery) {
+      this.trackedFirstDelivery = true;
+      track('onboard_first_delivery', { sec: onboardSec, level: this.getActiveLevelConfig().level });
+    }
+    if (!this.trackedFirstStory) {
+      this.trackedFirstStory = true;
+      track('onboard_first_story', { sec: onboardSec, neighbor: customerId });
     }
     if (customerId === 'cat_cafe') {
       this.catHijackCount = (this.catHijackCount || 0) + 1;
@@ -7262,23 +8313,32 @@ export class GameCore {
         ? '极速送达!'
         : '准时送达!';
     this.driving.spawnText(`+¥${totalDrop} [${tag}] ${customerName}的${parcelName}!`, this.driving.renderLaneX, playerY - 57 * ws, '#4ADE80', 1.1);
+    if (targetOrder?.isSpecial) {
+      this.driving.spawnText('♥ 心头好送达！熟悉度 +1', this.driving.renderLaneX, playerY - 86 * ws, '#FCA5A5', 1.05);
+    }
 
     // 2.8-second doorstep theater: doorplate recognition + unboxing cut + continuous neighbor storyline
     const chapters = nb?.storyChapters ?? [];
     let activeChapter = chapters[0];
     if (nb && chapters.length > 0) {
       for (const ch of chapters) {
-        if (nb.deliveries >= ch.minDeliveries) activeChapter = ch;
+        if (this.isChapterUnlocked(nb, ch)) activeChapter = ch;
       }
     }
     const fragileBroken = targetOrder?.parcelType === 'fragile' && !this.fragileIntact;
     const fallbackLines = NEIGHBOR_LINES[customerId] ?? ['谢谢师傅！'];
+    const isFirstDelivery = this.runDeliveries === 1;
+    if (isFirstDelivery) {
+      this.firstDeliverySlowmo = 1.0;
+      this.firstDeliveryBanner = 1.8;
+      this.firstDeliveryPayout = totalDrop;
+    }
     this.doorstep = {
-      timer: 2.8,
-      maxTimer: 2.8,
+      timer: isFirstDelivery ? 3.4 : 1.5,
+      maxTimer: isFirstDelivery ? 3.4 : 1.5,
       name: customerName,
-      door: nb?.tag ?? '',
-      landmarkLabel: nb?.landmarkLabel ?? nb?.tag ?? '',
+      door: targetOrder?.isOldRegular ? '老主顾来访' : (nb?.tag ?? ''),
+      landmarkLabel: targetOrder?.isOldRegular ? '老主顾来访' : (nb?.landmarkLabel ?? nb?.tag ?? ''),
       storyTitle: activeChapter ? activeChapter.title : '街头日常',
       line: activeChapter ? activeChapter.line : fallbackLines[Math.floor(Math.random() * fallbackLines.length)],
       unboxLine: fragileBroken
@@ -7590,6 +8650,8 @@ export class GameCore {
       this.towerDrop.timer = 0;
       this.resolveLostParcel();
     }
+    // Neighbour medal: +5% tips per tier (5 / 10 / 15 five-heart neighbours).
+    this.runTipEarned = Math.round(this.runTipEarned * (1 + 0.05 * this.getFiveHeartTier()));
     platform.playSound('victory');
     const levelCfg = this.getActiveLevelConfig();
     const intactBonus = this.fragileIntact && this.packing.placed.some((p) => p.parcel.type === 'fragile') ? 80 : 0;
@@ -7667,8 +8729,12 @@ export class GameCore {
     }
 
     const totalRun = this.getRunTotal();
-    this.coins += totalRun;
-    this.totalDeliveries += Math.max(1, this.runDeliveries);
+    this.lastCoinReward =
+      this.runDeliveries > 0
+        ? Math.max(MIN_RUN_COINS, Math.round(totalRun * RUN_COIN_RATE))
+        : 0;
+    this.coins += this.lastCoinReward;
+    this.totalDeliveries += this.runDeliveries;
     if (totalRun > this.bestReward) {
       this.bestReward = totalRun;
     }
@@ -7683,28 +8749,26 @@ export class GameCore {
     // Accumulate Real Today Stats for Daily King Leaderboard
     this.todayEarnings += totalRun;
     this.todayDeliveries += this.runDeliveries;
-    this.todayBestRun = Math.max(this.todayBestRun, totalRun);
     this.todayMaxTower = Math.max(this.todayMaxTower, this.runParcelCount);
-    this.todayBestTowerUnits = Math.max(this.todayBestTowerUnits, this.runTowerUnits);
+    this.todayBestTowerUnits = Math.max(this.todayBestTowerUnits, this.runDeliveredUnits);
     this.todayRuns++;
     if (this.runDeliveries > 0) {
-      if (this.runCollisions === 0) this.todayCleanRuns++;
-      if (this.towerLostCount === 0) this.todayIntactRuns++;
     }
     const riderRank = getRiderRank(this.totalDeliveries).current;
     void leaderboard.submit({
       earnings: this.todayEarnings,
       tower: this.todayBestTowerUnits,
-      single: this.todayBestRun,
-      clean: this.todayCleanRuns,
-      intact: this.todayIntactRuns,
+      single: 0,
+      clean: 0,
+      intact: 0,
       level: riderRank.level,
       title: riderRank.title,
+      badge: this.getFiveHeartTier(),
     });
     this.showReceiptPoster = false;
 
     if (this.todayEarnings > 2380) {
-      this.showNotice('🎉 你已登顶【本地练习榜】第 1 名！');
+      this.showNotice('🎉 你已登顶【今日单王】第 1 名！');
     }
 
     if (this.levelPassed) {
@@ -7749,6 +8813,18 @@ export class GameCore {
       });
     }
 
+    if (this.levelPassed && !this.challengeMode && !this.isFestivalChallenge) {
+      for (const id of this.runSpecialNeighbors) this.addFamiliarity(id);
+    }
+    if (this.challengeMode === 'daily' && this.levelPassed && dailySystem.markChallengeDone()) {
+      this.coins += 120;
+      this.saveProgress();
+      this.showNotice('每日挑战完成 +120 金币');
+    }
+    if (this.challengeMode === 'endless') {
+      const best = platform.loadData<number>('endlessBest', 0);
+      if (totalRun > best) platform.saveData('endlessBest', totalRun);
+    }
     track('run_summary', {
       level: levelCfg.level,
       collisions: this.runCollisions,
@@ -7762,23 +8838,11 @@ export class GameCore {
       assist: this.assistBonusActive,
     });
 
-    if (this.isFestivalChallenge && this.activeFestival) {
-      const festivalRider = getRiderRank(this.totalDeliveries).current;
-      void leaderboard.submitFestival(
-        this.activeFestival,
-        totalRun,
-        festivalRider.level,
-        festivalRider.title
-      );
-    }
     if (this.challengeMode) {
-      const challengeRider = getRiderRank(this.totalDeliveries).current;
-      void leaderboard.submitChallenge(
-        this.challengeMode,
-        totalRun,
-        challengeRider.level,
-        challengeRider.title
-      );
+      if (this.challengeMode === 'endless') {
+        const endlessRider = getRiderRank(this.totalDeliveries).current;
+        void leaderboard.submitChallenge('endless', totalRun, endlessRider.level, endlessRider.title);
+      }
       track('challenge_finish', {
         mode: this.challengeMode,
         score: totalRun,
@@ -7788,7 +8852,51 @@ export class GameCore {
     }
 
     this.saveProgress();
+    if (!this.trackedFirstSettlement) {
+      this.trackedFirstSettlement = true;
+      track('onboard_first_settlement', {
+        sec: Math.round((Date.now() - this.sessionStartMs) / 1000),
+        level: this.getActiveLevelConfig().level,
+        passed: this.levelPassed,
+        deliveries: this.runDeliveries,
+      });
+    }
     this.stateManager.transitionTo('GAMEOVER');
+  }
+
+  /** +1 familiarity for a special order, only after a successful mainline run; 2/day per neighbour. */
+  private addFamiliarity(id: NeighborProfile['id']): void {
+    const nb = this.neighbors.find((n) => n.id === id);
+    if (!nb) return;
+    const today = todayKey();
+    if ((nb.familiarityDay ?? '') !== today) {
+      nb.familiarityDay = today;
+      nb.familiarityToday = 0;
+    }
+    if ((nb.familiarityToday ?? 0) >= 2) return;
+    const before = this.getHeartLevel(nb);
+    nb.familiarity = (nb.familiarity ?? 0) + 1;
+    nb.familiarityToday = (nb.familiarityToday ?? 0) + 1;
+    const after = this.getHeartLevel(nb);
+    if (after > before) this.showNotice(`${nb.name} 的好感提升了 ♥`);
+    track('familiarity_gain', {
+      neighbor: id,
+      value: nb.familiarity,
+      hearts: after,
+    });
+    this.saveProgress();
+  }
+
+  /** The single decision that cost the most this run, used for the settlement line. */
+  private getWorstDecisionTag(): string | null {
+    const options = [
+      { v: this.towerLostPenalty, t: `塔顶掉了 ${this.towerLostCount} 件` },
+      { v: this.runTimeoutPenalty, t: `超时 ${this.runExpired} 单` },
+      { v: this.runCargoLoss, t: `货损 ¥${Math.round(this.runCargoLoss)}` },
+      { v: this.runCollisions * 20, t: `碰撞 ${this.runCollisions} 次` },
+    ];
+    const worst = options.filter((o) => o.v > 0).sort((a, b) => b.v - a.v)[0];
+    return worst ? worst.t : null;
   }
 
   private getRunTotal(): number {
@@ -7886,6 +8994,7 @@ export class GameCore {
     if (this.state === 'PACKING') {
       this.handlePackingEnd(pos.x, pos.y, dist < 10 * sf);
     } else if (this.state === 'DRIVING') {
+      if (this.holdBrakePointer) this.contextBrakeTimer = Math.min(this.contextBrakeTimer, 0.12);
       this.holdAccelPointer = false;
       this.holdBrakePointer = false;
       if (!this.swipeHandled && dist < 14 * sf) {
@@ -8153,6 +9262,7 @@ export class GameCore {
       const r = this.getTowerTrayRect(i);
       if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
         this.dragTrayIdx = i;
+        this.packingTrayTouched = true;
         this.packing.selectedTrayIndex = i;
         this.packing.selectedPlacedIndex = null;
         platform.playSound('tap');
@@ -8221,6 +9331,33 @@ export class GameCore {
       return;
     }
 
+    // Mount slots (front hook / side rails / bed)
+    for (const slot of pk.mountRects) {
+      const r = slot.rect;
+      if (!(x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)) continue;
+      const existing = this.packing.getMount(slot.id);
+      if (existing) {
+        this.packing.unmount(slot.id);
+        platform.playSound('tap');
+        return;
+      }
+      const trayIdx = this.packing.selectedTrayIndex;
+      if (trayIdx === null) {
+        this.showGuide('先点下方包裹，再点挂载位', { icon: '🪝', tone: 'tip', target: r });
+        return;
+      }
+      const parcel = this.packing.tray[trayIdx];
+      const reason = parcel ? mountRejectionReason(parcel.type, slot.kind) : '这个件不能挂这里';
+      if (!parcel || reason) {
+        this.showGuide(reason ?? '这个件不能挂这里', { icon: '🚫', tone: 'blocked', target: r });
+        return;
+      }
+      if (this.packing.mountParcel(trayIdx, slot.id, slot.kind)) {
+        platform.playSound('tape');
+      }
+      return;
+    }
+
     // Drop a dragged tray parcel onto the tower stage.
     if (
       this.isDraggingParcel &&
@@ -8286,11 +9423,23 @@ export class GameCore {
       return;
     }
 
-    // L4+: one context-sensitive action button (horn / brake / boost).
+    // L4+: fixed brake (hold), horn and boost buttons. No context button decides for the player.
     const levelCfg = this.getActiveLevelConfig();
-    if (!levelCfg.isTutorial && Math.hypot(x - dl.contextX, y - dl.contextY) <= dl.contextHitRadius) {
-      this.triggerContextAction();
-      this.swipeHandled = true;
+    if (!levelCfg.isTutorial) {
+      const hit = (r: { x: number; y: number; w: number; h: number }, pad: number) =>
+        x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
+      if (hit(dl.brakeRect, dl.s(6))) {
+        this.holdBrakePointer = true;
+        this.contextBrakeTimer = Math.max(this.contextBrakeTimer, 0.6);
+        platform.playSound('brake');
+        this.swipeHandled = true;
+      } else if (hit(dl.hornRect, dl.s(4))) {
+        this.triggerHorn();
+        this.swipeHandled = true;
+      } else if (hit(dl.boostRect, dl.s(4))) {
+        this.triggerBoost();
+        this.swipeHandled = true;
+      }
     }
   }
 
@@ -8369,7 +9518,7 @@ export class GameCore {
     }
 
     // Tap left/right lanes to steer cleanly with one thumb
-    if (y < dl.contextY - dl.s(35)) {
+    if (y < dl.brakeRect.y - dl.s(30)) {
       if (x < dl.cx - dl.s(57.5)) {
         if (this.switchPlayerLane(-1)) platform.playSound('tap');
       } else if (x > dl.cx + dl.s(57.5)) {
@@ -8395,6 +9544,53 @@ export class GameCore {
     if (this.checkTutorialSkip(x, y)) return;
     if (this.state === 'LOBBY') {
       const ll = this.getLobbyLayout();
+      if (this.showMedalPanel) {
+        this.showMedalPanel = false;
+        platform.playSound('tap');
+        return;
+      }
+      if (this.showProfile) {
+        this.showProfile = false;
+        platform.playSound('tap');
+        return;
+      }
+      const greetingId = platform.loadData<string>('greetingNeighbor', '');
+      const greetingSeen = platform.loadData<boolean>('greetingSeen', true);
+      const gNb = this.neighbors.find((n) => n.id === greetingId);
+      if (gNb && !greetingSeen) {
+        const gr = this.getLobbyGreetingRect(ll);
+        if (x >= gr.x && x <= gr.x + gr.w && y >= gr.y && y <= gr.y + gr.h) {
+          const idx = this.neighbors.findIndex((n) => n.id === gNb.id);
+          this.codexSelectedIdx = idx;
+          this.codexPage = Math.max(0, Math.floor(idx / 4));
+          platform.saveData('greetingSeen', true);
+          this.state = 'CODEX';
+          platform.playSound('tap');
+          return;
+        }
+      }
+      // Rider profile: tap the rank pill in the top-left corner
+      if (
+        x >= ll.rankPillRect.x - ll.s(4) &&
+        x <= ll.rankPillRect.x + ll.rankPillRect.w + ll.s(4) &&
+        y >= ll.rankPillRect.y - ll.s(4) &&
+        y <= ll.rankPillRect.y + ll.rankPillRect.h + ll.s(4)
+      ) {
+        this.showProfile = true;
+        platform.playSound('tap');
+        return;
+      }
+      // Collection medal next to the rank pill: tap to preview tiers.
+      if (
+        x >= ll.rankPillRect.x + ll.rankPillRect.w + ll.s(4) &&
+        x <= ll.rankPillRect.x + ll.rankPillRect.w + ll.s(52) &&
+        y >= ll.rankPillRect.y - ll.s(4) &&
+        y <= ll.rankPillRect.y + ll.rankPillRect.h + ll.s(4)
+      ) {
+        this.showMedalPanel = true;
+        platform.playSound('tap');
+        return;
+      }
       // Mute button top-right
       if (
         x >= ll.muteRect.x - ll.s(2) &&
@@ -8412,9 +9608,17 @@ export class GameCore {
         y >= ll.festivalBtnRect.y - ll.s(4) &&
         y <= ll.festivalBtnRect.y + ll.festivalBtnRect.h + ll.s(4)
       ) {
+        if (this.maxUnlockedLevel < 4) {
+          this.showNotice('通过第 4 关解锁「玩法」');
+          platform.playSound('tap');
+          return;
+        }
         this.isFestivalChallenge = false;
         this.activeFestival = null;
-        this.showFestivalBoard = false;
+        void leaderboard.refreshChallengePercentile(
+          'endless',
+          platform.loadData<number>('endlessBest', 0)
+        );
         this.state = 'FESTIVAL_SELECT';
         platform.playSound('tap');
         return;
@@ -8452,8 +9656,6 @@ export class GameCore {
         y <= ll.challengeBtnRect.y + ll.challengeBtnRect.h + ll.s(4)
       ) {
         this.state = 'CHALLENGE';
-        void leaderboard.refreshChallenge('daily');
-        void leaderboard.refreshChallenge('endless');
         platform.playSound('tap');
         return;
       }
@@ -8471,12 +9673,16 @@ export class GameCore {
       if (y >= ll.dockY - ll.s(4) && y <= ll.dockY + ll.garageRect.h + ll.s(8)) {
         if (x >= ll.garageRect.x - ll.s(2) && x <= ll.garageRect.x + ll.garageRect.w + ll.s(2)) {
           this.state = 'GARAGE';
+          track('screen_open', { screen: 'garage' });
           platform.playSound('tap');
           return;
         }
         if (x >= ll.codexRect.x - ll.s(2) && x <= ll.codexRect.x + ll.codexRect.w + ll.s(2)) {
           this.state = 'CODEX';
           this.codexSelectedIdx = -1;
+          this.ensureWeeklyGift();
+          platform.saveData('greetingSeen', true);
+          track('screen_open', { screen: 'codex' });
           platform.playSound('tap');
           return;
         }
@@ -8485,7 +9691,9 @@ export class GameCore {
           x <= ll.leaderboardRect.x + ll.leaderboardRect.w + ll.s(2)
         ) {
           this.state = 'LEADERBOARD';
+          track('screen_open', { screen: 'leaderboard' });
           void leaderboard.refresh(this.leaderboardTab);
+          void leaderboard.refreshPercentile(this.leaderboardTab, this.getLeaderboardTabScore(this.leaderboardTab));
           platform.playSound('tap');
           return;
         }
@@ -8558,6 +9766,11 @@ export class GameCore {
       }
     } else if (this.state === 'CODEX') {
       const cl = this.getCodexLayout();
+      if (this.showCodexStory) {
+        this.showCodexStory = false;
+        platform.playSound('tap');
+        return;
+      }
       if (
         x >= cl.backRect.x - cl.s(2) &&
         x <= cl.backRect.x + cl.backRect.w + cl.s(4) &&
@@ -8568,9 +9781,9 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Three category tabs
+      // Four category tabs
       if (y >= cl.tabY - cl.s(2) && y <= cl.tabY + cl.tabH + cl.s(2)) {
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < 4; i++) {
           const tx = cl.tabStartX + i * (cl.tabW + cl.tabGap);
           if (x >= tx && x <= tx + cl.tabW) {
             this.codexPage = i;
@@ -8580,7 +9793,19 @@ export class GameCore {
           }
         }
       }
-      // Action pose pills inside selected neighbor bio strip
+      // Gift claim replaces the pose pills while a gift is available.
+      if (
+        this.codexSelectedIdx >= 0 &&
+        this.neighbors[this.codexSelectedIdx] &&
+        this.isNeighborUnlocked(this.neighbors[this.codexSelectedIdx]) &&
+        this.neighborGiftClaimable(this.neighbors[this.codexSelectedIdx]) &&
+        y >= cl.bioY + cl.bioH * 0.65 &&
+        y <= cl.bioY + cl.bioH
+      ) {
+        this.claimNeighborGifts(this.neighbors[this.codexSelectedIdx]);
+        return;
+      }
+      // Story + action pills inside selected neighbor bio strip
       if (
         this.codexSelectedIdx >= 0 &&
         this.neighbors[this.codexSelectedIdx] &&
@@ -8588,14 +9813,18 @@ export class GameCore {
         y >= cl.bioY + cl.bioH * 0.65 &&
         y <= cl.bioY + cl.bioH
       ) {
-        const modes: NpcActionMode[] = ['auto', 'wave', 'phone', 'signature'];
         const pillGap = cl.s(8);
         const pillPad = cl.s(14);
         const pillW = (cl.bioRect.w - pillPad * 2 - pillGap * 3) / 4;
-        for (let i = 0; i < modes.length; i++) {
+        const keys: string[] = ['story', 'wave', 'phone', 'signature'];
+        for (let i = 0; i < keys.length; i++) {
           const px = cl.bioRect.x + pillPad + i * (pillW + pillGap);
           if (x >= px && x <= px + pillW) {
-            this.codexActionMode = modes[i];
+            if (keys[i] === 'story') {
+              this.showCodexStory = true;
+            } else {
+              this.codexActionMode = keys[i] as NpcActionMode;
+            }
             platform.playSound('tap');
             return;
           }
@@ -8630,18 +9859,13 @@ export class GameCore {
       }
       // Leaderboard Tabs
       if (y >= lb.tabY - lb.s(2) && y <= lb.tabY + lb.tabH + lb.s(2)) {
-        const tabKeys: ('earnings' | 'tower' | 'single' | 'clean' | 'intact')[] = [
-          'earnings',
-          'tower',
-          'single',
-          'clean',
-          'intact',
-        ];
+        const tabKeys: ('earnings' | 'tower')[] = ['earnings', 'tower'];
         for (let idx = 0; idx < tabKeys.length; idx++) {
           const tx = lb.tabStartX + idx * (lb.tabW + lb.tabGap);
           if (x >= tx && x <= tx + lb.tabW) {
             this.leaderboardTab = tabKeys[idx];
             void leaderboard.refresh(this.leaderboardTab);
+            void leaderboard.refreshPercentile(this.leaderboardTab, this.getLeaderboardTabScore(this.leaderboardTab));
             platform.playSound('tap');
             return;
           }
@@ -8709,6 +9933,11 @@ export class GameCore {
         y >= pm.lobbyRect.y &&
         y <= pm.lobbyRect.y + pm.lobbyRect.h
       ) {
+        track('level_abandon', {
+          level: this.getActiveLevelConfig().level,
+          delivered: this.runDeliveries,
+          timeLeft: Math.round(this.drivingTime),
+        });
         this.state = 'LOBBY';
         platform.playSound('tap');
         return;
@@ -8786,8 +10015,11 @@ export class GameCore {
           this.currentLevel++;
           this.syncPhaseWithLevel();
           this.saveProgress();
+          this.startPicking();
+          return;
         }
-        this.startPicking();
+        track('same_shelf_retry', { level: this.getActiveLevelConfig().level });
+        this.startPicking(undefined, undefined, this.pickupSeed);
         return;
       }
       // Return to Lobby
@@ -8825,10 +10057,25 @@ export class GameCore {
         bought = true;
         platform.playSound('upgrade');
       } else {
-        this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
+        this.showNotice(`金币不足，还差 ${price - this.coins} `);
         return;
       }
     } else if (tab === 'vehicle') {
+      const vDef = VEHICLE_UPGRADES.find((v) => v.id === id);
+      if (vDef?.requiredFiveHearts) {
+        if (this.getFiveHeartCount() < vDef.requiredFiveHearts) {
+          this.showNotice(
+            `集齐 ${vDef.requiredFiveHearts} 位 5 心街坊解锁（当前 ${this.getFiveHeartCount()} 位）`
+          );
+          return;
+        }
+        if (!this.unlockedVehicles.includes(id)) this.unlockedVehicles.push(id);
+        this.currentVehicleId = id;
+        this.saveProgress();
+        platform.playSound('upgrade');
+        track('collection_equip', { kind: 'vehicle', id });
+        return;
+      }
       if (this.unlockedVehicles.includes(id)) {
         this.currentVehicleId = id;
         platform.playSound('tap');
@@ -8839,7 +10086,7 @@ export class GameCore {
         bought = true;
         platform.playSound('upgrade');
       } else {
-        this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
+        this.showNotice(`金币不足，还差 ${price - this.coins} `);
         return;
       }
     } else if (tab === 'accessory') {
@@ -8853,11 +10100,15 @@ export class GameCore {
         bought = true;
         platform.playSound('upgrade');
       } else {
-        this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
+        this.showNotice(`金币不足，还差 ${price - this.coins} `);
         return;
       }
     } else if (tab === 'skin') {
       const skinDef = SCOOTER_SKINS.find((s) => s.id === id);
+      if (skinDef?.streakReward && !this.unlockedSkins.includes(id)) {
+        this.showNotice('连续签到 7 天解锁限定涂装');
+        return;
+      }
       if (skinDef?.festivalId && !this.unlockedSkins.includes(id)) {
         this.showNotice(`完成「${getFestivalById(skinDef.festivalId)?.name ?? '节日'}」解锁限定涂装`);
         return;
@@ -8874,7 +10125,7 @@ export class GameCore {
         platform.playSound('upgrade');
         track('cosmetic_buy', { kind: 'scooter', id, price, coins: this.coins });
       } else {
-        this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
+        this.showNotice(`金币不足，还差 ${price - this.coins} `);
         return;
       }
     } else {
@@ -8895,7 +10146,7 @@ export class GameCore {
         platform.playSound('upgrade');
         track('cosmetic_buy', { kind: 'tower', id, price, coins: this.coins });
       } else {
-        this.showNotice(`金币不足，还差 ${price - this.coins} 🪙`);
+        this.showNotice(`金币不足，还差 ${price - this.coins} `);
         return;
       }
     }
@@ -8981,8 +10232,23 @@ export class GameCore {
       ctx.font = `bold ${vm.font(13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(this.lobbyNotice.text, vm.cx, toastY + toastH * 0.5, toastW - vm.s(20));
+      ResourceManager.drawText(ctx, this.lobbyNotice.text, vm.cx, toastY + toastH * 0.5, toastW - vm.s(20));
       ctx.restore();
+    }
+
+    // Anchored guidance callout (blocked actions / next-step tips)
+    if (this.guideBubble) {
+      const g = this.guideBubble;
+      const fadeIn = Math.min(1, (g.maxTimer - g.timer) * 6 + 0.25);
+      const fadeOut = Math.min(1, g.timer * 2.5);
+      if (g.target) this.renderTutorialTarget(ctx, g.target);
+      this.renderCoachCallout(ctx, {
+        text: g.text,
+        icon: g.icon,
+        tone: g.tone,
+        target: g.target,
+        alpha: fadeIn * fadeOut,
+      });
     }
   }
 
@@ -9000,6 +10266,7 @@ export class GameCore {
   }
 
   private renderLobby(ctx: CanvasRenderingContext2D): void {
+    this.ensureDailyGreeting();
     this.tutorialSkipHit = null;
     const ll = this.getLobbyLayout();
     const { w, h, cx, sceneShift, titleY, heroY, heroScale } = ll;
@@ -9053,47 +10320,60 @@ export class GameCore {
     ctx.font = `bold ${ll.font(11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       `★ Lv.${rank.level} ${rank.title} · ${this.totalDeliveries}单`,
       rk.x + ll.s(10),
       rk.y + rk.h * 0.5,
-      rk.w - ll.s(18)
+      rk.w - ll.s(24)
     );
-
-    const cp = ll.coinPillRect;
-    spriteManager.drawCelPanel(ctx, cp.x, cp.y, cp.w, cp.h, cp.h * 0.5, '#FFFBF0', '#EFE3CC', ll.lw(2.4));
+    ctx.textAlign = 'right';
     ctx.fillStyle = '#B45309';
-    ctx.textAlign = 'center';
-    ctx.fillText(`🪙 ${this.coins}`, cp.x + cp.w * 0.5, cp.y + cp.h * 0.5, cp.w - ll.s(10));
+    ResourceManager.drawText(ctx, '›', rk.x + rk.w - ll.s(7), rk.y + rk.h * 0.5);
 
+    // Collection medal: visible on the main screen as a flex.
+    {
+      const medalTier = this.getFiveHeartTier();
+      const mx = rk.x + rk.w + ll.s(6);
+      const mw = ll.s(42);
+      const mFill =
+        medalTier === 3 ? '#FACC15' : medalTier === 2 ? '#E2E8F0' : medalTier === 1 ? '#FDE68A' : '#E5E7EB';
+      spriteManager.drawCelPanel(
+        ctx,
+        mx,
+        rk.y,
+        mw,
+        rk.h,
+        rk.h * 0.5,
+        mFill,
+        medalTier > 0 ? '#B45309' : '#9CA3AF',
+        ll.lw(2)
+      );
+      ctx.fillStyle = medalTier > 0 ? '#7C2D12' : '#6B7280';
+      ctx.font = `bold ${ll.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, `♥${this.getFiveHeartCount()}`, mx + mw * 0.5, rk.y + rk.h * 0.5);
+    }
+
+    // Master sound toggle (top-right, always visible)
     const mr = ll.muteRect;
-    spriteManager.drawCelPanel(ctx, mr.x, mr.y, mr.w, mr.h, ll.s(12), '#FFFBF0', '#EFE3CC', ll.lw(2.4));
-    ctx.fillStyle = INK;
-    ctx.fillText(platform.getMuted() ? '🔇' : '🔊', mr.x + mr.w * 0.5, mr.y + mr.h * 0.5);
-
-    // Game title (kept above the art for branding)
-    ctx.save();
-    ctx.font = `900 ${ll.font(26, 18)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineWidth = ll.lw(5);
-    ctx.strokeStyle = INK;
-    ctx.strokeText('这单真装不下了', cx, titleY, ll.stageWidth - ll.s(28));
-    const titleGrad = ctx.createLinearGradient(0, titleY - ll.s(18), 0, titleY + ll.s(16));
-    titleGrad.addColorStop(0, '#FFFDF0');
-    titleGrad.addColorStop(1, '#FDE047');
-    ctx.fillStyle = titleGrad;
-    ctx.fillText('这单真装不下了', cx, titleY, ll.stageWidth - ll.s(28));
-    ctx.restore();
+    spriteManager.drawCelPanel(ctx, mr.x, mr.y, mr.w, mr.h, mr.w * 0.5, '#FFFBF0', '#EFE3CC', ll.lw(2.4));
+    ResourceManager.drawIcon(
+      ctx,
+      platform.getMuted() ? 'mute' : 'sound',
+      mr.x + mr.w * 0.5,
+      mr.y + mr.h * 0.5,
+      ll.s(8.5)
+    );
 
     // Festival + challenge are always visible from the first launch.
     const fb = ll.festivalBtnRect;
-    this.drawLobbyDockButton(ctx, fb.x, fb.y, fb.w, fb.h, 'festival', '节日事件', '#FEF08A', '#D97706');
+    this.drawLobbyDockButton(ctx, fb.x, fb.y, fb.w, fb.h, 'festival', '玩法', '#FEF08A', '#D97706');
     const activeFestival = getActiveFestival(
       new Date(),
       platform.loadData<string>('festivalOverride', '')
     );
-    if (activeFestival) {
+    if (activeFestival && this.maxUnlockedLevel >= 4) {
       const bx = fb.x + fb.w - ll.s(5);
       const by = fb.y + ll.s(5);
       ctx.fillStyle = '#DC2626';
@@ -9107,10 +10387,24 @@ export class GameCore {
       ctx.font = `bold ${ll.font(8, 7)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('!', bx, by + ll.s(0.5));
+      ResourceManager.drawText(ctx, '!', bx, by + ll.s(0.5));
     }
     const cb = ll.challengeBtnRect;
-    this.drawLobbyDockButton(ctx, cb.x, cb.y, cb.w, cb.h, 'challenge', '挑战', '#FCE7F3', '#DB2777');
+    this.drawLobbyDockButton(ctx, cb.x, cb.y, cb.w, cb.h, 'challenge', '每日挑战', '#FCE7F3', '#DB2777');
+
+    if (this.maxUnlockedLevel < 4) {
+      ctx.fillStyle = 'rgba(74, 44, 24, 0.48)';
+      ctx.beginPath();
+      ctx.roundRect(fb.x, fb.y, fb.w, fb.h, ll.s(12));
+      ctx.fill();
+      ctx.fillStyle = '#FFFDF5';
+      ctx.font = `900 ${ll.font(14, 11)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '🔒', fb.x + fb.w * 0.5, fb.y + fb.h * 0.38);
+      ctx.font = `bold ${ll.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '第4关解锁', fb.x + fb.w * 0.5, fb.y + fb.h * 0.66, fb.w - ll.s(8));
+    }
 
     // Centered Level & District Selector Pill pointing down onto main CTA
     const levelCfg = this.getActiveLevelConfig();
@@ -9144,10 +10438,10 @@ export class GameCore {
       ctx.font = `bold ${ll.font(14)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('◀', lp.x + ll.s(19), lp.y + lp.h * 0.5);
+      ResourceManager.drawText(ctx, '◀', lp.x + ll.s(19), lp.y + lp.h * 0.5);
 
       ctx.fillStyle = this.currentLevel < this.maxUnlockedLevel ? '#B45309' : 'rgba(140, 98, 57, 0.32)';
-      ctx.fillText('▶', lp.x + lp.w - ll.s(19), lp.y + lp.h * 0.5);
+      ResourceManager.drawText(ctx, '▶', lp.x + lp.w - ll.s(19), lp.y + lp.h * 0.5);
     }
 
     ctx.fillStyle = INK;
@@ -9155,7 +10449,7 @@ export class GameCore {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const stageTag = levelCfg.isTutorial ? '新手引导' : district.badgeText;
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       `第${levelCfg.level}关 · ${district.name} (${stageTag})`,
       cx,
       lp.y + lp.h * 0.36,
@@ -9163,7 +10457,7 @@ export class GameCore {
     );
     ctx.fillStyle = district.accentColor;
     ctx.font = `bold ${ll.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       `通关目标: 送达 ${levelCfg.goalDeliveries} 单`,
       cx,
       lp.y + lp.h * 0.74,
@@ -9176,7 +10470,6 @@ export class GameCore {
     ResourceManager.drawCandyButton(ctx, cr.x, cr.y, cr.w, cr.h, '准备接单', 'gold', ll.font(21, 15), false);
 
     // Symmetrical 3-Column Bottom Tool Dock, always available.
-    const unlockedCount = this.neighbors.filter((n) => this.isNeighborUnlocked(n)).length;
     const gr = ll.garageRect;
     const cdr = ll.codexRect;
     const lbr = ll.leaderboardRect;
@@ -9190,10 +10483,229 @@ export class GameCore {
       'codex',
       '街坊图鉴',
       '#FCE7F3',
-      '#DB2777',
-      `${unlockedCount}/${this.neighbors.length}`
+      '#DB2777'
     );
-    this.drawLobbyDockButton(ctx, lbr.x, lbr.y, lbr.w, lbr.h, 'leaderboard', '练习榜', '#FEF08A', '#D97706');
+    if (this.hasAnyCodexNotif()) {
+      ctx.fillStyle = '#DC2626';
+      ctx.strokeStyle = '#FFFDF5';
+      ctx.lineWidth = ll.lw(1.5);
+      ctx.beginPath();
+      ctx.arc(cdr.x + cdr.w - ll.s(8), cdr.y + ll.s(8), ll.s(5), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    this.drawLobbyDockButton(ctx, lbr.x, lbr.y, lbr.w, lbr.h, 'leaderboard', '今日单王', '#FEF08A', '#D97706');
+
+    const greetingId = platform.loadData<string>('greetingNeighbor', '');
+    const greetingSeen = platform.loadData<boolean>('greetingSeen', true);
+    const gNb = this.neighbors.find((n) => n.id === greetingId);
+    if (gNb && !greetingSeen) {
+      const gr = this.getLobbyGreetingRect(ll);
+      ResourceManager.drawCreamPanel(ctx, gr.x, gr.y, gr.w, gr.h, ll.s(16));
+      // Character-first greeting card, like the in-level doorstep theatre.
+      ResourceManager.drawNeighborCharacter(
+        ctx,
+        gr.x + ll.s(28),
+        gr.y + gr.h - ll.s(4),
+        gNb.id,
+        0.8,
+        true,
+        this.visualTime,
+        'wave',
+        0.3
+      );
+      ctx.fillStyle = '#7C4A21';
+      ctx.font = `900 ${ll.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ResourceManager.drawText(ctx, gNb.name, gr.x + ll.s(58), gr.y + ll.s(24), gr.w - ll.s(70));
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `${ll.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '“今天也来跑单呀？进来坐坐。”', gr.x + ll.s(58), gr.y + ll.s(44), gr.w - ll.s(70));
+      ctx.fillStyle = '#B45309';
+      ctx.font = `bold ${ll.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'right';
+      ResourceManager.drawText(ctx, '去图鉴看看 ›', gr.x + gr.w - ll.s(10), gr.y + gr.h - ll.s(9));
+    }
+
+    if (this.showMedalPanel) {
+      ctx.fillStyle = 'rgba(20, 12, 6, 0.62)';
+      ctx.fillRect(0, 0, ll.w, ll.h);
+      const mw = Math.min(ll.s(300), ll.stageWidth - ll.s(32));
+      const mh = ll.s(330);
+      const mx = ll.cx - mw * 0.5;
+      const my = ll.titleY + ll.s(40);
+      ResourceManager.drawCreamPanel(ctx, mx, my, mw, mh, ll.s(16));
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${ll.font(18, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '街坊勋章', ll.cx, my + ll.s(24));
+      ctx.fillStyle = '#8C6239';
+      ctx.font = `${ll.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '集齐 5 心街坊，档位自动提升', ll.cx, my + ll.s(42));
+
+      const tiers = [
+        { name: '铜', need: 5, tip: '+5%', fill: '#FDE68A' },
+        { name: '银', need: 10, tip: '+10%', fill: '#E2E8F0' },
+        { name: '金', need: 15, tip: '+15%', fill: '#FACC15' },
+      ];
+      const curTier = this.getFiveHeartTier();
+      tiers.forEach((t, i) => {
+        const ry = my + ll.s(64) + i * ll.s(62);
+        const active = curTier === i + 1;
+        ctx.fillStyle = active ? 'rgba(250, 204, 21, 0.18)' : '#FFFDF5';
+        ctx.strokeStyle = active ? '#B45309' : '#D6C7AE';
+        ctx.lineWidth = ll.lw(active ? 2 : 1.2);
+        ctx.beginPath();
+        ctx.roundRect(mx + ll.s(14), ry, mw - ll.s(28), ll.s(54), ll.s(10));
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = t.fill;
+        ctx.strokeStyle = '#B45309';
+        ctx.lineWidth = ll.lw(1.4);
+        ctx.beginPath();
+        ctx.arc(mx + ll.s(36), ry + ll.s(27), ll.s(12), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = INK;
+        ctx.font = `900 ${ll.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'left';
+        ResourceManager.drawText(ctx, `${t.name}章`, mx + ll.s(56), ry + ll.s(20));
+        ctx.fillStyle = '#6B4226';
+        ctx.font = `${ll.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, `${t.need} 位 5 心街坊 · 小费 ${t.tip}`, mx + ll.s(56), ry + ll.s(36), mw - ll.s(96));
+      });
+
+      ctx.fillStyle = '#B45309';
+      ctx.font = `bold ${ll.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      const nextNeed = curTier >= 3 ? '已满级' : `再 ${[5, 10, 15][curTier] - this.getFiveHeartCount()} 位升${['铜', '银', '金'][curTier]}`;
+      ResourceManager.drawText(
+        ctx,
+        `当前 ${this.getFiveHeartCount()}/15 位 5 心 · ${nextNeed}`,
+        ll.cx,
+        my + mh - ll.s(22)
+      );
+      ctx.fillStyle = '#A8835A';
+      ctx.font = `${ll.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '点击任意处关闭', ll.cx, my + mh - ll.s(8));
+    }
+
+    if (this.showProfile) this.renderProfileModal(ctx, ll);
+  }
+
+  private getLobbyGreetingRect(ll: ReturnType<GameCore['getLobbyLayout']>) {
+    const w = Math.min(ll.s(196), ll.stageWidth - ll.s(28));
+    return {
+      x: ll.festivalBtnRect.x,
+      y: ll.festivalBtnRect.y + ll.festivalBtnRect.h + ll.s(24),
+      w,
+      h: ll.s(86),
+    };
+  }
+
+  /** Rider profile popup opened from the top-left rank pill. */
+  private renderProfileModal(
+    ctx: CanvasRenderingContext2D,
+    ll: ReturnType<GameCore['getLobbyLayout']>
+  ): void {
+    const { current: rank, next } = getRiderRank(this.totalDeliveries);
+    const w = Math.min(ll.stageWidth - ll.s(36), ll.s(298));
+    const h = ll.s(288);
+    const x = ll.cx - w * 0.5;
+    const y = Math.max(ll.topPad + ll.s(40), (ll.h - h) * 0.42);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 12, 6, 0.55)';
+    ctx.fillRect(0, 0, ll.w, ll.h);
+    spriteManager.drawCelPanel(ctx, x, y, w, h, ll.s(18), '#FFFDF5', '#D9B98C', ll.lw(2.6));
+
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${ll.font(16, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '骑手档案', x + ll.s(18), y + ll.s(24));
+    ctx.fillStyle = '#8C6239';
+    ctx.textAlign = 'right';
+    ctx.font = `bold ${ll.font(14, 11)}px sans-serif`;
+    ResourceManager.drawText(ctx, '✕', x + w - ll.s(16), y + ll.s(24));
+
+    const avX = x + ll.s(40);
+    const avY = y + ll.s(66);
+    const avR = ll.s(22);
+    ctx.fillStyle = '#FACC15';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = ll.lw(2);
+    ctx.beginPath();
+    ctx.arc(avX, avY, avR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = INK;
+    ctx.font = `${ll.font(20, 15)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ResourceManager.drawText(ctx, '🛵', avX, avY + ll.s(1));
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${ll.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, `Lv.${rank.level} ${rank.title}`, x + ll.s(72), y + ll.s(58), w - ll.s(92));
+    ctx.fillStyle = '#8C6239';
+    ctx.font = `bold ${ll.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, `累计配送 ${this.totalDeliveries} 单`, x + ll.s(72), y + ll.s(77), w - ll.s(92));
+
+    const rows: [string, string][] = [
+      ['今日营收', `¥${this.todayEarnings}`],
+      ['今日单量', `${this.todayDeliveries} 单`],
+      ['最佳单局', `¥${this.bestReward}`],
+      ['金币余额', `${this.coins}`],
+    ];
+    let ry = y + ll.s(106);
+    rows.forEach(([label, val]) => {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `${ll.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, label, x + ll.s(18), ry, w * 0.55);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = INK;
+      ctx.font = `bold ${ll.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, val, x + w - ll.s(18), ry, w * 0.4);
+      ry += ll.s(24);
+    });
+
+    const barY = y + h - ll.s(60);
+    ctx.fillStyle = 'rgba(74, 44, 24, 0.12)';
+    ctx.beginPath();
+    ctx.roundRect(x + ll.s(18), barY, w - ll.s(36), ll.s(8), ll.s(4));
+    ctx.fill();
+    if (next) {
+      const span = Math.max(1, next.minDeliveries - rank.minDeliveries);
+      const ratio = Math.max(0, Math.min(1, (this.totalDeliveries - rank.minDeliveries) / span));
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.roundRect(x + ll.s(18), barY, (w - ll.s(36)) * ratio, ll.s(8), ll.s(4));
+      ctx.fill();
+      ctx.fillStyle = '#8C6239';
+      ctx.font = `bold ${ll.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ResourceManager.drawText(ctx, 
+        `距离 Lv.${next.level} ${next.title} 还差 ${Math.max(0, next.minDeliveries - this.totalDeliveries)} 单`,
+        ll.cx,
+        barY + ll.s(26),
+        w - ll.s(30)
+      );
+    } else {
+      ctx.fillStyle = '#15803D';
+      ctx.font = `bold ${ll.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ResourceManager.drawText(ctx, '已是最高等级', ll.cx, barY + ll.s(26));
+    }
+
+    ctx.fillStyle = '#B07A45';
+    ctx.font = `${ll.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ResourceManager.drawText(ctx, '点击任意处关闭', ll.cx, y + h - ll.s(10));
+    ctx.restore();
   }
 
   private drawLobbyDockButton(
@@ -9202,7 +10714,7 @@ export class GameCore {
     y: number,
     w: number,
     h: number,
-    kind: 'garage' | 'codex' | 'leaderboard' | 'festival' | 'challenge',
+    kind: 'garage' | 'codex' | 'leaderboard' | 'festival' | 'challenge' | 'daily',
     label: string,
     tint: string,
     accent: string,
@@ -9318,6 +10830,28 @@ export class GameCore {
       ctx.arc(4, -11, 4, 0, Math.PI * 2);
       ctx.fillStyle = '#FEF08A';
       ctx.fill();
+      ctx.stroke();
+    } else if (kind === 'daily') {
+      // Calendar + checkmark for the daily checklist
+      ctx.fillStyle = '#FFFDF5';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-12, -11, 24, 22, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#F59E0B';
+      ctx.fillRect(-12, -11, 24, 7);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-12, -11, 24, 7);
+      ctx.strokeStyle = '#16A34A';
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-6, 2);
+      ctx.lineTo(-1, 7);
+      ctx.lineTo(7, -2);
       ctx.stroke();
     } else if (kind === 'garage') {
       // Striped shop awning + wrench/scooter wheel motif
@@ -9465,7 +10999,7 @@ export class GameCore {
       ctx.font = `bold ${Math.max(8, Math.round(8.5 * sf))}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(badge, x + w - bw * 0.5 - 3 * sf, y + 3 * sf + bh * 0.52);
+      ResourceManager.drawText(ctx, badge, x + w - bw * 0.5 - 3 * sf, y + 3 * sf + bh * 0.52);
     }
 
     // Card title
@@ -9474,7 +11008,7 @@ export class GameCore {
     ctx.font = `bold ${labelPx}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, cx, y + h - bandH * 0.5, Math.max(20, w - 6 * sf));
+    ResourceManager.drawText(ctx, label, cx, y + h - bandH * 0.5, Math.max(20, w - 6 * sf));
     ctx.restore();
   }
 
@@ -9501,7 +11035,7 @@ export class GameCore {
     ctx.font = `bold ${pl.font(9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       `${levelCfg.isTutorial ? 'TUTORIAL' : 'STAGE'} · ${district.name}`,
       tk.x + pl.s(11),
       tk.y + hdrBand * 0.52,
@@ -9509,11 +11043,11 @@ export class GameCore {
     );
     ctx.fillStyle = INK;
     ctx.font = `bold ${pl.font(15, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(levelCfg.name, tk.x + pl.s(11), tk.y + hdrBand + (tk.h - hdrBand) * 0.5, tk.w - pl.s(22));
+    ResourceManager.drawText(ctx, levelCfg.name, tk.x + pl.s(11), tk.y + hdrBand + (tk.h - hdrBand) * 0.5, tk.w - pl.s(22));
     ctx.fillStyle = '#FFFDF5';
     ctx.font = `bold ${pl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'right';
-    ctx.fillText(`货架 ${box.towerWidth}宽×${box.towerHeight}高`, tk.x + tk.w - pl.s(10), tk.y + hdrBand * 0.52);
+    ResourceManager.drawText(ctx, `货架 ${box.towerWidth}宽×${box.towerHeight}高`, tk.x + tk.w - pl.s(10), tk.y + hdrBand * 0.52);
 
     // Level Tutorial / tower rule strip
     const rank = getRiderRank(this.totalDeliveries).current;
@@ -9541,7 +11075,7 @@ export class GameCore {
       const hintMsg = levelCfg.tutorialSteps
         ? levelCfg.tutorialSteps.pickup
         : `Lv.${rank.level} ${rank.title} · 目标${levelCfg.goalDeliveries}单 · 货架${box.towerWidth}宽×${box.towerHeight}高 · 急件${urgentOddsPct}%`;
-      ctx.fillText(hintMsg, pl.cx, tr.y + tr.h * 0.5, tr.w - pl.s(16));
+      ResourceManager.drawText(ctx, hintMsg, pl.cx, tr.y + tr.h * 0.5, tr.w - pl.s(16));
       this.tutorialSkipHit = null;
     }
 
@@ -9560,12 +11094,12 @@ export class GameCore {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = INK;
     ctx.font = `bold ${pl.font(15, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(`已选 ${this.pickup.count}/${this.pickup.maxSelect} 件`, fr.x + pl.s(14), fr.y + fr.h * 0.27, textMaxW);
+    ResourceManager.drawText(ctx, `已选 ${this.pickup.count}/${this.pickup.maxSelect} 件`, fr.x + pl.s(14), fr.y + fr.h * 0.27, textMaxW);
     ctx.fillStyle = '#8C6239';
     ctx.font = `bold ${pl.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(`预估运费 ¥${estimate}`, fr.x + pl.s(14), fr.y + fr.h * 0.53, textMaxW);
+    ResourceManager.drawText(ctx, `预估运费 ¥${estimate}`, fr.x + pl.s(14), fr.y + fr.h * 0.53, textMaxW);
     ctx.fillStyle = '#B45309';
-    ctx.fillText('⚡加急 / ★优先 高小费但超时扣钱', fr.x + pl.s(14), fr.y + fr.h * 0.77, textMaxW);
+    ResourceManager.drawText(ctx, '⚡加急 / ★优先 高小费但超时扣钱', fr.x + pl.s(14), fr.y + fr.h * 0.77, textMaxW);
 
     ResourceManager.drawCandyButton(
       ctx,
@@ -9638,44 +11172,62 @@ export class GameCore {
     const textX = artX + artW + vm.s(8);
     const textMaxW = Math.max(24, r.x + r.w - textX - vm.s(10));
 
-    // Texts
+    const padTop = r.y + vm.s(compact ? 8 : 10);
+    const hasChip = urgency !== 'normal' && r.h >= vm.s(52);
+    const chipH = Math.max(vm.s(12), Math.min(vm.s(16), r.h * 0.18));
+    const chipW = vm.s(ultraCompact ? 40 : compact ? 46 : 52);
+    const chipX = r.x + r.w - vm.s(8) - chipW;
+    const chipCY = padTop + chipH * 0.5;
+
+    // Urgency is a compact top-right chip so it never sits on top of the price line.
+    if (hasChip) {
+      const special = !!parcel.isSpecial;
+      ctx.fillStyle = special ? '#FEF3C7' : uProf.badgeBg;
+      ctx.strokeStyle = special ? '#B45309' : uProf.badgeBorder;
+      ctx.lineWidth = vm.lw(1.2);
+      ctx.beginPath();
+      ctx.roundRect(chipX, chipCY - chipH * 0.5, chipW, chipH, chipH * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = special ? '#92400E' : uProf.badgeText;
+      ctx.font = `bold ${vm.font(ultraCompact ? 7.5 : 8.5, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        special
+          ? urgency === 'express'
+            ? '♥加急'
+            : '♥优先'
+          : urgency === 'express'
+            ? '⚡加急'
+            : '★优先',
+        chipX + chipW * 0.5,
+        chipCY + vm.s(0.5)
+      );
+    }
+
+    // Name: reserved width leaves room for the urgency/special chips.
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = INK;
     ctx.font = `bold ${vm.font(ultraCompact ? 11 : compact ? 12 : 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(parcel.name, textX, r.y + r.h * (ultraCompact ? 0.24 : 0.23), Math.max(20, textMaxW - vm.s(12)));
+    const nameMaxW = hasChip ? Math.max(24, chipX - textX - vm.s(6)) : textMaxW;
+    ResourceManager.drawText(ctx, parcel.name, textX, padTop + vm.s(7), nameMaxW);
 
+    // Size · price
+    const priceY = padTop + vm.s(22);
     ctx.fillStyle = urgency === 'express' ? '#B91C1C' : '#8C6239';
     ctx.font = `bold ${vm.font(ultraCompact ? 9 : 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       `${parcel.w}×${parcel.h}格 · ¥${parcel.baseFee + parcel.tip}`,
       textX,
-      r.y + r.h * (ultraCompact ? 0.5 : 0.44),
+      priceY,
       textMaxW
     );
 
-    // Priority / Express urgency badge OR Parcel personality line
-    const tagY = r.y + r.h * 0.62;
-    const tagH = Math.max(vm.s(13), Math.min(vm.s(18), r.h * 0.19));
-    if (urgency !== 'normal' && r.h >= vm.s(56)) {
-      const tagW = Math.min(textMaxW, vm.s(ultraCompact ? 80 : 88));
-      ctx.fillStyle = uProf.badgeBg;
-      ctx.strokeStyle = uProf.badgeBorder;
-      ctx.lineWidth = vm.lw(1.3);
-      ctx.beginPath();
-      ctx.roundRect(textX, tagY - tagH * 0.5, tagW, tagH, tagH * 0.5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = uProf.badgeText;
-      ctx.font = `bold ${vm.font(ultraCompact ? 8 : 9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.fillText(
-        `${uProf.shortTag} 罚-¥${parcel.timeoutPenalty ?? 0}`,
-        textX + tagW * 0.5,
-        tagY + vm.s(0.5),
-        tagW - vm.s(4)
-      );
-    } else if (!ultraCompact) {
+    // Personality line only on tall cards; compact shelves stay clean.
+    if (!hasChip && !ultraCompact && r.h >= vm.s(96)) {
       const quipText =
         parcel.type === 'normal'
           ? PARCEL_NEEDS[parcel.type]
@@ -9687,6 +11239,8 @@ export class GameCore {
         long: '#FEF3C7',
         fan: '#E2E8F0',
       };
+      const tagY = priceY + vm.s(16);
+      const tagH = Math.max(vm.s(13), Math.min(vm.s(18), r.h * 0.19));
       const tagW = Math.min(textMaxW, Math.max(vm.s(52), quipText.length * vm.s(10) + vm.s(12)));
       ctx.fillStyle = tagColors[parcel.type];
       ctx.strokeStyle = 'rgba(74, 44, 24, 0.35)';
@@ -9698,27 +11252,29 @@ export class GameCore {
       ctx.fillStyle = INK;
       ctx.font = `bold ${vm.font(compact ? 8.5 : 9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(quipText, textX + tagW * 0.5, tagY + vm.s(0.5), tagW - vm.s(6));
+      ResourceManager.drawText(ctx, quipText, textX + tagW * 0.5, tagY + vm.s(0.5), tagW - vm.s(6));
     }
 
-    // Destination: where this parcel has to go (visible before the player commits)
+    // Destination at the bottom, with the timeout fine folded in.
     const dest = this.neighbors.find((n) => n.id === parcel.destId);
     if (dest) {
+      const fine = parcel.timeoutPenalty ? ` · 罚-${parcel.timeoutPenalty}` : '';
+      const crossDistrict = this.isCrossDistrictNeighbor(dest);
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#8C6239';
+      ctx.fillStyle = crossDistrict ? '#0F766E' : '#8C6239';
       ctx.font = `bold ${vm.font(ultraCompact ? 8 : 8.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(
-        `→ ${dest.dest} · ${parcel.customPatience ?? PARCEL_PATIENCE[parcel.type]}s`,
+      ResourceManager.drawText(ctx, 
+        `→ ${crossDistrict ? '老主顾来访' : dest.dest} · ${parcel.customPatience ?? PARCEL_PATIENCE[parcel.type]}s${fine}`,
         r.x + vm.s(10),
-        r.y + r.h - vm.s(ultraCompact ? 7 : 9),
-        r.w - vm.s(20)
+        r.y + r.h - vm.s(8),
+        r.w - vm.s(20) - (selected ? vm.s(18) : 0)
       );
     }
 
-    // Selected check
+    // Selected check: top-left over the art corner (the top-right belongs to the urgency chip).
     if (selected) {
       const chkR = vm.s(ultraCompact ? 8 : 10);
-      const cx = r.x + r.w - vm.s(ultraCompact ? 12 : 15);
+      const cx = r.x + vm.s(ultraCompact ? 12 : 15);
       const cy = r.y + vm.s(ultraCompact ? 12 : 15);
       ctx.fillStyle = '#16A34A';
       ctx.strokeStyle = '#FFFDF5';
@@ -9771,7 +11327,14 @@ export class GameCore {
 
   private getTowerSnapX(pointerX: number, parcel: ParcelInstance): number {
     const { centerX, unit } = this.getTowerLayout();
-    return this.packing.snapTowerX(parcel, (pointerX - centerX) / unit);
+    // Snap to the visible cell lattice (-max, -max+1, ... max) so a parcel always
+    // lines up with a grid column instead of straddling two columns.
+    const max = this.packing.getMaxTowerOffset(parcel);
+    if (max < 0) return 0;
+    const raw = (pointerX - centerX) / unit;
+    const clamped = Math.max(-max, Math.min(max, raw));
+    const steps = Math.round(clamped + max);
+    return -max + steps;
   }
 
   private placeSelectedTowerParcel(trayIdx: number, pointerX: number, notifyFailure = true): boolean {
@@ -9841,7 +11404,7 @@ export class GameCore {
 
     // Top ticket + timer only; the tower has its own summary strip.
     this.hudManager.renderPackingHUD(ctx, {
-      packingTime: this.packingTime,
+      packingTime: this.challengeMode ? this.packingTime : -1,
       freeCells: Math.max(0, limit - towerH),
       totalCells: limit,
       totalEstimate: stats.totalEstimate,
@@ -9853,31 +11416,8 @@ export class GameCore {
       topPad,
     });
 
-    // Coaching strip (tutorial hint replaces the static hint while active)
+    // Tutorial hint is deferred until after the bay so it stays on top.
     const packingTip = this.getTutorialHint();
-    if (packingTip) {
-      this.renderTutorialHint(ctx, packingTip);
-    } else {
-      const cr = pk.coachRect;
-      spriteManager.drawCelPanel(
-        ctx,
-        cr.x,
-        cr.y,
-        cr.w,
-        cr.h,
-        pk.s(10),
-        levelCfg.isTutorial ? '#DCFCE7' : '#FFFDF5',
-        levelCfg.isTutorial ? '#86EFAC' : '#EADBC0',
-        pk.lw(2.2)
-      );
-      ctx.fillStyle = levelCfg.isTutorial ? '#166534' : INK;
-      ctx.font = `bold ${pk.font(9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const coach = levelCfg.tutorialSteps?.packing ?? '点选包裹 → 点货架位置叠上去 · 轻点已放件可取下';
-      ctx.fillText(coach, cx, cr.y + cr.h * 0.5, cr.w - pk.s(12));
-      this.tutorialSkipHit = null;
-    }
 
     // Tower summary strip
     const com = this.packing.getCenterOfMass();
@@ -9891,16 +11431,16 @@ export class GameCore {
     ctx.font = `bold ${pk.font(11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     const count = this.packing.placed.length;
     const towerTxt = `塔高 ${towerH}/${limit} 格 · ${count} 件 · `;
-    ctx.fillText(towerTxt, smr.x + pk.s(10), smr.y + smr.h * 0.34);
+    ResourceManager.drawText(ctx, towerTxt, smr.x + pk.s(10), smr.y + smr.h * 0.34);
     const tw = ctx.measureText(towerTxt).width;
     ctx.fillStyle = balColor;
     ctx.font = `bold ${pk.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     const balTxt = Math.abs(comNorm) < 0.12 ? '重心居中' : comNorm < 0 ? '重心偏左' : '重心偏右';
-    ctx.fillText(balTxt, smr.x + pk.s(10) + tw, smr.y + smr.h * 0.34);
+    ResourceManager.drawText(ctx, balTxt, smr.x + pk.s(10) + tw, smr.y + smr.h * 0.34);
     ctx.fillStyle = '#15803D';
     ctx.textAlign = 'right';
     ctx.font = `bold ${pk.font(11)}px sans-serif`;
-    ctx.fillText(`预估 ¥${stats.totalEstimate}`, smr.x + smr.w - pk.s(10), smr.y + smr.h * 0.34);
+    ResourceManager.drawText(ctx, `预估 ¥${stats.totalEstimate}`, smr.x + smr.w - pk.s(10), smr.y + smr.h * 0.34);
 
     // Balance meter
     const barX = smr.x + pk.s(10);
@@ -9924,31 +11464,122 @@ export class GameCore {
     ctx.fill();
     ctx.stroke();
 
-    // ---------- TOWER STAGE ----------
+    // ---------- LOADING BAY ----------
     const { centerX, baseY, unit, platformW, towerTopY } = this.getTowerLayout();
     const towerSkin = this.getTowerSkin();
+    const bayX = pk.stageLeft + pk.s(8);
+    const bayW = pk.stageWidth - pk.s(16);
+    const bayY = pk.stageTop;
+    const bayH = pk.stageBottom - pk.stageTop;
+    const bayR = pk.s(16);
 
-    // Vertical guides + height limit
-    ctx.strokeStyle = 'rgba(74, 44, 24, 0.18)';
-    ctx.lineWidth = pk.lw(1);
-    ctx.setLineDash([pk.s(4), pk.s(5)]);
+    // Dedicated card that separates the cargo stage from the moving street backdrop.
+    ctx.save();
+    ctx.fillStyle = 'rgba(40, 22, 10, 0.20)';
     ctx.beginPath();
-    ctx.moveTo(centerX - platformW / 2, baseY);
-    ctx.lineTo(centerX - platformW / 2, towerTopY);
-    ctx.moveTo(centerX + platformW / 2, baseY);
-    ctx.lineTo(centerX + platformW / 2, towerTopY);
+    ctx.roundRect(bayX + pk.s(2), bayY + pk.s(4), bayW, bayH, bayR);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 249, 235, 0.96)';
+    ctx.strokeStyle = '#D9B98C';
+    ctx.lineWidth = pk.lw(2.4);
+    ctx.beginPath();
+    ctx.roundRect(bayX, bayY, bayW, bayH, bayR);
+    ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(220, 38, 38, 0.55)';
-    ctx.lineWidth = pk.lw(2);
+    ctx.strokeStyle = 'rgba(146, 64, 14, 0.14)';
+    ctx.lineWidth = pk.lw(1.2);
+    ctx.setLineDash([pk.s(5), pk.s(5)]);
     ctx.beginPath();
-    ctx.moveTo(centerX - platformW / 2 - pk.s(10), towerTopY);
-    ctx.lineTo(centerX + platformW / 2 + pk.s(10), towerTopY);
+    ctx.roundRect(
+      bayX + pk.s(6),
+      bayY + pk.s(6),
+      bayW - pk.s(12),
+      bayH - pk.s(12),
+      Math.max(pk.s(4), bayR - pk.s(4))
+    );
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = '#B91C1C';
-    ctx.font = `bold ${pk.font(9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.restore();
+
+    // Bay header: title, rack size, height limit.
+    ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.fillText('高度上限', centerX + platformW / 2 + pk.s(8), towerTopY + pk.s(2));
+    ctx.fillStyle = '#7C4A21';
+    ctx.font = `900 ${pk.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, '装载台', bayX + pk.s(12), bayY + pk.s(14));
+    ctx.fillStyle = '#B07A45';
+    ctx.font = `bold ${pk.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, 
+      `货架 ${this.packing.towerWidth} 宽 × ${limit} 高`,
+      bayX + pk.s(58),
+      bayY + pk.s(14),
+      bayW - pk.s(130)
+    );
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#B91C1C';
+    ctx.font = `900 ${pk.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, `限高 ${limit} 格`, bayX + bayW - pk.s(12), bayY + pk.s(14));
+
+    // Unit grid: restores the original "格子" mental model on the side view.
+    const gridX0 = centerX - platformW / 2;
+    for (let c = 0; c < this.packing.towerWidth; c++) {
+      for (let r = 0; r < limit; r++) {
+        const gx = gridX0 + c * unit;
+        const gy = baseY - (r + 1) * unit;
+        ctx.fillStyle = (c + r) % 2 === 0 ? 'rgba(146, 64, 14, 0.075)' : 'rgba(146, 64, 14, 0.13)';
+        ctx.strokeStyle = 'rgba(146, 64, 14, 0.22)';
+        ctx.lineWidth = pk.lw(1);
+        ctx.beginPath();
+        ctx.roundRect(gx + pk.s(1.5), gy + pk.s(1.5), unit - pk.s(3), unit - pk.s(3), pk.s(4));
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Selected parcel: paint the exact landing footprint so valid cells read at a glance.
+    const cellTrayIdx =
+      this.dragTrayIdx !== null ? this.dragTrayIdx : this.isDraggingParcel ? null : this.packing.selectedTrayIndex;
+    const cellParcel = cellTrayIdx !== null ? this.packing.tray[cellTrayIdx] : null;
+    if (cellParcel) {
+      const snapX = this.getTowerSnapX(this.pointerCurrent.x || centerX, cellParcel);
+      const fits = this.packing.canPlaceTower(cellParcel, snapX);
+      const landY = this.packing.getTowerLandingY(cellParcel, snapX);
+      ctx.save();
+      for (let c = 0; c < cellParcel.w; c++) {
+        for (let r = 0; r < cellParcel.h; r++) {
+          if (snapX + c < 0 || snapX + c >= this.packing.towerWidth) continue;
+          if (landY + r >= limit) continue;
+          const gx = gridX0 + (snapX + c) * unit;
+          const gy = baseY - (landY + r + 1) * unit;
+          ctx.fillStyle = fits ? 'rgba(22, 163, 74, 0.32)' : 'rgba(220, 38, 38, 0.26)';
+          ctx.strokeStyle = fits ? 'rgba(22, 163, 74, 0.95)' : 'rgba(220, 38, 38, 0.9)';
+          ctx.lineWidth = pk.lw(2.2);
+          ctx.beginPath();
+          ctx.roundRect(gx + pk.s(1.5), gy + pk.s(1.5), unit - pk.s(3), unit - pk.s(3), pk.s(5));
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Height-limit beam with hazard ticks.
+    ctx.save();
+    ctx.strokeStyle = 'rgba(220, 38, 38, 0.85)';
+    ctx.lineWidth = pk.lw(2.6);
+    ctx.beginPath();
+    ctx.moveTo(gridX0 - pk.s(8), towerTopY);
+    ctx.lineTo(gridX0 + platformW + pk.s(8), towerTopY);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(220, 38, 38, 0.30)';
+    ctx.lineWidth = pk.lw(1.4);
+    for (let hx = gridX0 - pk.s(2); hx < gridX0 + platformW + pk.s(4); hx += pk.s(11)) {
+      ctx.beginPath();
+      ctx.moveTo(hx, towerTopY - pk.s(6));
+      ctx.lineTo(hx + pk.s(5), towerTopY - pk.s(2));
+      ctx.stroke();
+    }
+    ctx.restore();
 
     // Platform / scooter rear & cargo rack design
     ctx.fillStyle = 'rgba(120, 53, 15, 0.35)';
@@ -9975,7 +11606,7 @@ export class GameCore {
     ctx.font = `bold ${pk.font(8)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('🛵 快递01', centerX, baseY + pk.s(1));
+    ResourceManager.drawText(ctx, '🛵 快递01', centerX, baseY + pk.s(1));
 
     ctx.fillStyle = 'rgba(74, 44, 24, 0.28)';
     ctx.beginPath();
@@ -10065,29 +11696,61 @@ export class GameCore {
       }
     });
 
-    if (towerH === 0) {
-      const zoneW = platformW - pk.s(16);
-      const zoneH = pk.s(52);
-      ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
-      ctx.strokeStyle = '#D97706';
-      ctx.lineWidth = pk.lw(2.2);
-      ctx.setLineDash([pk.s(5), pk.s(4)]);
-      ctx.beginPath();
-      ctx.roundRect(centerX - zoneW * 0.5, baseY - zoneH - pk.s(6), zoneW, zoneH, pk.s(10));
-      ctx.fill();
-      ctx.stroke();
-      ctx.setLineDash([]);
+    // LIFO pilot: number each parcel by its delivery order (top of the tower first).
+    if (levelCfg.mechanics.lifoTower && this.packing.placed.length > 0) {
+      const ordered = [...this.packing.placed].sort((a, b) => {
+        const ta = (a.y ?? 0) + a.parcel.h;
+        const tb = (b.y ?? 0) + b.parcel.h;
+        if (tb !== ta) return tb - ta;
+        if ((b.y ?? 0) !== (a.y ?? 0)) return (b.y ?? 0) - (a.y ?? 0);
+        return (b.x ?? 0) - (a.x ?? 0);
+      });
+      ordered.forEach((item, i) => {
+        const r = this.getTowerParcelRect(item);
+        const bx = r.x + pk.s(10);
+        const by = r.y + pk.s(10);
+        ctx.fillStyle = '#1D4ED8';
+        ctx.strokeStyle = '#FFFDF5';
+        ctx.lineWidth = pk.lw(1.4);
+        ctx.beginPath();
+        ctx.arc(bx, by, pk.s(8), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `900 ${pk.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, String(i + 1), bx, by + pk.s(0.5));
+      });
+    }
 
-      ctx.fillStyle = '#92400E';
-      ctx.font = `bold ${pk.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    if (towerH === 0 && !cellParcel) {
+      // Empty bay: pulse the bottom-row cells instead of covering the stage.
+      const pulse = 0.4 + 0.25 * Math.sin(this.visualTime * 4);
+      ctx.save();
+      ctx.setLineDash([pk.s(5), pk.s(4)]);
+      for (let c = 0; c < this.packing.towerWidth; c++) {
+        const gx = gridX0 + c * unit;
+        ctx.fillStyle = `rgba(74, 222, 128, ${0.08 + pulse * 0.10})`;
+        ctx.strokeStyle = `rgba(22, 163, 74, ${0.35 + pulse * 0.35})`;
+        ctx.lineWidth = pk.lw(2);
+        ctx.beginPath();
+        ctx.roundRect(gx + pk.s(3), baseY - unit + pk.s(3), unit - pk.s(6), unit - pk.s(6), pk.s(6));
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#15803D';
+      ctx.font = `bold ${pk.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('🛵 电动车货架 · 请在此叠放装车', centerX, baseY - zoneH * 0.5 - pk.s(6));
-
-      const bounceOffset = Math.sin(this.visualTime * 6) * pk.s(4);
-      ctx.fillStyle = '#D97706';
-      ctx.font = `bold ${pk.font(16)}px sans-serif`;
-      ctx.fillText('👇', centerX, baseY - zoneH - pk.s(18) + bounceOffset);
+      ResourceManager.drawText(ctx, 
+        '先点下方包裹，再点格子',
+        centerX,
+        baseY - Math.max(unit * 1.8, limit * unit * 0.5),
+        platformW + pk.s(80)
+      );
+      ctx.restore();
     }
 
     // Dragged parcel ghost / snap preview
@@ -10112,6 +11775,123 @@ export class GameCore {
       ctx.fill();
       ctx.stroke();
       ctx.restore();
+
+      // Finger occlusion: show a chip above the thumb while dragging.
+      if (this.isDraggingParcel) {
+        const fx = this.pointerCurrent.x;
+        const fy = this.pointerCurrent.y - pk.s(52);
+        ctx.save();
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = 'rgba(255, 253, 245, 0.9)';
+        ctx.strokeStyle = fits ? '#16A34A' : '#DC2626';
+        ctx.lineWidth = pk.lw(2);
+        ctx.beginPath();
+        ctx.roundRect(fx - pk.s(20), fy - pk.s(20), pk.s(40), pk.s(40), pk.s(12));
+        ctx.fill();
+        ctx.stroke();
+        ResourceManager.drawParcelArt(ctx, fx - pk.s(14), fy - pk.s(14), pk.s(28), pk.s(28), parcel, false, false);
+        ctx.setLineDash([pk.s(3), pk.s(4)]);
+        ctx.strokeStyle = fits ? 'rgba(22, 163, 74, 0.6)' : 'rgba(220, 38, 38, 0.55)';
+        ctx.lineWidth = pk.lw(1.4);
+        ctx.beginPath();
+        ctx.moveTo(fx, fy + pk.s(20));
+        ctx.lineTo(centerX + x * unit, py + ph);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+    }
+
+    // ---------- MOUNT SLOTS ----------
+    const mountSel =
+      this.packingTrayTouched && this.packing.selectedTrayIndex !== null
+        ? this.packing.tray[this.packing.selectedTrayIndex] ?? null
+        : null;
+    for (const slot of pk.mountRects) {
+      const mounted = this.packing.getMount(slot.id);
+      const def = MOUNT_SLOT_DEFS[slot.kind];
+      const r = slot.rect;
+      const eligible = !!mountSel && !mounted && parcelCanMount(mountSel.type, slot.kind);
+      const blockedSlot = !!mountSel && !mounted && !parcelCanMount(mountSel.type, slot.kind);
+      ctx.save();
+      spriteManager.drawCelPanel(
+        ctx,
+        r.x,
+        r.y,
+        r.w,
+        r.h,
+        pk.s(10),
+        mounted ? '#FEF3C7' : '#FFFDF5',
+        mounted ? '#D97706' : '#EADBC0',
+        pk.lw(2)
+      );
+      if (mounted) {
+        ResourceManager.drawParcelArt(
+          ctx,
+          r.x + pk.s(5),
+          r.y + pk.s(5),
+          pk.s(24),
+          pk.s(24),
+          mounted.parcel,
+          false,
+          false,
+          'happy'
+        );
+        ctx.fillStyle = '#92400E';
+        ctx.font = `bold ${pk.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, def.label, r.x + pk.s(32), r.y + r.h * 0.36, r.w - pk.s(36));
+        ctx.fillStyle = '#B45309';
+        ctx.font = `${pk.font(6.8, 6.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, '点此取下', r.x + pk.s(32), r.y + r.h * 0.68, r.w - pk.s(36));
+      } else {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#8C6239';
+        ctx.font = `${pk.font(13, 10)}px sans-serif`;
+        ResourceManager.drawText(ctx, def.icon, r.x + r.w * 0.5, r.y + r.h * 0.28);
+        ctx.font = `bold ${pk.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, def.label, r.x + r.w * 0.5, r.y + r.h * 0.56, r.w - pk.s(8));
+        ctx.fillStyle = '#B07A45';
+        ctx.font = `${pk.font(6.8, 6.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, def.hint, r.x + r.w * 0.5, r.y + r.h * 0.80, r.w - pk.s(8));
+      }
+
+      // Selection-aware affordance: eligible slots pulse green, blocked ones dim out.
+      if (eligible) {
+        const pulse = platform.getReducedMotion()
+          ? 0.6
+          : 0.55 + 0.35 * Math.sin(this.visualTime * 6);
+        ctx.strokeStyle = `rgba(22, 163, 74, ${pulse})`;
+        ctx.lineWidth = pk.lw(2.6);
+        ctx.beginPath();
+        ctx.roundRect(r.x - pk.s(2), r.y - pk.s(2), r.w + pk.s(4), r.h + pk.s(4), pk.s(12));
+        ctx.stroke();
+        ctx.fillStyle = '#16A34A';
+        ctx.beginPath();
+        ctx.arc(r.x + r.w - pk.s(10), r.y + pk.s(10), pk.s(8), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `900 ${pk.font(11, 9)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, '+', r.x + r.w - pk.s(10), r.y + pk.s(10));
+      } else if (blockedSlot) {
+        ctx.fillStyle = 'rgba(120, 113, 108, 0.28)';
+        ctx.beginPath();
+        ctx.roundRect(r.x, r.y, r.w, r.h, pk.s(10));
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(120, 113, 108, 0.8)';
+        ctx.lineWidth = pk.lw(2);
+        ctx.beginPath();
+        ctx.moveTo(r.x + pk.s(10), r.y + pk.s(10));
+        ctx.lineTo(r.x + pk.s(20), r.y + pk.s(20));
+        ctx.moveTo(r.x + pk.s(20), r.y + pk.s(10));
+        ctx.lineTo(r.x + pk.s(10), r.y + pk.s(20));
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // ---------- TRAY ----------
@@ -10122,8 +11902,8 @@ export class GameCore {
       ctx.font = `bold ${pk.font(11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(
-        stats.isFull ? '货塔已到上限！点击下方出发' : '剩下的件留在驿站，可以出发了',
+      ResourceManager.drawText(ctx, 
+        stats.isFull ? '装不下了！点击下方出发' : '剩下的件留在驿站，可以出发了',
         cx,
         tr.y + tr.h * 0.48,
         tr.w - pk.s(20)
@@ -10160,18 +11940,14 @@ export class GameCore {
           ctx.font = `bold ${pk.font(7.5, 7)}px sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(p.urgency === 'express' ? '⚡' : '★', r.x + pk.s(7.5), r.y + pk.s(6));
+          ResourceManager.drawText(ctx, p.urgency === 'express' ? '⚡' : '★', r.x + pk.s(7.5), r.y + pk.s(6));
         }
         ctx.fillStyle = INK;
         ctx.font = `bold ${pk.font(maxTray > 6 ? 7.5 : 9, 7.5)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'alphabetic';
-        ctx.fillText(`${p.w}×${p.h}`, r.x + r.w / 2, r.y + r.h + pk.s(10));
+        ResourceManager.drawText(ctx, `${p.w}×${p.h}`, r.x + r.w / 2, r.y + r.h + pk.s(10));
       }
-      ctx.fillStyle = '#8C6239';
-      ctx.font = `${pk.font(8.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'right';
-      ctx.fillText('轻点货架放下 · 轻点已放件取下', tr.x + tr.w - pk.s(10), tr.y + tr.h - pk.s(5));
     }
 
     // Bottom actions
@@ -10191,6 +11967,7 @@ export class GameCore {
     );
 
     this.renderTutorialOverlay(ctx);
+    if (packingTip) this.renderTutorialHint(ctx, packingTip);
   }
 
   // ==================== GUOCHAO 3-LANE TRACK SYSTEM ====================
@@ -10307,14 +12084,14 @@ export class GameCore {
       ctx.fillStyle = '#FFFDF5';
       ctx.font = `bold ${vm.font(8, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('鲜鱼', ws(48), dockPropY + ws(20));
+      ResourceManager.drawText(ctx, '鲜鱼', ws(48), dockPropY + ws(20));
       ctx.fillStyle = '#E0F2FE';
       ctx.fillRect(ws(72), dockPropY + ws(28), ws(12), ws(12));
 
       ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
       ctx.font = `bold ${vm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText('江边码头', ws(10), hz + ws(132));
+      ResourceManager.drawText(ctx, '江边码头', ws(10), hz + ws(132));
     } else {
       const tint = ctx.createLinearGradient(0, 0, 0, h);
       tint.addColorStop(0, 'rgba(120, 63, 4, 0.2)');
@@ -10347,7 +12124,7 @@ export class GameCore {
       ctx.fillStyle = 'rgba(253, 230, 138, 0.85)';
       ctx.font = `bold ${vm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'right';
-      ctx.fillText('山城站', w - ws(10), hz + ws(98));
+      ResourceManager.drawText(ctx, '山城站', w - ws(10), hz + ws(98));
 
       // Distant train + platform crowd
       const trainW = Math.min(w * 0.7, ws(218));
@@ -10554,7 +12331,7 @@ export class GameCore {
         ctx.font = `bold ${dl.font(10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(this.weatherAlert.text, dl.cx, wy + wh * 0.5, ww - dl.s(16));
+        ResourceManager.drawText(ctx, this.weatherAlert.text, dl.cx, wy + wh * 0.5, ww - dl.s(16));
         ctx.restore();
       }
     }
@@ -10573,7 +12350,7 @@ export class GameCore {
       ctx.font = `bold ${dl.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`🛡 起步安全区 · 无路障 ${safeRem.toFixed(1)}s`, dl.cx, sy + sh * 0.5, sw - dl.s(12));
+      ResourceManager.drawText(ctx, `🛡 起步安全区 · 无路障 ${safeRem.toFixed(1)}s`, dl.cx, sy + sh * 0.5, sw - dl.s(12));
       ctx.restore();
     } else if (
       this.departCountdown <= 0 &&
@@ -10599,7 +12376,7 @@ export class GameCore {
         ctx.font = `bold ${dl.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(tutText, dl.cx, ty + th * 0.5, tw - dl.s(16));
+        ResourceManager.drawText(ctx, tutText, dl.cx, ty + th * 0.5, tw - dl.s(16));
         ctx.restore();
         this.tutorialSkipHit = null;
       }
@@ -10618,53 +12395,104 @@ export class GameCore {
       ctx.globalAlpha = alpha;
       ResourceManager.drawCreamPanel(ctx, gx, gy, gw, gh, dl.s(14));
 
-      if (gate.left) {
-        const leftSecs = this.orderPatienceSec(gate.left.orderId);
-        const leftUrgency = gate.left.urgency ?? 'normal';
-        const leftPrefix = leftUrgency === 'express' ? '⚡加急 ' : leftUrgency === 'priority' ? '★优先 ' : '';
-        ctx.textAlign = 'left';
-        ctx.fillStyle = leftUrgency === 'express' ? '#DC2626' : INK;
-        ctx.font = `bold ${dl.font(14, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.fillText(`← ${leftPrefix}${gate.left.customerName || gate.left.label}`, gx + dl.s(14), gy + gh * 0.38, sideColW);
-        ctx.fillStyle = leftSecs <= 6 || leftUrgency === 'express' ? '#DC2626' : '#8C6239';
-        ctx.font = `bold ${dl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        const fineTxt = gate.left.timeoutPenalty ? ` 罚-¥${gate.left.timeoutPenalty}` : '';
-        ctx.fillText(`${gate.left.parcelName} ¥${gate.left.reward} · ${leftSecs}s${fineTxt}`, gx + dl.s(14), gy + gh * 0.69, sideColW);
-      }
-      if (gate.right) {
-        const rightSecs = this.orderPatienceSec(gate.right.orderId);
-        const rightUrgency = gate.right.urgency ?? 'normal';
-        const rightPrefix = rightUrgency === 'express' ? '⚡加急 ' : rightUrgency === 'priority' ? '★优先 ' : '';
-        ctx.textAlign = 'right';
-        ctx.fillStyle = rightUrgency === 'express' ? '#DC2626' : INK;
-        ctx.font = `bold ${dl.font(14, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.fillText(`${rightPrefix}${gate.right.customerName || gate.right.label} →`, gx + gw - dl.s(14), gy + gh * 0.38, sideColW);
-        ctx.fillStyle = rightSecs <= 6 || rightUrgency === 'express' ? '#DC2626' : '#8C6239';
-        ctx.font = `bold ${dl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        const fineTxt = gate.right.timeoutPenalty ? ` 罚-¥${gate.right.timeoutPenalty}` : '';
-        ctx.fillText(`${gate.right.parcelName} ¥${gate.right.reward} · ${rightSecs}s${fineTxt}`, gx + gw - dl.s(14), gy + gh * 0.69, sideColW);
-      }
+      const singleGate = !gate.left || !gate.right;
+      const pendingCount = this.activeDeliveryOrders.filter((o) => !o.delivered && !o.atRisk).length;
 
-      // Divider between the two doors
-      ctx.strokeStyle = 'rgba(74, 44, 24, 0.22)';
-      ctx.lineWidth = dl.lw(1.5);
-      ctx.setLineDash([dl.s(3), dl.s(4)]);
-      ctx.beginPath();
-      ctx.moveTo(dl.cx, gy + dl.s(10));
-      ctx.lineTo(dl.cx, gy + gh - dl.s(14));
-      ctx.stroke();
-      ctx.setLineDash([]);
+      if (singleGate) {
+        // Only one door: fill the whole card instead of leaving half of it blank.
+        const only = (gate.left ?? gate.right)!;
+        const lane = only.lane;
+        const arrow = lane === 0 ? '←' : '→';
+        const secs = this.orderPatienceSec(only.orderId);
+        const urgency = only.urgency ?? 'normal';
+        const prefix = urgency === 'express' ? '⚡加急 ' : urgency === 'priority' ? '★优先 ' : '';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = urgency === 'express' ? '#DC2626' : INK;
+        ctx.font = `bold ${dl.font(15, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, 
+          `${arrow} ${prefix}${only.customerName || only.label}`,
+          gx + gw * 0.5,
+          gy + gh * 0.38,
+          gw - dl.s(24)
+        );
+        ctx.fillStyle = secs <= 6 || urgency === 'express' ? '#DC2626' : '#8C6239';
+        ctx.font = `bold ${dl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const fineTxt = only.timeoutPenalty ? ` 罚-¥${only.timeoutPenalty}` : '';
+        ResourceManager.drawText(ctx, 
+          `${only.parcelName} ¥${only.reward} · ${secs}s${fineTxt}`,
+          gx + gw * 0.5,
+          gy + gh * 0.64,
+          gw - dl.s(24)
+        );
+      } else {
+        if (gate.left) {
+          const leftSecs = this.orderPatienceSec(gate.left.orderId);
+          const leftUrgency = gate.left.urgency ?? 'normal';
+          const leftPrefix = leftUrgency === 'express' ? '⚡加急 ' : leftUrgency === 'priority' ? '★优先 ' : '';
+          ctx.textAlign = 'left';
+          ctx.fillStyle = leftUrgency === 'express' ? '#DC2626' : INK;
+          ctx.font = `bold ${dl.font(14, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ResourceManager.drawText(ctx, `← ${leftPrefix}${gate.left.customerName || gate.left.label}`, gx + dl.s(14), gy + gh * 0.38, sideColW);
+          ctx.fillStyle = leftSecs <= 6 || leftUrgency === 'express' ? '#DC2626' : '#8C6239';
+          ctx.font = `bold ${dl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          const fineTxt = gate.left.timeoutPenalty ? ` 罚-¥${gate.left.timeoutPenalty}` : '';
+          ResourceManager.drawText(ctx, `${gate.left.parcelName} ¥${gate.left.reward} · ${leftSecs}s${fineTxt}`, gx + dl.s(14), gy + gh * 0.69, sideColW);
+        }
+        if (gate.right) {
+          const rightSecs = this.orderPatienceSec(gate.right.orderId);
+          const rightUrgency = gate.right.urgency ?? 'normal';
+          const rightPrefix = rightUrgency === 'express' ? '⚡加急 ' : rightUrgency === 'priority' ? '★优先 ' : '';
+          ctx.textAlign = 'right';
+          ctx.fillStyle = rightUrgency === 'express' ? '#DC2626' : INK;
+          ctx.font = `bold ${dl.font(14, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ResourceManager.drawText(ctx, `${rightPrefix}${gate.right.customerName || gate.right.label} →`, gx + gw - dl.s(14), gy + gh * 0.38, sideColW);
+          ctx.fillStyle = rightSecs <= 6 || rightUrgency === 'express' ? '#DC2626' : '#8C6239';
+          ctx.font = `bold ${dl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          const fineTxt = gate.right.timeoutPenalty ? ` 罚-¥${gate.right.timeoutPenalty}` : '';
+          ResourceManager.drawText(ctx, `${gate.right.parcelName} ¥${gate.right.reward} · ${rightSecs}s${fineTxt}`, gx + gw - dl.s(14), gy + gh * 0.69, sideColW);
+        }
+
+        // Divider between the two doors
+        ctx.strokeStyle = 'rgba(74, 44, 24, 0.22)';
+        ctx.lineWidth = dl.lw(1.5);
+        ctx.setLineDash([dl.s(3), dl.s(4)]);
+        ctx.beginPath();
+        ctx.moveTo(dl.cx, gy + dl.s(10));
+        ctx.lineTo(dl.cx, gy + gh - dl.s(14));
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       ctx.fillStyle = '#8C6239';
       ctx.font = `bold ${dl.font(8.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      const singleGate = !gate.left || !gate.right;
-      ctx.fillText(
-        singleGate ? '最后一单 · 走对应车道送达' : '左右变道送货 · 中间跳过',
-        dl.cx,
-        gy + gh - dl.s(5)
-      );
+      let hint = '左右变道送货 · 中间跳过';
+      if (singleGate) {
+        const lane = (gate.left ?? gate.right)!.lane;
+        hint =
+          pendingCount <= 1
+            ? '最后一单 · 走对应车道送达'
+            : `变道到${lane === 0 ? '左' : '右'}侧门面 · 还有 ${pendingCount} 单`;
+      }
+      ResourceManager.drawText(ctx, hint, dl.cx, gy + gh - dl.s(5));
       ctx.restore();
+    }
+
+    // --- Current target chip: keeps the next drop-off visible between gates ---
+    if (
+      !gate &&
+      !this.doorstep &&
+      this.departCountdown <= 0 &&
+      !this.pendingPickup.active &&
+      !this.getTutorialHint()
+    ) {
+      this.renderTargetChip(ctx);
+    }
+
+    // Rear-view cargo window + one-off first-delivery ribbon
+    if (this.departCountdown <= 0) {
+      this.renderCargoWindow(ctx);
+      this.renderFirstDeliveryRibbon(ctx);
     }
 
     // 5-second departure countdown + route guidance map overlay
@@ -10705,7 +12533,7 @@ export class GameCore {
       ctx.font = `bold ${dl.font(8.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`🚪 ${d.landmarkLabel} · ${d.storyTitle}`, badgeX + badgeW * 0.5, dy + dl.s(14.8), badgeW - dl.s(8));
+      ResourceManager.drawText(ctx, `🚪 ${d.landmarkLabel} · ${d.storyTitle}`, badgeX + badgeW * 0.5, dy + dl.s(14.8), badgeW - dl.s(8));
 
       // Customer portrait at doorstep: waves on arrival, signature pose on unbox beat
       ResourceManager.drawNeighborCharacter(
@@ -10722,7 +12550,7 @@ export class GameCore {
       ctx.textAlign = 'left';
       ctx.fillStyle = INK;
       ctx.font = `bold ${dl.font(12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(
+      ResourceManager.drawText(ctx, 
         isUnboxBeat ? `${d.name} · 开箱现场` : `${d.name} 签收了${d.parcelName}`,
         badgeX,
         dy + dh * 0.49,
@@ -10738,20 +12566,20 @@ export class GameCore {
             : '✨ 惊喜!';
         ctx.fillStyle = d.unboxOutcome === 'oops' ? '#DC2626' : '#B45309';
         ctx.font = `bold ${dl.font(10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.fillText(`${outcomeTag} ${d.unboxLine}`, badgeX, dy + dh * 0.76, dw - dl.s(84));
+        ResourceManager.drawText(ctx, `${outcomeTag} ${d.unboxLine}`, badgeX, dy + dh * 0.76, dw - dl.s(84));
       } else {
         ctx.fillStyle = '#6B4226';
         ctx.font = `${dl.font(10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.fillText(`“${d.line}”`, badgeX, dy + dh * 0.76, dw - dl.s(84));
+        ResourceManager.drawText(ctx, `“${d.line}”`, badgeX, dy + dh * 0.76, dw - dl.s(84));
       }
 
       ctx.textAlign = 'right';
       ctx.fillStyle = '#15803D';
       ctx.font = `bold ${dl.font(14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(`+¥${d.payout}`, dx + dw - dl.s(12), dy + dl.s(18));
+      ResourceManager.drawText(ctx, `+¥${d.payout}`, dx + dw - dl.s(12), dy + dl.s(18));
       ctx.fillStyle = '#8C6239';
       ctx.font = `bold ${dl.font(8.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(d.door || '已签收', dx + dw - dl.s(12), dy + dl.s(35));
+      ResourceManager.drawText(ctx, d.door || '已签收', dx + dw - dl.s(12), dy + dl.s(35));
       ctx.restore();
     }
 
@@ -10772,7 +12600,7 @@ export class GameCore {
         ctx.font = `bold ${dl.font(15, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`🖐 点屏幕扑救！(${this.towerDrop.parcel.name})`, dl.cx, tdy + tdh * 0.38, tdw - dl.s(16));
+        ResourceManager.drawText(ctx, `🖐 点屏幕扑救！(${this.towerDrop.parcel.name})`, dl.cx, tdy + tdh * 0.38, tdw - dl.s(16));
         // Rescue countdown bar
         const barW = tdw - dl.s(40);
         ctx.fillStyle = 'rgba(74, 44, 24, 0.25)';
@@ -10798,14 +12626,14 @@ export class GameCore {
       ctx.font = `bold ${dl.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`🎉 ${festivalRun.name} · 目标 5 单`, dl.cx, topBadgeY + topBadgeH * 0.5, topBadgeW - dl.s(12));
+      ResourceManager.drawText(ctx, `🎉 ${festivalRun.name} · 目标 5 单`, dl.cx, topBadgeY + topBadgeH * 0.5, topBadgeW - dl.s(12));
     } else if (this.challengeMode) {
       spriteManager.drawCelPanel(ctx, topBadgeX, topBadgeY, topBadgeW, topBadgeH, topBadgeH * 0.5, '#FCE7F3', '#DB2777', dl.lw(1.8));
       ctx.fillStyle = '#9D174D';
       ctx.font = `bold ${dl.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(
+      ResourceManager.drawText(ctx, 
         this.challengeMode === 'daily'
           ? '🎯 每日挑战 · 目标 5 单'
           : '🏁 无尽冲分 · 时间随送达增加',
@@ -10821,7 +12649,7 @@ export class GameCore {
         ctx.font = `bold ${dl.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(
+        ResourceManager.drawText(ctx, 
           special.specialMechanic === 'crosswind'
             ? '🌊 码头横风 · 路面湿滑'
             : '⛰ 山城坡道 · 重心漂移',
@@ -10849,7 +12677,7 @@ export class GameCore {
       ctx.font = `bold ${dl.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`排队中 ${queued.length} 单 · 下一单：${next.customerName}（耐心未开始）`, dl.cx, qy + qh * 0.5, qw - dl.s(14));
+      ResourceManager.drawText(ctx, `排队中 ${queued.length} 单 · 下一单：${next.customerName}（耐心未开始）`, dl.cx, qy + qh * 0.5, qw - dl.s(14));
     }
 
     if (this.assistBonusActive && this.departCountdown <= 0) {
@@ -10861,7 +12689,7 @@ export class GameCore {
       ctx.font = `bold ${dl.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('💪 熟练加成 · 本局 +5s', dl.cx, ay + ah * 0.5);
+      ResourceManager.drawText(ctx, '💪 熟练加成 · 本局 +5s', dl.cx, ay + ah * 0.5);
     }
 
     // Optional spare strap pill button above brake circle
@@ -10885,52 +12713,99 @@ export class GameCore {
       ResourceManager.drawCandyButton(ctx, rr.x, rr.y, rr.w, rr.h, '🎬 修车保货', 'green', dl.font(10.5, 9), false);
     }
 
-    // Auto-cruise + one context-sensitive action (L4+).
-    const showContext = !levelCfg.isTutorial;
-    if (showContext) {
-      const cx = dl.contextX;
-      const cy = dl.contextY;
-      const r = dl.contextRadius;
-      const action = this.getContextAction();
-      const actionColor =
-        this.crashTimer > 0 ? '#F87171' : action === 'horn' ? '#FACC15' : action === 'brake' ? '#F87171' : '#4ADE80';
+    // Fixed driving controls (L4+): brake is always the primary thumb button.
+    const showControls = !levelCfg.isTutorial;
+    const drawRoundBtn = (
+      bcx: number,
+      bcy: number,
+      br: number,
+      label: string,
+      sub: string,
+      color: string,
+      pressed: boolean
+    ) => {
       ctx.fillStyle = 'rgba(74, 44, 24, 0.3)';
       ctx.beginPath();
-      ctx.arc(cx, cy + dl.s(4), r, 0, Math.PI * 2);
+      ctx.arc(bcx, bcy + dl.s(4), br, 0, Math.PI * 2);
       ctx.fill();
-
       ctx.fillStyle = '#FFFDF5';
       ctx.strokeStyle = INK;
       ctx.lineWidth = dl.lw(3);
       ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.arc(bcx, bcy, br, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-
-      ctx.fillStyle = actionColor;
+      ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(4, r - dl.s(7)), 0, Math.PI * 2);
+      ctx.arc(bcx, bcy, Math.max(4, br - dl.s(6)), 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = 'rgba(74, 44, 24, 0.35)';
       ctx.lineWidth = dl.lw(2);
       ctx.stroke();
+      if (pressed) {
+        ctx.fillStyle = 'rgba(255, 253, 245, 0.35)';
+        ctx.beginPath();
+        ctx.arc(bcx, bcy, Math.max(4, br - dl.s(6)), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = INK;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const big = br > dl.s(32);
+      ctx.font = `bold ${dl.font(big ? 15 : 10, big ? 11 : 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, label, bcx, bcy - (sub ? dl.s(3) : 0));
+      if (sub) {
+        ctx.font = `bold ${dl.font(7.5, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, sub, bcx, bcy + dl.s(14));
+      }
+    };
+
+    if (showControls) {
+      drawRoundBtn(dl.brakeCx, dl.brakeCy, dl.brakeR, '刹车', '长按', '#DC2626', this.holdBrakePointer);
+      drawRoundBtn(dl.hornCx, dl.hornCy, dl.hornR, '喇叭', '', '#F59E0B', false);
+      drawRoundBtn(dl.boostCx, dl.boostCy, dl.boostR, '冲刺', '', '#16A34A', this.contextBoostTimer > 0);
 
       if (this.contextCooldown > 0) {
         const ready = 1 - Math.min(1, this.contextCooldown / 1.1);
         ctx.strokeStyle = '#FFFDF5';
         ctx.lineWidth = dl.lw(4);
         ctx.beginPath();
-        ctx.arc(cx, cy, Math.max(4, r - dl.s(3)), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ready);
+        ctx.arc(
+          dl.boostCx,
+          dl.boostCy,
+          Math.max(4, dl.boostR - dl.s(3)),
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * ready
+        );
         ctx.stroke();
       }
 
-      ctx.fillStyle = INK;
-      ctx.font = `bold ${dl.font(14, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(this.getContextActionLabel(), cx, cy - dl.s(2));
-      ctx.font = `bold ${dl.font(7.5, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText('情境键', cx, cy + dl.s(17));
+      // Suggestion pill: it tells, it never acts.
+      const hint = this.getContextHint();
+      if (hint) {
+        const pw = dl.s(126);
+        const ph = dl.s(26);
+        const px = dl.brakeCx - dl.s(170);
+        const py = dl.boostRect.y - dl.s(34);
+        ResourceManager.drawCreamPanel(ctx, px, py, pw, ph, dl.s(13));
+        ctx.strokeStyle = '#D97706';
+        ctx.lineWidth = dl.lw(1.5);
+        ctx.beginPath();
+        ctx.roundRect(px, py, pw, ph, dl.s(13));
+        ctx.stroke();
+        ctx.fillStyle = '#B45309';
+        ctx.font = `bold ${dl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, `建议 · ${hint}`, px + pw * 0.5, py + ph * 0.5);
+        ctx.fillStyle = '#D97706';
+        ctx.beginPath();
+        ctx.moveTo(dl.brakeCx - dl.s(27), py + ph + dl.s(5));
+        ctx.lineTo(dl.brakeCx - dl.s(34), py + ph + dl.s(0.5));
+        ctx.lineTo(dl.brakeCx - dl.s(20), py + ph + dl.s(0.5));
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
     ctx.font = `bold ${dl.font(12, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
@@ -10938,12 +12813,12 @@ export class GameCore {
     ctx.strokeStyle = INK;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    const cruiseText = showContext
-      ? '自动巡航 · 左右滑切道 · 点右侧情境键'
+    const cruiseText = showControls
+      ? '自动巡航 · 左右滑切道 · 长按刹车'
       : '自动巡航 · 左右滑切道';
-    ctx.strokeText(cruiseText, dl.cx, dl.cruiseY, dl.stageWidth - dl.s(24));
+    ResourceManager.drawStrokeText(ctx, cruiseText, dl.cx, dl.cruiseY, dl.stageWidth - dl.s(24));
     ctx.fillStyle = '#FFFDF5';
-    ctx.fillText(cruiseText, dl.cx, dl.cruiseY, dl.stageWidth - dl.s(24));
+    ResourceManager.drawText(ctx, cruiseText, dl.cx, dl.cruiseY, dl.stageWidth - dl.s(24));
 
     // Bullet-time Pickup Popup Modal
     if (this.pendingPickup.active) {
@@ -10954,11 +12829,11 @@ export class GameCore {
       ctx.fillStyle = '#B45309';
       ctx.font = `bold ${dl.font(17, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('🙋 街坊招手顺路寄件！', dl.cx, dl.pendingY + dl.pendingH * 0.21, dl.pendingW - dl.s(20));
+      ResourceManager.drawText(ctx, '🙋 街坊招手顺路寄件！', dl.cx, dl.pendingY + dl.pendingH * 0.21, dl.pendingW - dl.s(20));
 
       ctx.fillStyle = INK;
       ctx.font = `${dl.font(14, 11)}px sans-serif`;
-      ctx.fillText(
+      ResourceManager.drawText(ctx, 
         `顺路捎带新包裹，立即获得 +¥${this.pendingPickup.reward} & +2.0s`,
         dl.cx,
         dl.pendingY + dl.pendingH * 0.42,
@@ -10969,6 +12844,13 @@ export class GameCore {
       const pr = dl.pendingRejectRect;
       ResourceManager.drawCandyButton(ctx, pa.x, pa.y, pa.w, pa.h, '顺路接下', 'green', dl.font(15, 11), false);
       ResourceManager.drawCandyButton(ctx, pr.x, pr.y, pr.w, pr.h, '跳过', 'cream', dl.font(15, 11), false);
+    }
+
+    // Three-level feedback language: delivery = soft green, drop/crash = red, catch = green.
+    if (this.feedbackFlash.timer > 0) {
+      const a = (this.feedbackFlash.timer / this.feedbackFlash.max) * 0.24;
+      ctx.fillStyle = `rgba(${this.feedbackFlash.rgb}, ${a})`;
+      ctx.fillRect(0, 0, dl.w, dl.h);
     }
 
     ctx.restore();
@@ -11021,7 +12903,7 @@ export class GameCore {
     ctx.font = '900 24px "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${secNum}`, 0, 1);
+    ResourceManager.drawText(ctx, `${secNum}`, 0, 1);
     ctx.restore();
 
     // Route Dispatch Board Panel
@@ -11037,7 +12919,7 @@ export class GameCore {
     ctx.font = `bold ${dl.font(11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       `🗺 ${levelCfg.name} · 目标送达 ≥ ${levelCfg.goalDeliveries} 单`,
       dl.cx,
       py + dl.s(17),
@@ -11071,9 +12953,9 @@ export class GameCore {
     ctx.fillStyle = '#8C6239';
     ctx.font = `bold ${dl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('← 左侧车道门面', mapX + dl.s(10), mapY + dl.s(12));
+    ResourceManager.drawText(ctx, '← 左侧车道门面', mapX + dl.s(10), mapY + dl.s(12));
     ctx.textAlign = 'right';
-    ctx.fillText('右侧车道门面 →', mapX + mapW - dl.s(10), mapY + dl.s(12));
+    ResourceManager.drawText(ctx, '右侧车道门面 →', mapX + mapW - dl.s(10), mapY + dl.s(12));
 
     // Plot each packed order onto its approximate wave (前段 / 中段 / 后段) and side (左 / 右)
     const waveLabels = ['前段 · 约120m', '中段 · 约260m', '后段 · 约400m', '末段 · 约520m'];
@@ -11093,7 +12975,7 @@ export class GameCore {
       ctx.fillStyle = 'rgba(140, 98, 57, 0.72)';
       ctx.font = `bold ${dl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(waveLabels[w] || `第${w + 1}段`, mapX + mapW * 0.5, rowY + dl.s(8));
+      ResourceManager.drawText(ctx, waveLabels[w] || `第${w + 1}段`, mapX + mapW * 0.5, rowY + dl.s(8));
     }
 
     for (let i = 0; i < this.activeDeliveryOrders.length; i++) {
@@ -11125,7 +13007,7 @@ export class GameCore {
       ctx.textAlign = 'left';
       ctx.fillStyle = urg === 'express' ? '#B91C1C' : INK;
       ctx.font = `bold ${dl.font(10, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(
+      ResourceManager.drawText(ctx, 
         `${isLeft ? '←' : ''} ${urgPrefix}${order.destLabel}${!isLeft ? ' →' : ''}`,
         cx + dl.s(15),
         cy + cardH * 0.34,
@@ -11134,7 +13016,7 @@ export class GameCore {
 
       ctx.fillStyle = urg !== 'normal' ? '#B45309' : '#6B4226';
       ctx.font = `${dl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(
+      ResourceManager.drawText(ctx, 
         `${order.parcelName} · 限${Math.ceil(order.patience)}s`,
         cx + dl.s(15),
         cy + cardH * 0.72,
@@ -11147,7 +13029,7 @@ export class GameCore {
     ctx.fillStyle = '#15803D';
     ctx.font = `bold ${dl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       levelCfg.level === 3
         ? '📦 本关注意黄色【顺路揽件】!'
         : `🛡 ${district.name} (${district.badgeText})`,
@@ -11158,7 +13040,7 @@ export class GameCore {
 
     ctx.fillStyle = '#92400E';
     ctx.textAlign = 'right';
-    ctx.fillText(`首发: ${weatherMod.label}`, px + pw - dl.s(14), py + ph - dl.s(14), pw * 0.38);
+    ResourceManager.drawText(ctx, `首发: ${weatherMod.label}`, px + pw - dl.s(14), py + ph - dl.s(14), pw * 0.38);
 
     // Optional early departure button ("立即出发 →")
     const canSkip = this.departCountdown <= 4.65;
@@ -11340,7 +13222,10 @@ export class GameCore {
     ctx.rotate(leanAngle);
     ctx.scale(squashX, squashY);
 
-    // 2. 2.5D Electric Scooter Hull (High-Luminance Bright Yellow)
+    // 2. Cargo bed behind the hull (trike / truck only)
+    this.drawVehicleBed25D(ctx, vehicle, outline);
+
+    // 2b. 2.5D Electric Scooter Hull (High-Luminance Bright Yellow)
     this.drawScooter25D(ctx, vehicle.id, brightYellow, yellowShadow, accentColor, isAccel, isBrake, time, outline);
 
     // 3. 2.5D Courier Rider + Path-Drawn Fluttering Scarf
@@ -11349,7 +13234,119 @@ export class GameCore {
     // 4. 2.5D Swaying Parcel Cargo Stack (reflects dynamically remaining delivered packages!)
     const activeLuggage = this.remainingParcels.length > 0 ? this.remainingParcels : packedParcels;
     this.drawCargoTower25D(ctx, swayOffset, activeLuggage, outline);
+    this.drawHookParcel25D(ctx, outline, time);
+    this.drawSideMounts25D(ctx, outline, time);
 
+    ctx.restore();
+  }
+
+  /** Small parcel strapped to the handlebar; swings with speed and hard braking. */
+  private drawHookParcel25D(ctx: CanvasRenderingContext2D, outline: string, time: number): void {
+    if (this.hookParcels.length === 0) return;
+    const danger = Math.min(1, this.hookRisk);
+    this.hookParcels.forEach((parcel, i) => {
+      const swing = Math.sin(time * 9 + i * 0.7) * (1.4 + this.hookSwing * 7);
+      const px = -27 + i * 9 + swing * 0.5;
+      const py = -6 - i * 7 + Math.abs(swing) * 0.12;
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate((swing * Math.PI) / 180);
+
+      // Bungee cord up to the handlebar
+      ctx.strokeStyle = danger > 0.5 ? '#DC2626' : outline;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -13);
+      ctx.lineTo(0, -5);
+      ctx.stroke();
+
+      const pal =
+        parcel.type === 'fresh'
+          ? { top: '#BFE4FA', front: '#5DAEE8' }
+          : parcel.type === 'fragile'
+            ? { top: '#F9B6C4', front: '#E86A7A' }
+            : parcel.type === 'long'
+              ? { top: '#F5D6A8', front: '#B0793A' }
+              : { top: '#FDE68A', front: '#F59E0B' };
+      spriteManager.drawCelPanel(ctx, -6.5, -5, 13, 13, 3, pal.top, pal.front, 1.8);
+      ResourceManager.drawParcelFace(
+        ctx,
+        0,
+        1.5,
+        8,
+        danger > 0.6 ? 'cry' : danger > 0.3 ? 'scared' : 'happy',
+        outline
+      );
+      ctx.restore();
+    });
+  }
+
+  /** Side-rail long parcels: they hang outside the tower and add sway. */
+  private drawSideMounts25D(ctx: CanvasRenderingContext2D, outline: string, time: number): void {
+    this.sideParcels.forEach((parcel, i) => {
+      const side = i % 2 === 0 ? -1 : 1;
+      const swing = Math.sin(time * 5.2 + i * 1.3) * 2.2;
+      ctx.save();
+      ctx.translate(side * 31 + swing * 0.5, -28 - Math.floor(i / 2) * 24);
+      ctx.rotate(side * 0.14 + (swing * Math.PI) / 180);
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -16);
+      ctx.lineTo(0, -8);
+      ctx.stroke();
+      const pal =
+        parcel.type === 'long'
+          ? { top: '#F5D6A8', front: '#B0793A' }
+          : { top: '#F3D3A4', front: '#C99A62' };
+      spriteManager.drawCelPanel(ctx, -6, -8, 12, 30, 3, pal.top, pal.front, 1.8);
+      ResourceManager.drawParcelFace(ctx, 0, 5, 7, 'worried', outline);
+      ctx.restore();
+    });
+  }
+
+  /** Rear cargo bed for trike / truck bodies. */
+  private drawVehicleBed25D(ctx: CanvasRenderingContext2D, vehicle: VehicleUpgrade, outline: string): void {
+    if (vehicle.bedCapacity <= 0) return;
+    const isTruck = vehicle.vehicleClass === 'truck';
+    const bedW = isTruck ? 44 : 32;
+    const bedH = isTruck ? 24 : 15;
+    ctx.save();
+    ctx.translate(26, 2);
+    ctx.fillStyle = vehicle.color;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect(-4, -bedH, bedW, bedH + 8, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = vehicle.accentColor;
+    ctx.fillRect(-1, -bedH + 3, bedW - 6, 3);
+    // Slat lines
+    ctx.strokeStyle = 'rgba(58, 33, 17, 0.35)';
+    ctx.lineWidth = 1.2;
+    for (let i = 1; i < 4; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-2 + (bedW / 4) * i, -bedH + 5);
+      ctx.lineTo(-2 + (bedW / 4) * i, 4);
+      ctx.stroke();
+    }
+    // Extra wheels for the heavier bodies
+    ctx.fillStyle = '#2B2B2B';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2;
+    [6, bedW - 8].forEach((wx) => {
+      ctx.beginPath();
+      ctx.arc(wx, 9, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#6B7280';
+      ctx.beginPath();
+      ctx.arc(wx, 9, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#2B2B2B';
+    });
     ctx.restore();
   }
 
@@ -11978,7 +13975,7 @@ export class GameCore {
       ctx.font = 'bold 6px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('已绑', 0, -yCursor - 4.6);
+      ResourceManager.drawText(ctx, '已绑', 0, -yCursor - 4.6);
     }
 
     // Stability pips (塔稳) floating above the tower
@@ -12019,7 +14016,7 @@ export class GameCore {
       ctx.font = 'bold 7.5px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(liveQuip, qx + qw * 0.5, qy + 7.2, qw - 6);
+      ResourceManager.drawText(ctx, liveQuip, qx + qw * 0.5, qy + 7.2, qw - 6);
     }
 
     // Danger "!" bubble when the tower is about to lose a parcel
@@ -12037,7 +14034,7 @@ export class GameCore {
       ctx.font = 'bold 10px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('!', topCX + 20, gaugeY + 1.5);
+      ResourceManager.drawText(ctx, '!', topCX + 20, gaugeY + 1.5);
       ctx.globalAlpha = 1;
     }
 
@@ -12075,7 +14072,7 @@ export class GameCore {
         ctx.font = 'bold 8px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(dropLine, topCX, -yCursor - bh - 12.2, 62);
+        ResourceManager.drawText(ctx, dropLine, topCX, -yCursor - bh - 12.2, 62);
         ctx.globalAlpha = 1;
       }
     }
@@ -12138,7 +14135,7 @@ export class GameCore {
     ctx.font = `bold ${pm.font(16, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('配送暂停', pm.cx, py);
+    ResourceManager.drawText(ctx, '配送暂停', pm.cx, py);
 
     // Primary CTA: "▶ 继续派送"
     const resumeR = resumeRect.h * 0.5;
@@ -12162,8 +14159,8 @@ export class GameCore {
     ctx.strokeStyle = INK;
     ctx.lineWidth = pm.lw(3.5);
     ctx.font = `bold ${pm.font(20, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.strokeText('▶  继续派送', pm.cx, resumeRect.y + resumeRect.h * 0.52);
-    ctx.fillText('▶  继续派送', pm.cx, resumeRect.y + resumeRect.h * 0.52);
+    ResourceManager.drawStrokeText(ctx, '▶  继续派送', pm.cx, resumeRect.y + resumeRect.h * 0.52);
+    ResourceManager.drawText(ctx, '▶  继续派送', pm.cx, resumeRect.y + resumeRect.h * 0.52);
 
     // Explicit switch semantics: 声音 (开=audible), 减弱动效 (开=reduced motion active)
     const toggles = [
@@ -12184,7 +14181,7 @@ export class GameCore {
       ctx.fillStyle = '#FFFDF5';
       ctx.font = `bold ${pm.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(`${item.icon} ${item.label}`, x + w * 0.5, y + h * 0.34, w - pm.s(10));
+      ResourceManager.drawText(ctx, `${item.icon} ${item.label}`, x + w * 0.5, y + h * 0.34, w - pm.s(10));
 
       const pillW = Math.min(w * 0.62, pm.s(68));
       const pillH = Math.min(h * 0.34, pm.s(21));
@@ -12196,7 +14193,7 @@ export class GameCore {
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
       ctx.font = `bold ${pm.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(item.enabled ? '开' : '关', x + w * 0.5, pillY + pillH * 0.53);
+      ResourceManager.drawText(ctx, item.enabled ? '开' : '关', x + w * 0.5, pillY + pillH * 0.53);
     }
 
     // Secondary pill button: "↻ 重新装车"
@@ -12209,13 +14206,13 @@ export class GameCore {
     ctx.stroke();
     ctx.fillStyle = '#FFFDF5';
     ctx.font = `bold ${pm.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText('↻  重新装车', pm.cx, repackRect.y + repackRect.h * 0.52);
+    ResourceManager.drawText(ctx, '↻  重新装车', pm.cx, repackRect.y + repackRect.h * 0.52);
 
     // Run progress summary text
     const infoY = (repackRect.y + repackRect.h + lobbyRect.y) * 0.5;
     ctx.fillStyle = '#D6C2A3';
     ctx.font = `bold ${pm.font(12, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       `本趟收益 ¥${this.getRunTotal()} · 已送 ${this.runDeliveries}/${this.runTotalOrders} 单`,
       pm.cx,
       infoY,
@@ -12235,7 +14232,7 @@ export class GameCore {
     ctx.stroke();
     ctx.fillStyle = '#FFFFFF';
     ctx.font = `bold ${pm.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText('返回老街大厅', pm.cx, lobbyRect.y + lobbyRect.h * 0.52);
+    ResourceManager.drawText(ctx, '返回老街大厅', pm.cx, lobbyRect.y + lobbyRect.h * 0.52);
 
     ctx.restore();
   }
@@ -12309,11 +14306,10 @@ export class GameCore {
     ctx.stroke();
 
     const levelCfg = this.getActiveLevelConfig();
-    const district = this.getActiveDistrict();
     ctx.fillStyle = INK;
     ctx.font = `bold ${Math.max(12, Math.min(sm.font(20, 14), 20 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       this.challengeMode
         ? this.challengeMode === 'daily'
           ? this.levelPassed
@@ -12328,16 +14324,19 @@ export class GameCore {
             ? `第 ${levelCfg.level} 关 通关！`
             : `第 ${levelCfg.level} 关 未达标`,
       sm.cx,
-      ry + 35 * ky,
+      ry + sm.s(34),
       rw - sm.s(24)
     );
 
     ctx.fillStyle = this.levelPassed ? '#15803D' : '#B91C1C';
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11, 9), 11 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(
-      `${levelCfg.name} · ${district.name} (${this.runDeliveries}/${levelCfg.goalDeliveries}单)`,
+    const worstTag = this.getWorstDecisionTag();
+    ResourceManager.drawText(ctx, 
+      `送达 ${this.runDeliveries}/${levelCfg.goalDeliveries} 单 · ${this.runRatingLabel} 级${
+        worstTag ? ` · 最贵：${worstTag}` : ''
+      }`,
       sm.cx,
-      ry + 55 * ky,
+      ry + sm.s(54),
       rw - sm.s(28)
     );
 
@@ -12345,76 +14344,82 @@ export class GameCore {
     ctx.strokeStyle = '#D6C2A3';
     ctx.lineWidth = sm.lw(1.5);
     ctx.beginPath();
-    ctx.moveTo(rx + sm.s(18), ry + 72 * ky);
-    ctx.lineTo(rx + rw - sm.s(18), ry + 72 * ky);
+    ctx.moveTo(rx + sm.s(18), ry + sm.s(70));
+    ctx.lineTo(rx + rw - sm.s(18), ry + sm.s(70));
     ctx.stroke();
     ctx.setLineDash([]);
 
     const silScale = Math.max(0.55, Math.min(sm.sf, ky * 1.08));
-    this.drawSummaryTowerSilhouette(ctx, rx + Math.max(sm.s(36), rw * 0.13), ry + 132 * ky, silScale);
+    this.drawSummaryTowerSilhouette(ctx, rx + Math.max(sm.s(36), rw * 0.13), ry + sm.s(128), silScale);
 
     ctx.fillStyle = '#D97706';
     ctx.font = `900 ${Math.max(18, Math.min(sm.font(34, 22), 34 * ky))}px sans-serif`;
-    ctx.fillText(`+¥${this.getRunTotal()}`, sm.cx + sm.s(8), ry + 110 * ky);
+    ResourceManager.drawText(ctx, `+¥${this.getRunTotal()}`, sm.cx + sm.s(8), ry + sm.s(102));
 
     const starR = Math.max(4.5, Math.min(sm.s(8), 8 * ky));
     const starStep = starR * 3.1;
     for (let i = 0; i < 3; i++) {
-      this.drawRatingStar(ctx, sm.cx + sm.s(8) + (i - 1) * starStep, ry + 132 * ky, starR, i < this.runRating);
+      this.drawRatingStar(ctx, sm.cx + sm.s(8) + (i - 1) * starStep, ry + sm.s(128), starR, i < this.runRating);
     }
 
     ctx.fillStyle = '#6B4226';
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
     const catchTxt = this.towerCatchCount > 0 ? ` · 扑救 ${this.towerCatchCount}次` : '';
     const pickupTxt = this.runRoadPickups > 0 ? ` · 临时单 ${this.runRoadPickups}` : '';
-    ctx.fillText(
-      `送达 ${this.runDeliveries} 单 · 连击 ${this.maxCombo}${catchTxt}${pickupTxt}`,
+    ResourceManager.drawText(ctx, 
+      `送达 ${this.runDeliveredUnits} 格 · 连击 ${this.maxCombo}${catchTxt}${
+        this.lastCoinReward > 0 ? ` · 金币 +${this.lastCoinReward}` : ''
+      }`,
       sm.cx,
-      ry + 154 * ky,
+      ry + sm.s(156),
       rw - sm.s(24)
     );
 
-    const rows: [string, string][] = [
-      ['基础运费收入', `¥${this.runFreightEarned}`],
-      ['顺路/小费/防护奖', `¥${this.runTipEarned}`],
-      ['连击速度倍率赏金', `¥${this.runComboBonus}`],
-    ];
-    if (this.runEventDodges > 0 || this.runEventBonus > 0) {
-      rows.push([`突发避让 (×${this.runEventDodges})`, `+¥${this.runEventBonus}`]);
+    // Neighbour story card: carry the codex content into the receipt.
+    if (sm.neighborCard) {
+      const cardX = rx + sm.s(18);
+      const cardW = rw - sm.s(36);
+      const cardY = ry + sm.s(168);
+      const cardH = sm.s(50);
+      ResourceManager.drawCreamPanel(ctx, cardX, cardY, cardW, cardH, sm.s(10));
+      const avR = sm.s(13);
+      const avX = cardX + sm.s(18);
+      const avY = cardY + cardH * 0.5;
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = sm.lw(1.5);
+      ctx.beginPath();
+      ctx.arc(avX, avY, avR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${sm.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, sm.neighborCard.name.slice(0, 1), avX, avY + 1);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#7C4A21';
+      ctx.font = `900 ${sm.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `${sm.neighborCard.name} · ${sm.neighborCard.chapterTitle}`,
+        cardX + sm.s(38),
+        cardY + sm.s(17),
+        cardW - sm.s(46)
+      );
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `${sm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, sm.neighborCard.line, cardX + sm.s(38), cardY + sm.s(34), cardW - sm.s(46));
     }
-    if (this.runCleanBonus > 0) {
-      rows.push(['零碰撞奖励', `+¥${this.runCleanBonus}`]);
-    }
-    if (this.runFirstClearBonus > 0) {
-      rows.push(['首通奖励', `+¥${this.runFirstClearBonus}`]);
-    }
-    if (this.runFestivalReward > 0) {
-      rows.push(['节日限定奖励', `+¥${this.runFestivalReward}`]);
-    }
-    rows.push(['装车填满率', `${Math.round(this.packingStats.fillRatio * 100)}%`]);
-    rows.push(['本局货塔', `${this.runTowerUnits} 格 · ${this.runParcelCount} 件`]);
-    rows.push(['今日最佳', `${this.todayBestTowerUnits} 格 · ${this.todayMaxTower} 件`]);
-    if (
-      this.runCargoLoss > 0 ||
-      this.towerLostCount > 0 ||
-      this.runExpired > 0 ||
-      this.runTimeoutPenalty > 0
-    ) {
-      const bits: string[] = [];
-      if (this.runCargoLoss > 0) bits.push(`货损 -¥${this.runCargoLoss}`);
-      if (this.towerLostCount > 0) bits.push(`丢件 -¥${this.towerLostPenalty}`);
-      if (this.runTimeoutPenalty > 0) bits.push(`加急超时 -¥${this.runTimeoutPenalty}`);
-      else if (this.runExpired > 0) bits.push(`超时 ${this.runExpired} 单`);
-      rows.push(['扣款 / 超时 / 货损', bits.join(' · ')]);
-    }
-    rows.push([`准时评价 ${this.runRatingLabel} 级`, `+¥${this.runRatingBonus}`]);
+
+    const rows = this.getSummaryRows();
 
     const hasBadge =
       this.newlyUnlockedNames.length > 0 ||
       (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode);
-    const rowsTop = ry + 174 * ky;
-    const rowsBottom = ry + (hasBadge ? 286 : 326) * ky;
-    const rowSpacing = Math.min(sm.s(21), (rowsBottom - rowsTop) / Math.max(1, rows.length));
+    const nbOffset = sm.neighborCard ? 50 : 0;
+    const rowsTop = ry + sm.s(190 + nbOffset);
+    const rowSpacing = sm.s(30);
     const rowFont = Math.max(8, Math.min(sm.font(13, 9), rowSpacing * 0.78));
     const rowPadX = Math.max(sm.s(18), rw * 0.08);
     rows.forEach(([label, val], idx) => {
@@ -12422,16 +14427,16 @@ export class GameCore {
       ctx.textAlign = 'left';
       ctx.fillStyle = '#6B4226';
       ctx.font = `${rowFont}px sans-serif`;
-      ctx.fillText(label, rx + rowPadX, y, rw * 0.54);
+      ResourceManager.drawText(ctx, label, rx + rowPadX, y, rw * 0.54);
       ctx.textAlign = 'right';
       ctx.fillStyle = INK;
       ctx.font = `bold ${rowFont}px sans-serif`;
-      ctx.fillText(val, rx + rw - rowPadX, y, rw * 0.42);
+      ResourceManager.drawText(ctx, val, rx + rw - rowPadX, y, rw * 0.42);
     });
 
     if (this.newlyUnlockedNames.length > 0) {
       const badgeH = Math.max(18, 30 * ky);
-      const badgeY = ry + 292 * ky;
+      const badgeY = ry + sm.s(190 + rows.length * 30 + nbOffset + 8);
       ctx.fillStyle = '#DCFCE7';
       ctx.strokeStyle = '#16A34A';
       ctx.lineWidth = sm.lw(1.5);
@@ -12442,7 +14447,7 @@ export class GameCore {
       ctx.fillStyle = '#15803D';
       ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(12, 9), 12 * ky))}px sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(
+      ResourceManager.drawText(ctx, 
         `🎉 解锁街坊图鉴：${this.newlyUnlockedNames.join('、')}`,
         sm.cx,
         badgeY + badgeH * 0.64,
@@ -12450,7 +14455,7 @@ export class GameCore {
       );
     } else if (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode) {
       const badgeH = Math.max(18, 30 * ky);
-      const badgeY = ry + 292 * ky;
+      const badgeY = ry + sm.s(190 + rows.length * 30 + nbOffset + 8);
       ctx.fillStyle = '#FEF3C7';
       ctx.strokeStyle = '#D97706';
       ctx.lineWidth = sm.lw(1.5);
@@ -12461,7 +14466,7 @@ export class GameCore {
       ctx.fillStyle = '#92400E';
       ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(
+      ResourceManager.drawText(ctx, 
         levelCfg.level === 3
           ? '🎓 新手毕业！第4关起开启三维递增正常挑战！'
           : `🔓 已解锁第 ${levelCfg.level + 1} 关 · 难度升级`,
@@ -12474,7 +14479,7 @@ export class GameCore {
     const barMargin = Math.min(rw * 0.22, sm.s(65));
     const barStep = Math.max(3, sm.s(6));
     const barH = Math.max(8, 22 * ky);
-    const barY = ry + 332 * ky;
+    const barY = ry + sm.rh - sm.s(46);
     ctx.fillStyle = INK;
     for (let bx = rx + barMargin; bx < rx + rw - barMargin; bx += barStep) {
       ctx.fillRect(
@@ -12498,7 +14503,7 @@ export class GameCore {
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(13, 9.5), stampR * 0.52))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(this.levelPassed ? `${this.runRatingLabel} 通关` : '未达标', 0, 0);
+    ResourceManager.drawText(ctx, this.levelPassed ? `${this.runRatingLabel} 通关` : '未达标', 0, 0);
     ctx.restore();
 
     ctx.restore();
@@ -12540,7 +14545,7 @@ export class GameCore {
           ? '再跑一局'
           : this.levelPassed
             ? `第 ${this.currentLevel + 1} 关 →`
-            : '重玩本关',
+            : '同货架重装',
       'green',
       sm.font(16, 12),
       false
@@ -12570,7 +14575,7 @@ export class GameCore {
         quip: '重心直冲天灵盖，转弯全凭引力与信仰，交警看了都沉默！',
       };
     }
-    if (this.packingStats.fillRatio >= 0.95) {
+    if (this.packingStats.isFull) {
       return {
         title: '空间收纳鬼才',
         tag: '老街方块大师',
@@ -12622,6 +14627,159 @@ export class GameCore {
   private renderReceiptPoster(ctx: CanvasRenderingContext2D): void {
     const rp = this.getReceiptPosterLayout();
     ctx.save();
+    // Poster-only share layer: poster + share/save buttons right below it.
+    {
+      const { px, py, pw, ph, closeRect } = rp;
+      ctx.fillStyle = 'rgba(24, 14, 8, 0.92)';
+      ctx.fillRect(0, 0, rp.w, rp.h);
+      const pad = rp.s(18);
+      const posterW = pw - pad * 2;
+      const posterH = posterW * 0.8;
+      const posterX = px + pad;
+      const posterY = py + pad;
+      this.sharePosterRect = { x: posterX, y: posterY, w: posterW, h: posterH };
+
+      ctx.fillStyle = '#FFF9EC';
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = rp.lw(2);
+      ctx.beginPath();
+      ctx.roundRect(posterX, posterY, posterW, posterH, rp.s(14));
+      ctx.fill();
+      ctx.stroke();
+
+      const box = this.getCurrentBox();
+      ctx.fillStyle = '#92400E';
+      ctx.font = `900 ${rp.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ResourceManager.drawText(ctx, '这单真装不下了', posterX + rp.s(20), posterY + rp.s(26));
+      ctx.fillStyle = '#B45309';
+      ctx.font = `bold ${rp.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '老街速递 · 今日单王', posterX + rp.s(20), posterY + rp.s(42));
+
+      ctx.fillStyle = '#7C2D12';
+      ctx.font = `900 ${rp.font(34, 26)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, `${this.runDeliveredUnits} 件`, posterX + rp.s(20), posterY + rp.s(82));
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `bold ${rp.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, `塞进 ${box.cols}×${box.rows} 的箱子`, posterX + rp.s(20), posterY + rp.s(100));
+
+      // Narrow rotated receipt with content, barcode and a stamp pressed on it.
+      const miniW = Math.min(rp.s(160), posterW * 0.46);
+      const miniH = rp.s(84);
+      const miniX = posterX + rp.s(20);
+      const miniY = posterY + rp.s(118);
+      ctx.save();
+      ctx.translate(miniX + miniW * 0.5, miniY + miniH * 0.5);
+      ctx.rotate(-0.02);
+      ctx.translate(-(miniX + miniW * 0.5), -(miniY + miniH * 0.5));
+      ctx.fillStyle = '#FFFDF7';
+      ctx.strokeStyle = '#B59E7A';
+      ctx.lineWidth = rp.lw(1.2);
+      ctx.beginPath();
+      ctx.roundRect(miniX, miniY, miniW, miniH, rp.s(5));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#B45309';
+      ctx.font = `900 ${rp.font(7.5, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ResourceManager.drawText(ctx, '老街快递 · 本局小票', miniX + rp.s(7), miniY + rp.s(11));
+      ctx.strokeStyle = '#D6C2A3';
+      ctx.setLineDash([rp.s(2), rp.s(2)]);
+      ctx.beginPath();
+      ctx.moveTo(miniX + rp.s(7), miniY + rp.s(15));
+      ctx.lineTo(miniX + miniW - rp.s(7), miniY + rp.s(15));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#15803D';
+      ctx.font = `900 ${rp.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, `本局净收 +¥${this.getRunTotal()}`, miniX + rp.s(7), miniY + rp.s(28), miniW - rp.s(14));
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `${rp.font(7.5, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, `${this.runDeliveries} 单 · 货塔 ${this.runTowerUnits} 格`, miniX + rp.s(7), miniY + rp.s(40), miniW - rp.s(14));
+      ResourceManager.drawText(ctx, `评级 ${['B', 'A', 'S'][Math.max(0, this.runRating - 1)]} · 准时 ${this.runDeliveries} 单`, miniX + rp.s(7), miniY + rp.s(51), miniW - rp.s(14));
+      // Barcode instead of a text code.
+      const barX = miniX + rp.s(7);
+      const barY = miniY + rp.s(58);
+      const barMax = miniW - rp.s(14);
+      let bx = barX;
+      let bi = 0;
+      while (bx < barX + barMax - rp.s(2)) {
+        const bw = (bi % 3 === 0 ? 2 : 1) * rp.lw(1);
+        ctx.fillStyle = '#3A2111';
+        ctx.fillRect(bx, barY, bw, rp.s(11));
+        bx += bw + rp.s(1.2);
+        bi++;
+      }
+      ctx.fillStyle = '#A8835A';
+      ctx.font = `${rp.font(6, 5)}px monospace`;
+      const code = `${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(this.getRunTotal()).padStart(4, '0')}`;
+      ResourceManager.drawText(ctx, `NO.${code}`, miniX + rp.s(7), miniY + rp.s(80), miniW - rp.s(14));
+      ctx.restore();
+
+      // Stamp pressed onto the receipt.
+      ctx.save();
+      ctx.translate(miniX + miniW - rp.s(20), miniY + rp.s(30));
+      ctx.rotate(-0.14);
+      const stampR = rp.s(21);
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.82)';
+      ctx.lineWidth = rp.lw(1.8);
+      ctx.beginPath();
+      ctx.arc(0, 0, stampR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.82)';
+      ctx.font = `900 ${rp.font(7, 6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '老街单王', 0, -stampR * 0.26);
+      ResourceManager.drawText(ctx, '官方认证', 0, stampR * 0.26);
+      ctx.restore();
+
+      // Big decorative "?" on the right; the middle gap is reduced by moving it left.
+      const qx = posterX + posterW * 0.73;
+      const qy = posterY + rp.s(78);
+      ctx.strokeStyle = 'rgba(180, 83, 9, 0.32)';
+      ctx.lineWidth = rp.lw(1.4);
+      ctx.beginPath();
+      ctx.arc(qx, qy, rp.s(34), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(qx, qy, rp.s(27), 0.3, Math.PI * 1.7);
+      ctx.stroke();
+      ctx.fillStyle = '#F59E0B';
+      ctx.font = `900 ${rp.font(52, 40)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '?', qx, qy - rp.s(2));
+
+      this.drawSummaryTowerSilhouette(
+        ctx,
+        posterX + posterW - rp.s(46),
+        posterY + posterH - rp.s(30),
+        rp.s(1.0)
+      );
+
+      ctx.fillStyle = '#92400E';
+      ctx.font = `900 ${rp.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ResourceManager.drawText(ctx, '你能塞几件？', posterX + rp.s(20), posterY + posterH - rp.s(16));
+
+      // Buttons sit right below the poster; no emoji icons.
+      const btnH = rp.s(40);
+      const btnGap = rp.s(10);
+      const btnY = posterY + posterH + rp.s(14);
+      const shareW = Math.round((posterW - btnGap) * 0.56);
+      const saveW = posterW - btnGap - shareW;
+      this.sharePosterShareRect = { x: posterX, y: btnY, w: shareW, h: btnH };
+      this.sharePosterSaveRect = { x: posterX + shareW + btnGap, y: btnY, w: saveW, h: btnH };
+      ResourceManager.drawCandyButton(ctx, this.sharePosterShareRect.x, btnY, shareW, btnH, '分享给好友', 'gold', rp.font(14, 10.5), false);
+      ResourceManager.drawCandyButton(ctx, this.sharePosterSaveRect.x, btnY, saveW, btnH, '保存海报', 'green', rp.font(14, 10.5), false);
+      ResourceManager.drawBackButton(ctx, closeRect.x, closeRect.y, closeRect.w);
+      ctx.restore();
+      return;
+    }
+    // (legacy receipt render kept below but unreachable)
     ctx.fillStyle = 'rgba(24, 14, 8, 0.88)';
     ctx.fillRect(0, 0, rp.w, rp.h);
 
@@ -12669,17 +14827,17 @@ export class GameCore {
     ctx.font = `bold ${rp.font(15, 11)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('✕', closeRect.x + closeRect.w * 0.5, closeRect.y + closeRect.h * 0.52);
+    ResourceManager.drawText(ctx, '✕', closeRect.x + closeRect.w * 0.5, closeRect.y + closeRect.h * 0.52);
 
     // Receipt Brand Header
     ctx.fillStyle = '#B45309';
     ctx.font = `900 ${Math.max(9, Math.min(rp.font(12, 9.5), 12 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('★ 老街速递 · 骑手练习账单 ★', rp.cx, py + 24 * ky, pw - rp.s(84));
+    ResourceManager.drawText(ctx, '★ 老街速递 · 骑手账单 ★', rp.cx, py + 24 * ky, pw - rp.s(84));
 
     ctx.fillStyle = '#78553A';
     ctx.font = `${Math.max(8, Math.min(rp.font(10, 8.5), 10 * ky))}px sans-serif`;
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       `单号: EXP-${this.todayDate.replace(/-/g, '')}-${1000 + (this.todayRuns % 9000)} · 真实签收`,
       rp.cx,
       py + 40 * ky,
@@ -12707,7 +14865,7 @@ export class GameCore {
     ctx.fillStyle = INK;
     ctx.font = `900 ${Math.max(10, Math.min(rp.font(13.5, 10), 13.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       `当前骑手：${this.getPlayerShareName()}（${funny.title}）`,
       rp.cx,
       py + 86 * ky,
@@ -12716,7 +14874,7 @@ export class GameCore {
 
     ctx.fillStyle = '#B45309';
     ctx.font = `bold ${Math.max(9.5, Math.min(rp.font(12, 9.5), 12 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       `本局货塔 ${this.runTowerUnits} 格 · ${this.runParcelCount} 件`,
       rp.cx,
       py + 102 * ky,
@@ -12725,7 +14883,7 @@ export class GameCore {
 
     ctx.fillStyle = '#78553A';
     ctx.font = `${Math.max(8, Math.min(rp.font(9.5, 7.5), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       `今日最佳 ${this.todayBestTowerUnits} 格 · ${this.todayMaxTower} 件`,
       rp.cx,
       py + 116 * ky,
@@ -12745,7 +14903,7 @@ export class GameCore {
 
     ctx.fillStyle = '#92400E';
     ctx.font = `bold ${Math.max(8, Math.min(rp.font(9.5, 8), 9.5 * ky))}px sans-serif`;
-    ctx.fillText(`“${funny.quip}”`, rp.cx, quipY + quipH * 0.52, pw - padX * 2 - rp.s(12));
+    ResourceManager.drawText(ctx, `“${funny.quip}”`, rp.cx, quipY + quipH * 0.52, pw - padX * 2 - rp.s(12));
 
     const notesBoxY = py + 162 * ky;
     const notesBoxH = Math.max(54, 92 * ky);
@@ -12760,14 +14918,14 @@ export class GameCore {
     ctx.fillStyle = '#B45309';
     ctx.font = `bold ${Math.max(8.5, Math.min(rp.font(11, 9), 11 * ky))}px sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('🏮 老街特别记录', px + padX + rp.s(8), notesBoxY + notesBoxH * 0.18);
+    ResourceManager.drawText(ctx, '🏮 老街特别记录', px + padX + rp.s(8), notesBoxY + notesBoxH * 0.18);
 
     const notes = this.getSpecialReceiptNotes();
     const noteFont = Math.max(8, Math.min(rp.font(10.5, 8.5), notesBoxH * 0.15));
     notes.forEach((note, idx) => {
       ctx.fillStyle = INK;
       ctx.font = `${noteFont}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(
+      ResourceManager.drawText(ctx, 
         note,
         px + padX + rp.s(8),
         notesBoxY + notesBoxH * (0.4 + idx * 0.21),
@@ -12785,16 +14943,16 @@ export class GameCore {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#78553A';
     ctx.font = `${Math.max(8.5, Math.min(rp.font(11, 9), 11 * ky))}px sans-serif`;
-    ctx.fillText('本局净收运费:', statX, py + 286 * ky);
+    ResourceManager.drawText(ctx, '本局净收运费:', statX, py + 286 * ky);
     ctx.fillStyle = '#D97706';
     ctx.font = `900 ${Math.max(14, Math.min(rp.font(22, 16), 22 * ky))}px sans-serif`;
-    ctx.fillText(`+¥${this.getRunTotal()}`, statX, py + 310 * ky, statMaxW);
+    ResourceManager.drawText(ctx, `+¥${this.getRunTotal()}`, statX, py + 310 * ky, statMaxW);
 
     ctx.fillStyle = '#78553A';
     ctx.font = `${Math.max(8, Math.min(rp.font(10.5, 8.5), 10.5 * ky))}px sans-serif`;
-    ctx.fillText(`今日最佳: ${this.todayBestTowerUnits} 格 · ${this.todayMaxTower} 件`, statX, py + 330 * ky, statMaxW + rp.s(30));
-    ctx.fillText(`今日营收: ¥${this.todayEarnings} · ${this.todayDeliveries}单`, statX, py + 346 * ky, statMaxW + rp.s(30));
-    ctx.fillText(`准时履约评级: ${this.runRatingLabel} 级神速`, statX, py + 362 * ky, statMaxW + rp.s(30));
+    ResourceManager.drawText(ctx, `今日最佳: ${this.todayBestTowerUnits} 格 · ${this.todayMaxTower} 件`, statX, py + 330 * ky, statMaxW + rp.s(30));
+    ResourceManager.drawText(ctx, `今日营收: ¥${this.todayEarnings} · ${this.todayDeliveries}单`, statX, py + 346 * ky, statMaxW + rp.s(30));
+    ResourceManager.drawText(ctx, `准时履约评级: ${this.runRatingLabel} 级神速`, statX, py + 362 * ky, statMaxW + rp.s(30));
 
     // Red Rubber Official Certification Stamp
     ctx.save();
@@ -12810,8 +14968,8 @@ export class GameCore {
     ctx.font = `bold ${Math.max(8, Math.min(rp.font(10.5, 8.5), stampR * 0.36))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('老街单王', 0, -stampR * 0.24);
-    ctx.fillText('官方认证', 0, stampR * 0.26);
+    ResourceManager.drawText(ctx, '老街单王', 0, -stampR * 0.24);
+    ResourceManager.drawText(ctx, '官方认证', 0, stampR * 0.26);
     ctx.restore();
 
     ctx.setLineDash([rp.s(3), rp.s(3)]);
@@ -12825,7 +14983,7 @@ export class GameCore {
     ctx.fillStyle = '#8C6239';
     ctx.font = `${Math.max(8, Math.min(rp.font(9, 8), 9 * ky))}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(
+    ResourceManager.drawText(ctx, 
       '凭此小票可在老街凉亭向大爷兑换画眉叫声一声，猫咖可吸橘猫一口',
       rp.cx,
       py + 398 * ky,
@@ -12855,12 +15013,127 @@ export class GameCore {
       false
     );
 
+    // 5:4 share poster: big number + mini receipt (left), stamp above the tower (right).
+    {
+      const pad = rp.s(14);
+      const posterW = pw - pad * 2;
+      const posterH = posterW * 0.8;
+      const posterX = px + pad;
+      const posterY = py + pad;
+      this.sharePosterRect = { x: posterX, y: posterY, w: posterW, h: posterH };
+      ctx.fillStyle = '#FFF9EC';
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = rp.lw(2);
+      ctx.beginPath();
+      ctx.roundRect(posterX, posterY, posterW, posterH, rp.s(14));
+      ctx.fill();
+      ctx.stroke();
+
+      const box = this.getCurrentBox();
+      ctx.fillStyle = '#92400E';
+      ctx.font = `900 ${rp.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ResourceManager.drawText(ctx, '这单真装不下了', posterX + rp.s(16), posterY + rp.s(26));
+      ctx.fillStyle = '#B45309';
+      ctx.font = `bold ${rp.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '老街速递 · 今日单王', posterX + rp.s(16), posterY + rp.s(40));
+
+      ctx.fillStyle = '#7C2D12';
+      ctx.font = `900 ${rp.font(34, 26)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, `${this.runDeliveredUnits} 件`, posterX + rp.s(16), posterY + rp.s(76));
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `bold ${rp.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `塞进 ${box.cols}×${box.rows} 的箱子`,
+        posterX + rp.s(16),
+        posterY + rp.s(94)
+      );
+
+      // Mini receipt in the left blank area.
+      const miniX = posterX + rp.s(14);
+      const miniY = posterY + rp.s(112);
+      const miniW = Math.min(rp.s(170), posterW * 0.52);
+      const miniH = posterH - rp.s(132);
+      ctx.fillStyle = '#FFFDF7';
+      ctx.strokeStyle = '#B59E7A';
+      ctx.lineWidth = rp.lw(1.2);
+      ctx.beginPath();
+      ctx.roundRect(miniX, miniY, miniW, miniH, rp.s(6));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#B45309';
+      ctx.font = `900 ${rp.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ResourceManager.drawText(ctx, '老街快递 · 本局小票', miniX + rp.s(8), miniY + rp.s(13));
+      ctx.strokeStyle = '#D6C2A3';
+      ctx.setLineDash([rp.s(2), rp.s(2)]);
+      ctx.beginPath();
+      ctx.moveTo(miniX + rp.s(8), miniY + rp.s(18));
+      ctx.lineTo(miniX + miniW - rp.s(8), miniY + rp.s(18));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#15803D';
+      ctx.font = `900 ${rp.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, `本局净收 +¥${this.getRunTotal()}`, miniX + rp.s(8), miniY + rp.s(33), miniW - rp.s(16));
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `${rp.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `${this.runDeliveries} 单 · 货塔 ${this.runTowerUnits} 格`,
+        miniX + rp.s(8),
+        miniY + rp.s(47),
+        miniW - rp.s(16)
+      );
+      ResourceManager.drawText(
+        ctx,
+        `评级 ${['B', 'A', 'S'][Math.max(0, this.runRating - 1)]} · 准时 ${this.runDeliveries} 单`,
+        miniX + rp.s(8),
+        miniY + rp.s(60),
+        miniW - rp.s(16)
+      );
+
+      // Stamp above the tower on the right.
+      const stampCx = posterX + posterW - rp.s(52);
+      const stampCy = posterY + rp.s(62);
+      const stampR = rp.s(26);
+      ctx.save();
+      ctx.translate(stampCx, stampCy);
+      ctx.rotate(-0.16);
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.85)';
+      ctx.lineWidth = rp.lw(2);
+      ctx.beginPath();
+      ctx.arc(0, 0, stampR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.85)';
+      ctx.font = `900 ${rp.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '老街单王', 0, -stampR * 0.26);
+      ResourceManager.drawText(ctx, '官方认证', 0, stampR * 0.26);
+      ctx.restore();
+
+      this.drawSummaryTowerSilhouette(
+        ctx,
+        posterX + posterW - rp.s(48),
+        posterY + posterH - rp.s(26),
+        rp.s(1.05)
+      );
+
+      ctx.fillStyle = '#92400E';
+      ctx.font = `900 ${rp.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ResourceManager.drawText(ctx, '你能塞几件？', posterX + rp.s(16), posterY + posterH - rp.s(8));
+    }
     ctx.restore();
   }
 
   private handleReceiptPosterTap(x: number, y: number): void {
     const rp = this.getReceiptPosterLayout();
     const { closeRect, shareBtnRect, saveBtnRect } = rp;
+    const shareRect = this.sharePosterShareRect ?? shareBtnRect;
+    const saveRect = this.sharePosterSaveRect ?? saveBtnRect;
     const hitPad = rp.s(6);
     if (
       x >= closeRect.x - hitPad &&
@@ -12873,30 +15146,35 @@ export class GameCore {
       return;
     }
     if (
-      x >= shareBtnRect.x &&
-      x <= shareBtnRect.x + shareBtnRect.w &&
-      y >= shareBtnRect.y - rp.s(2) &&
-      y <= shareBtnRect.y + shareBtnRect.h + rp.s(2)
+      x >= shareRect.x &&
+      x <= shareRect.x + shareRect.w &&
+      y >= shareRect.y - rp.s(2) &&
+      y <= shareRect.y + shareRect.h + rp.s(2)
     ) {
-      const funny = this.getComedicReceiptTitle();
-      const title = `【这单真装不下了】${this.getPlayerShareName()} · 货塔 ${this.runTowerUnits} 格（${funny.title}）！`;
-      const desc = `特别记录：给敷面膜女生送蛋糕 ${this.neighbors.find((n) => n.id === 'mask_girl')?.deliveries || 1} 次，被猫咖胖橘抢走包裹 ${this.catHijackCount} 次！本局收益 ¥${this.getRunTotal()}！`;
-      const shared = platform.shareContent(title, desc);
+      const box = this.getCurrentBox();
+      const title = `我把 ${this.runDeliveredUnits} 件货塞进 ${box.cols}×${box.rows} 的箱子，你行吗？`;
+      const desc = `【这单真装不下了】本局 ¥${this.getRunTotal()} · 货塔 ${this.runTowerUnits} 格，来抢！`;
       track('share_click', { level: this.currentLevel, tower: this.runTowerUnits, runTotal: this.getRunTotal() });
-      track('share_result', { ok: shared });
-      platform.playSound('victory');
-      this.showNotice('🎉 已复制练习账单！快去微信朋友圈或群聊晒一波！');
+      const rect = this.sharePosterRect;
+      const onCaptured = (imagePath: string) => {
+        const shared = platform.shareContent(title, desc, imagePath);
+        track('share_result', { ok: shared, withImage: !!imagePath });
+        platform.playSound('victory');
+        this.showNotice(shared ? '🎉 分享卡已生成，发给好友来挑战！' : '分享未完成，请重试');
+      };
+      if (rect) platform.captureCanvasToTempRect(onCaptured, rect);
+      else platform.captureCanvasToTemp(onCaptured);
       return;
     }
     if (
-      x >= saveBtnRect.x &&
-      x <= saveBtnRect.x + saveBtnRect.w &&
-      y >= saveBtnRect.y - rp.s(2) &&
-      y <= saveBtnRect.y + saveBtnRect.h + rp.s(2)
+      x >= saveRect.x &&
+      x <= saveRect.x + saveRect.w &&
+      y >= saveRect.y - rp.s(2) &&
+      y <= saveRect.y + saveRect.h + rp.s(2)
     ) {
       platform.playSound('upgrade');
       track('save_poster_click', { level: this.currentLevel, runTotal: this.getRunTotal() });
-      platform.saveImagePoster((ok) => {
+      platform.saveImagePosterRect(this.sharePosterRect, (ok) => {
         track('save_poster_result', { ok });
         this.showNotice(ok ? '💾 海报已保存到相册！' : '保存取消或失败，请检查相册权限');
       });
@@ -12951,7 +15229,7 @@ export class GameCore {
     ctx.font = `bold ${Math.max(7.5, Math.round(8.5 * scale * 10) / 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(`${this.runParcelCount} 件`, cx, baseY + 4.5 * scale);
+    ResourceManager.drawText(ctx, `${this.runParcelCount} 件`, cx, baseY + 4.5 * scale);
     ctx.restore();
   }
 
@@ -12973,23 +15251,31 @@ export class GameCore {
     ctx.fillStyle = '#FFFDF5';
     ctx.font = `bold ${gl.font(9, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('GARAGE WAYBILL · 车库改装调度单', tX + gl.s(9), tY + gl.s(9));
+    ResourceManager.drawText(ctx, 'GARAGE WAYBILL · 车库改装调度单', tX + gl.s(9), tY + gl.s(9));
     this.hudManager.drawMiniBarcode(ctx, tX + tW - gl.s(34), tY + gl.s(4.5), gl.s(9), 'rgba(255, 253, 245, 0.9)');
 
     ctx.fillStyle = INK;
-    ctx.font = `bold ${gl.font(17, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `bold ${gl.font(16, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('老街车库 · 装备升级', tX + gl.s(10), tY + gl.s(36));
+    ResourceManager.drawText(ctx, '老街车库 · 装备升级', tX + gl.s(10), tY + gl.s(29));
 
     const activeVehicle = VEHICLE_UPGRADES.find((v) => v.id === this.currentVehicleId) ?? VEHICLE_UPGRADES[0];
     const activeBox = BOX_UPGRADES.find((b) => b.id === this.currentBoxId) ?? BOX_UPGRADES[0];
-    ctx.fillStyle = '#78553A';
-    ctx.font = `bold ${gl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(
+    const infoW = tW - gl.s(104);
+    ctx.fillStyle = 'rgba(255, 251, 235, 0.96)';
+    ctx.strokeStyle = '#EADBC0';
+    ctx.lineWidth = gl.lw(1.4);
+    ctx.beginPath();
+    ctx.roundRect(tX + gl.s(10), tY + gl.s(40), infoW, gl.s(18), gl.s(9));
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `bold ${gl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, 
       `当前: ${activeVehicle.name} · ${activeBox.cols}×${activeBox.rows}格 · ${this.getCurrentSkinName()}`,
-      tX + gl.s(10),
-      tY + gl.s(54),
-      tW - gl.s(104)
+      tX + gl.s(17),
+      tY + gl.s(49),
+      infoW - gl.s(14)
     );
 
     const stampW = gl.s(86);
@@ -13004,8 +15290,15 @@ export class GameCore {
 
     ctx.fillStyle = '#92400E';
     ctx.font = `900 ${gl.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(`🪙 ${this.coins}`, tX + tW - stampW * 0.5 - gl.s(10), tY + gl.s(40));
+    const stampCx = tX + tW - stampW * 0.5 - gl.s(10);
+    const stampCy = tY + gl.s(40);
+    const stampTxt = `${this.coins}`;
+    const stampTw = ctx.measureText(stampTxt).width;
+    const stampR = gl.s(8);
+    const stampGx = stampCx - (stampR * 2 + gl.s(4) + stampTw) * 0.5;
+    ResourceManager.drawCoinIcon(ctx, stampGx + stampR, stampCy, stampR);
+    ctx.textAlign = 'left';
+    ResourceManager.drawText(ctx, stampTxt, stampGx + stampR * 2 + gl.s(4), stampCy);
 
     const tabs: { key: GarageTab; label: string; tag: string }[] = [
       { key: 'box', label: '货箱', tag: 'BOX' },
@@ -13033,7 +15326,7 @@ export class GameCore {
       ctx.fillStyle = active ? '#FFFDF5' : '#57534E';
       ctx.font = `bold ${gl.font(6, 5)}px sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(t.tag, tx + gl.s(3), gl.tabY + gl.s(5.5));
+      ResourceManager.drawText(ctx, t.tag, tx + gl.s(3), gl.tabY + gl.s(5.5));
       this.hudManager.drawMiniBarcode(
         ctx,
         tx + gl.tabW - gl.s(17),
@@ -13045,7 +15338,7 @@ export class GameCore {
       ctx.fillStyle = active ? INK : '#6B4F35';
       ctx.font = `bold ${gl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(t.label, tx + gl.tabW * 0.5, gl.tabY + gl.s(24));
+      ResourceManager.drawText(ctx, t.label, tx + gl.tabW * 0.5, gl.tabY + gl.s(24));
     });
 
     interface GarageTicketItem {
@@ -13061,6 +15354,9 @@ export class GameCore {
       swatchAccent?: string;
       festivalId?: FestivalId;
       festivalName?: string;
+      streakLocked?: boolean;
+      rareLocked?: boolean;
+      requirementText?: string;
     }
 
     const items: GarageTicketItem[] =
@@ -13073,7 +15369,7 @@ export class GameCore {
             equipped: this.currentBoxId === b.id,
             unlocked: this.unlockedBoxes.includes(b.id),
             categoryTag: 'CARGO BOX',
-            specText: `容积 ${b.cols * b.rows}格`,
+            specText: `容积 ${b.cols * b.rows}格${b.sideSlots > 0 ? ` · 侧挂 ${b.sideSlots}` : ''}`,
           }))
         : this.garageTab === 'vehicle'
         ? VEHICLE_UPGRADES.map((v) => ({
@@ -13083,8 +15379,12 @@ export class GameCore {
             price: v.price,
             equipped: this.currentVehicleId === v.id,
             unlocked: this.unlockedVehicles.includes(v.id),
-            categoryTag: 'E-SCOOTER',
-            specText: `极速 ×${v.speedMult.toFixed(2)}`,
+            rareLocked: !!v.requiredFiveHearts && this.getFiveHeartCount() < v.requiredFiveHearts,
+            requirementText: v.requiredFiveHearts
+              ? `5心街坊 ${this.getFiveHeartCount()}/${v.requiredFiveHearts}`
+              : undefined,
+            categoryTag: v.vehicleClass === 'truck' ? 'MINI TRUCK' : v.vehicleClass === 'trike' ? 'TRIKE' : 'E-SCOOTER',
+            specText: `极速 ×${v.speedMult.toFixed(2)}${v.frontSlots > 0 ? ` · 挂钩 ${v.frontSlots}` : ''}${v.bedCapacity > 0 ? ` · 车斗 ${v.bedCapacity}` : ''}`,
             swatchColor: v.color,
             swatchAccent: v.accentColor,
           }))
@@ -13102,6 +15402,7 @@ export class GameCore {
             swatchAccent: s.accentColor ?? activeVehicle.accentColor,
             festivalId: s.festivalId,
             festivalName: s.festivalId ? getFestivalById(s.festivalId)?.name : undefined,
+            streakLocked: !!s.streakReward && !this.unlockedSkins.includes(s.id),
           }))
         : this.garageTab === 'tower'
         ? TOWER_SKINS.map((t) => ({
@@ -13140,11 +15441,14 @@ export class GameCore {
       const cardH = gl.cardH;
       const affordable = this.coins >= item.price;
       const festivalLocked = !!item.festivalId && !item.unlocked;
+      const streakLocked = !!item.streakLocked;
+      const rareLocked = !!item.rareLocked;
+      const specialLocked = festivalLocked || streakLocked || rareLocked;
       const headerCol = item.equipped
         ? '#16A34A'
         : item.unlocked
         ? '#FACC15'
-        : festivalLocked
+        : specialLocked
         ? '#94A3B8'
         : affordable
         ? '#FF6B1A'
@@ -13156,10 +15460,10 @@ export class GameCore {
       ctx.fillStyle = darkHeaderText ? INK : '#FFFDF5';
       ctx.font = `bold ${gl.font(9, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(`UNIT #0${absoluteIdx + 1} · ${item.categoryTag}`, cardX + gl.s(10), iy + gl.s(10.5));
+      ResourceManager.drawText(ctx, `UNIT #0${absoluteIdx + 1} · ${item.categoryTag}`, cardX + gl.s(10), iy + gl.s(10.5));
 
       ctx.textAlign = 'right';
-      ctx.fillText(item.specText, cardX + cardW - gl.s(35), iy + gl.s(10.5));
+      ResourceManager.drawText(ctx, item.specText, cardX + cardW - gl.s(35), iy + gl.s(10.5));
       this.hudManager.drawMiniBarcode(
         ctx,
         cardX + cardW - gl.s(29),
@@ -13199,15 +15503,15 @@ export class GameCore {
       ctx.fillStyle = INK;
       ctx.font = `bold ${gl.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.fillText(item.name, titleX, iy + gl.s(38), stubX - titleX - gl.s(8));
+      ResourceManager.drawText(ctx, item.name, titleX, iy + gl.s(38), stubX - titleX - gl.s(8));
 
       ctx.fillStyle = '#6B4F35';
       ctx.font = `${gl.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       const line1 = item.desc.slice(0, 16);
       const line2 = item.desc.slice(16);
-      ctx.fillText(line1, cardX + gl.s(12), iy + gl.s(61), stubX - cardX - gl.s(16));
+      ResourceManager.drawText(ctx, line1, cardX + gl.s(12), iy + gl.s(61), stubX - cardX - gl.s(16));
       if (line2 && cardH > gl.s(80)) {
-        ctx.fillText(line2, cardX + gl.s(12), iy + gl.s(78), stubX - cardX - gl.s(16));
+        ResourceManager.drawText(ctx, line2, cardX + gl.s(12), iy + gl.s(78), stubX - cardX - gl.s(16));
       }
 
       const stampX = stubX + gl.s(6);
@@ -13218,7 +15522,7 @@ export class GameCore {
         ? '#DCFCE7'
         : item.unlocked
         ? '#FEF9C3'
-        : festivalLocked
+        : specialLocked
         ? '#E5E7EB'
         : affordable
         ? '#FACC15'
@@ -13239,17 +15543,26 @@ export class GameCore {
       ctx.fill();
       ctx.stroke();
 
+      const showPrice = !item.equipped && !item.unlocked && !specialLocked;
       const mainLabel = item.equipped
         ? '✓ 已装备'
         : item.unlocked
         ? '切换装备'
+        : rareLocked
+        ? '未达成'
+        : streakLocked
+        ? '签到限定'
         : festivalLocked
         ? '节日限定'
-        : `🪙 ${item.price}`;
+        : `${item.price}`;
       const subLabel = item.equipped
         ? 'ACTIVE'
         : item.unlocked
         ? 'EQUIP'
+        : rareLocked
+        ? item.requirementText ?? '未达成'
+        : streakLocked
+        ? '连续签到 7 天'
         : festivalLocked
         ? `完成${item.festivalName ?? '节日'}`
         : affordable
@@ -13258,12 +15571,21 @@ export class GameCore {
 
       ctx.fillStyle = stampMainColor;
       ctx.font = `bold ${gl.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.fillText(mainLabel, stampX + stampWdt * 0.5, stampY + stampHgt * 0.38);
+      if (showPrice) {
+        const priceTw = ctx.measureText(mainLabel).width;
+        const priceR = gl.s(7.5);
+        const priceGx = stampX + stampWdt * 0.5 - (priceR * 2 + gl.s(4) + priceTw) * 0.5;
+        ResourceManager.drawCoinIcon(ctx, priceGx + priceR, stampY + stampHgt * 0.38, priceR);
+        ctx.textAlign = 'left';
+        ResourceManager.drawText(ctx, mainLabel, priceGx + priceR * 2 + gl.s(4), stampY + stampHgt * 0.38);
+      } else {
+        ctx.textAlign = 'center';
+        ResourceManager.drawText(ctx, mainLabel, stampX + stampWdt * 0.5, stampY + stampHgt * 0.38);
+      }
 
       ctx.fillStyle = item.equipped ? '#166534' : '#78553A';
       ctx.font = `bold ${gl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(subLabel, stampX + stampWdt * 0.5, stampY + stampHgt * 0.74);
+      ResourceManager.drawText(ctx, subLabel, stampX + stampWdt * 0.5, stampY + stampHgt * 0.74);
     });
 
     if (pageCount > 1) {
@@ -13272,7 +15594,7 @@ export class GameCore {
       ctx.font = `bold ${gl.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`${this.garagePage + 1} / ${pageCount}`, gl.cx, gl.pagerY + gl.pagerH * 0.5);
+      ResourceManager.drawText(ctx, `${this.garagePage + 1} / ${pageCount}`, gl.cx, gl.pagerY + gl.pagerH * 0.5);
       ResourceManager.drawCandyButton(ctx, gl.pagerNextRect.x, gl.pagerNextRect.y, gl.pagerNextRect.w, gl.pagerNextRect.h, '下一页 ›', 'cream', gl.font(11, 9), false);
     }
 
@@ -13296,12 +15618,13 @@ export class GameCore {
     ctx.fillStyle = INK;
     ctx.font = `bold ${cl.font(19, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('这单真装不下了 - 街坊图鉴', cl.cx, cl.titleY);
+    ResourceManager.drawText(ctx, '这单真装不下了 - 街坊图鉴', cl.cx, cl.titleY);
 
     const codexTabs = [
-      { label: '一期·老街坊', page: 0 },
-      { label: '二期·CBD', page: 1 },
-      { label: '三期·码头山城', page: 2 },
+      { label: '老街坊', page: 0 },
+      { label: '老巷 CBD', page: 1 },
+      { label: '码头山城', page: 2 },
+      { label: '新街区', page: 3 },
     ];
     codexTabs.forEach((tab, idx) => {
       const tx = cl.tabStartX + idx * (cl.tabW + cl.tabGap);
@@ -13317,7 +15640,7 @@ export class GameCore {
       ctx.font = `bold ${cl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(active ? `● ${tab.label}` : tab.label, tx + cl.tabW * 0.5, cl.tabY + cl.tabH * 0.5);
+      ResourceManager.drawText(ctx, active ? `● ${tab.label}` : tab.label, tx + cl.tabW * 0.5, cl.tabY + cl.tabH * 0.5);
     });
 
     const pageStart = this.codexPage * 4;
@@ -13341,6 +15664,13 @@ export class GameCore {
         ctx.roundRect(cx - cl.s(2), cy - cl.s(2), cl.cardW + cl.s(4), cl.cardH + cl.s(4), cl.s(15));
         ctx.stroke();
       }
+      if (unlocked && this.getHeartLevel(n) >= 5) {
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = cl.lw(2);
+        ctx.beginPath();
+        ctx.roundRect(cx + cl.s(1), cy + cl.s(1), cl.cardW - cl.s(2), cl.cardH - cl.s(2), cl.s(13));
+        ctx.stroke();
+      }
 
       ctx.fillStyle = unlocked ? '#FEF08A' : '#E2E8F0';
       ctx.strokeStyle = INK;
@@ -13352,18 +15682,26 @@ export class GameCore {
 
       ctx.fillStyle = INK;
       ctx.font = `bold ${cl.font(12, 10)}px sans-serif`;
-      ctx.textAlign = 'center';
+      ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText(`${idx + 1}. ${n.name}`, cx + cl.cardW * 0.5, cy + cl.s(26));
+      ResourceManager.drawText(
+        ctx,
+        `${idx + 1}. ${n.name}`,
+        cx + cl.s(13),
+        cy + cl.s(26),
+        unlocked ? cl.cardW - cl.s(72) : cl.cardW - cl.s(26)
+      );
+
+
 
       ctx.save();
       if (!unlocked) ctx.globalAlpha = 0.38;
-      const portraitAction: NpcActionMode = unlocked ? this.codexActionMode : 'idle';
-      const portraitScale = isSelected ? 1.44 : 1.38;
+      const portraitAction: NpcActionMode = unlocked && isSelected ? this.codexActionMode : 'idle';
+      const portraitScale = isSelected ? 1.32 : 1.24;
       ResourceManager.drawNeighborCharacter(
         ctx,
         cx + cl.cardW * 0.5,
-        cy + Math.round(cl.cardH * 0.575),
+        cy + Math.round(cl.cardH * 0.62),
         n.id,
         portraitScale,
         unlocked,
@@ -13373,15 +15711,31 @@ export class GameCore {
       );
       ctx.restore();
 
+      if (unlocked) {
+        const hearts = this.getHeartLevel(n);
+        for (let hi = 0; hi < 5; hi++) {
+          ctx.save();
+          ctx.globalAlpha = hi < hearts ? 1 : 0.16;
+          ResourceManager.drawIcon(
+            ctx,
+            'heart',
+            cx + cl.cardW * 0.5 + (hi - 2) * cl.s(8),
+            cy + cl.s(39),
+            cl.s(3)
+          );
+          ctx.restore();
+        }
+      }
+
       ctx.fillStyle = unlocked ? '#15803D' : '#64748B';
       ctx.font = `bold ${cl.font(11, 9)}px sans-serif`;
       ctx.textAlign = 'center';
       const tier = n.deliveries >= 10 ? '金卡挚友' : n.deliveries >= 5 ? '老街铁粉' : unlocked ? '已解锁熟客' : `送达 ${n.deliveries}/2 解锁`;
-      ctx.fillText(tier, cx + cl.cardW * 0.5, cy + cl.cardH - cl.s(32));
+      ResourceManager.drawText(ctx, tier, cx + cl.cardW * 0.5, cy + cl.cardH - cl.s(32));
 
       ctx.fillStyle = '#8C6239';
       ctx.font = `${cl.font(10, 8.5)}px sans-serif`;
-      ctx.fillText(`常点: ${n.favParcel}`, cx + cl.cardW * 0.5, cy + cl.cardH - cl.s(15));
+      ResourceManager.drawText(ctx, `常点: ${n.favParcel}`, cx + cl.cardW * 0.5, cy + cl.cardH - cl.s(15));
     });
 
     if (this.codexSelectedIdx >= 0 && this.neighbors[this.codexSelectedIdx]) {
@@ -13393,78 +15747,178 @@ export class GameCore {
       ctx.font = `bold ${cl.font(12.5, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText(`${nb.name} · ${nb.title}`, bx + cl.s(14), by + cl.s(20), bw * 0.58);
+      ResourceManager.drawText(ctx, `${nb.name} · ${nb.title}`, bx + cl.s(14), by + cl.s(20), bw * 0.58);
 
       const sideLabel = nb.preferredSide === 0 ? '靠左道' : '靠右道';
       ctx.fillStyle = '#B45309';
       ctx.font = `bold ${cl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'right';
-      ctx.fillText(`${sideLabel} · ${nb.landmarkLabel}`, bx + bw - cl.s(14), by + cl.s(20), bw * 0.38);
+      ResourceManager.drawText(ctx, `${sideLabel} · ${nb.landmarkLabel}`, bx + bw - cl.s(14), by + cl.s(20), bw * 0.38);
 
       if (!this.isNeighborUnlocked(nb)) {
         ctx.textAlign = 'center';
         ctx.fillStyle = '#64748B';
         ctx.font = `bold ${cl.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.fillText(`🔒 再送 ${CODEX_UNLOCK_DELIVERIES - nb.deliveries} 单解锁街坊资料`, cl.cx, by + bh * 0.52);
+        ResourceManager.drawText(ctx, `🔒 再送 ${CODEX_UNLOCK_DELIVERIES - nb.deliveries} 单解锁街坊资料`, cl.cx, by + bh * 0.52);
         ctx.font = `${cl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.fillText('解锁后可查看角色故事与动作', cl.cx, by + bh * 0.78);
+        ResourceManager.drawText(ctx, '解锁后可查看角色故事与动作', cl.cx, by + bh * 0.78);
         return;
       }
 
       const chapters = nb.storyChapters ?? [];
       let unlockedIdx = 0;
       for (let ci = 0; ci < chapters.length; ci++) {
-        if (nb.deliveries >= chapters[ci].minDeliveries) unlockedIdx = ci;
+        if (this.isChapterUnlocked(nb, chapters[ci])) unlockedIdx = ci;
       }
       const curChap = chapters[unlockedIdx];
       const nextChap = unlockedIdx + 1 < chapters.length ? chapters[unlockedIdx + 1] : null;
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#15803D';
+      ctx.fillStyle = '#B45309';
       ctx.font = `bold ${cl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const spec = SPECIAL_ORDERS[nb.id];
+      const specLabel = spec
+        ? `${spec.urgency === 'express' ? '加急' : '优先'}${PARCEL_TEMPLATES[spec.type].name}`
+        : '';
+      ResourceManager.drawText(
+        ctx,
+        `♥ ${this.getHeartLevel(nb)}/5 · 熟悉度 ${nb.familiarity ?? 0}/25 · 心头好：${specLabel}`,
+        bx + cl.s(14),
+        by + cl.s(40),
+        bw - cl.s(28)
+      );
+      ctx.fillStyle = '#15803D';
+      const nextHint = nextChap
+        ? nextChap.minFamiliarity
+          ? `熟悉度 ${nextChap.minFamiliarity} 解锁下幕`
+          : `再送${Math.max(1, nextChap.minDeliveries - nb.deliveries)}单解锁下幕`
+        : '已完结';
       const progTxt = nextChap
-        ? `故事 ${unlockedIdx + 1}/${chapters.length}「${curChap?.title ?? ''}」· 再送${Math.max(1, nextChap.minDeliveries - nb.deliveries)}单解锁下幕`
+        ? `故事 ${unlockedIdx + 1}/${chapters.length}「${curChap?.title ?? ''}」· ${nextHint}`
         : `故事 ${chapters.length}/${chapters.length}「${curChap?.title ?? ''}」· 已完结`;
-      ctx.fillText(progTxt, bx + cl.s(14), by + cl.s(40), bw - cl.s(28));
+      ResourceManager.drawText(ctx, progTxt, bx + cl.s(14), by + cl.s(58), bw - cl.s(28));
 
-      ctx.fillStyle = '#6B4226';
-      ctx.font = `${cl.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      const storyQuote = curChap ? `“${curChap.line}” → ${curChap.unboxLine}` : nb.bio;
-      ctx.fillText(storyQuote, bx + cl.s(14), by + cl.s(61), bw - cl.s(28));
+      if (this.neighborGiftClaimable(nb)) {
+        const giftH = Math.min(cl.s(26), bh - cl.s(82));
+        const giftX = bx + cl.s(14);
+        const giftY = by + bh - giftH - cl.s(10);
+        ResourceManager.drawCandyButton(
+          ctx,
+          giftX,
+          giftY,
+          bw - cl.s(28),
+          giftH,
+          '领取礼物',
+          'gold',
+          cl.font(11, 9),
+          false
+        );
+        return;
+      }
 
-      const poseBtns: { mode: NpcActionMode; label: string }[] = [
-        { mode: 'auto', label: '动作轮播' },
-        { mode: 'wave', label: '挥手招呼' },
-        { mode: 'phone', label: '低头看手机' },
-        { mode: 'signature', label: '招牌动作' },
-      ];
       const pillGap = cl.s(8);
       const pillPad = cl.s(14);
       const pillW = (bw - pillPad * 2 - pillGap * 3) / 4;
       const pillH = Math.min(cl.s(24), bh - cl.s(82));
-      poseBtns.forEach((btn, i) => {
+      const pillDefs: { key: string; label: string }[] = [
+        { key: 'story', label: '街坊故事' },
+        { key: 'wave', label: '挥手招呼' },
+        { key: 'phone', label: '低头看手机' },
+        { key: 'signature', label: '招牌动作' },
+      ];
+      pillDefs.forEach((btn, i) => {
         const px = bx + pillPad + i * (pillW + pillGap);
         const py = by + bh - pillH - cl.s(10);
-        const active = this.codexActionMode === btn.mode;
-        ctx.fillStyle = active ? '#FACC15' : '#FFFDF5';
-        ctx.strokeStyle = active ? '#B45309' : '#B59E7A';
-        ctx.lineWidth = cl.lw(active ? 1.8 : 1.3);
+        const active = btn.key !== 'story' && this.codexActionMode === btn.key;
+        ctx.fillStyle = btn.key === 'story' ? '#FEF3C7' : active ? '#FACC15' : '#FFFDF5';
+        ctx.strokeStyle = btn.key === 'story' ? '#B45309' : active ? '#B45309' : '#B59E7A';
+        ctx.lineWidth = cl.lw(btn.key === 'story' || active ? 1.8 : 1.3);
         ctx.beginPath();
         ctx.roundRect(px, py, pillW, pillH, cl.s(7));
         ctx.fill();
         ctx.stroke();
-
-        ctx.fillStyle = active ? INK : '#78553A';
+        ctx.fillStyle = btn.key === 'story' ? '#92400E' : active ? INK : '#78553A';
         ctx.font = `bold ${cl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(btn.label, px + pillW * 0.5, py + pillH * 0.5);
+        ResourceManager.drawText(ctx, btn.label, px + pillW * 0.5, py + pillH * 0.5);
       });
+      this.renderCodexStory(ctx, nb, cl);
     } else {
       ResourceManager.drawCandyButton(ctx, cl.cx - cl.s(115), cl.bioY + cl.s(20), cl.s(230), cl.s(46), '继续跑单解锁更多熟客故事', 'gold', cl.font(15, 12), false);
     }
   }
 
+  /** Full story reader: shows every chapter already unlocked for this neighbour. */
+  private renderCodexStory(
+    ctx: CanvasRenderingContext2D,
+    nb: NeighborProfile,
+    cl: ReturnType<GameCore['getCodexLayout']>
+  ): void {
+    if (!this.showCodexStory) return;
+    const w = Math.min(cl.stageWidth - cl.s(28), cl.s(312));
+    const h = Math.min(cl.safeHeight - cl.s(48), cl.s(430));
+    const x = cl.cx - w * 0.5;
+    const y = Math.max(cl.topPad + cl.s(20), (cl.h - h) * 0.42);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 12, 6, 0.62)';
+    ctx.fillRect(0, 0, cl.w, cl.h);
+    ResourceManager.drawCreamPanel(ctx, x, y, w, h, cl.s(16));
+
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${cl.font(16, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, `${nb.name} · 街坊故事`, x + cl.s(18), y + cl.s(24), w - cl.s(36));
+
+    const chapters = nb.storyChapters ?? [];
+    const chapterStride = Math.min(
+      cl.s(88),
+      (h - cl.s(74)) / Math.max(1, chapters.length)
+    );
+    chapters.forEach((ch, i) => {
+      const cy = y + cl.s(52) + i * chapterStride;
+      const unlocked = this.isChapterUnlocked(nb, ch);
+      ctx.fillStyle = unlocked ? '#7C4A21' : '#94A3B8';
+      ctx.font = `900 ${cl.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, unlocked ? ch.title : `第 ${i + 1} 幕 · 未解锁`, x + cl.s(18), cy, w - cl.s(36));
+      if (!unlocked) {
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = `${cl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(
+          ctx,
+          ch.minFamiliarity
+            ? `熟悉度达到 ${ch.minFamiliarity} 解锁`
+            : `再送 ${Math.max(1, ch.minDeliveries - nb.deliveries)} 单解锁`,
+          x + cl.s(18),
+          cy + cl.s(18),
+          w - cl.s(36)
+        );
+        return;
+      }
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `${cl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, ch.line, x + cl.s(18), cy + cl.s(17), w - cl.s(36));
+      ctx.fillStyle = '#15803D';
+      ctx.font = `${cl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, ch.unboxLine, x + cl.s(18), cy + cl.s(33), w - cl.s(36));
+      ctx.strokeStyle = 'rgba(146, 64, 14, 0.18)';
+      ctx.lineWidth = cl.lw(1);
+      ctx.beginPath();
+      ctx.moveTo(x + cl.s(18), cy + cl.s(48));
+      ctx.lineTo(x + w - cl.s(18), cy + cl.s(48));
+      ctx.stroke();
+    });
+
+    ctx.fillStyle = '#A8835A';
+    ctx.font = `${cl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ResourceManager.drawText(ctx, '点击任意处关闭', cl.cx, y + h - cl.s(10));
+    ctx.restore();
+  }
+
   private renderLeaderboard(ctx: CanvasRenderingContext2D): void {
+    this.rolloverTodayStats();
     const lb = this.getLeaderboardLayout();
     const bg = ResourceManager.getStreetBackdrop(this.phase);
     if (bg) this.drawFullBleedBackdrop(ctx, bg);
@@ -13478,46 +15932,21 @@ export class GameCore {
     const remoteLive = lbStatus === 'online';
     const remoteCache = lbStatus === 'offline' && lbEntries.length > 0;
     const showRemote = remoteLive || remoteCache;
-    const boardTitle = remoteLive ? '🏆 今日骑手榜' : remoteCache ? '📋 离线缓存榜' : '📋 离线练习榜';
+    const boardTitle = '🏆 今日单王';
 
     ctx.save();
     ctx.font = `bold ${lb.font(19, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.lineWidth = lb.lw(4);
     ctx.strokeStyle = INK;
-    ctx.strokeText(boardTitle, lb.cx, lb.titleY);
+    ResourceManager.drawStrokeText(ctx, boardTitle, lb.cx, lb.titleY);
     ctx.fillStyle = '#FFFDF5';
-    ctx.fillText(boardTitle, lb.cx, lb.titleY);
+    ResourceManager.drawText(ctx, boardTitle, lb.cx, lb.titleY);
     ctx.restore();
 
-    const now = new Date();
-    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
-    const diffMs = Math.max(0, midnight.getTime() - now.getTime());
-    const diffHrs = Math.floor(diffMs / (1000 * 60 * 60));
-    const diffMins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
-    const diffSecs = Math.floor((diffMs % (1000 * 60)) / 1000);
-    const countdownStr = `${String(diffHrs).padStart(2, '0')}:${String(diffMins).padStart(2, '0')}:${String(diffSecs).padStart(2, '0')}`;
-
-    ctx.fillStyle = '#FEF08A';
-    ctx.font = `bold ${lb.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    const boardNote = remoteLive
-      ? lbEntries.length > 0
-        ? `实时排行榜 · 今日 · ${lbEntries.length} 位骑手`
-        : '实时排行榜 · 今日暂无记录，来跑第一单'
-      : remoteCache
-        ? `离线缓存 · 最近同步 · 本地 ${countdownStr}`
-        : lbStatus === 'loading'
-          ? '正在连接实时排行榜…'
-          : '离线练习榜 · 未连接服务器';
-    ctx.fillText(boardNote, lb.cx, lb.noteY);
-
-    const tabs: { key: 'earnings' | 'tower' | 'single' | 'clean' | 'intact'; label: string }[] = [
-      { key: 'earnings', label: '营收' },
-      { key: 'tower', label: '货塔' },
-      { key: 'single', label: '单局' },
-      { key: 'clean', label: '零碰撞' },
-      { key: 'intact', label: '完整' },
+    const tabs: { key: 'earnings' | 'tower'; label: string }[] = [
+      { key: 'earnings', label: '今日营收' },
+      { key: 'tower', label: '极限货塔' },
     ];
     tabs.forEach((t, i) => {
       const tx = lb.tabStartX + i * (lb.tabW + lb.tabGap);
@@ -13538,10 +15967,112 @@ export class GameCore {
       ctx.font = active ? `bold ${lb.font(10.5, 9)}px sans-serif` : `${lb.font(10, 8.5)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(t.label, tx + tw * 0.5, ty + th * 0.5);
+      ResourceManager.drawText(ctx, t.label, tx + tw * 0.5, ty + th * 0.5);
     });
 
-    const { current: rank } = getRiderRank(this.totalDeliveries);
+    // Global percentile: cheap aggregate, no friend graph needed.
+    const pctRect = lb.percentileRect;
+    const pctTab = this.leaderboardTab;
+    const pct = leaderboard.percentile[pctTab];
+    const pctScore = this.getLeaderboardTabScore(pctTab);
+    const pctLabels: Record<LeaderboardTab, string> = {
+      earnings: '今日营收',
+      tower: '极限货塔',
+      single: '单局峰值',
+      clean: '零碰撞',
+      intact: '完整送达',
+    };
+    const pctScoreText =
+      pctTab === 'earnings' || pctTab === 'single'
+        ? `¥${pctScore}`
+        : pctTab === 'tower'
+          ? `${pctScore} 格`
+          : `${pctScore} 局`;
+
+    ResourceManager.drawCreamPanel(ctx, pctRect.x, pctRect.y, pctRect.w, pctRect.h, lb.s(12));
+    const lbTier = this.getFiveHeartTier();
+    if (lbTier > 0) {
+      const tierNames = ['', '铜', '银', '金'];
+      const bx = pctRect.x + pctRect.w - lb.s(66);
+      ctx.fillStyle = lbTier === 3 ? '#FACC15' : lbTier === 2 ? '#E2E8F0' : '#FDE68A';
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = lb.lw(1.4);
+      ctx.beginPath();
+      ctx.roundRect(bx, pctRect.y + lb.s(7), lb.s(58), lb.s(18), lb.s(9));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#7C2D12';
+      ctx.font = `bold ${lb.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, `勋章·${tierNames[lbTier]}`, bx + lb.s(29), pctRect.y + lb.s(16));
+    }
+    if (pct && pct.percentile !== null && pct.total >= 20) {
+      const strong = pct.percentile >= 80;
+      const mid = pct.percentile >= 50;
+      const accent = strong ? '#B45309' : mid ? '#C2410C' : '#64748B';
+      const barColor = strong ? '#F59E0B' : mid ? '#FB923C' : '#94A3B8';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = accent;
+      ctx.font = `900 ${lb.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `你超过了全服 ${pct.percentile}% 的玩家`,
+        pctRect.x + lb.s(12),
+        pctRect.y + lb.s(14),
+        pctRect.w - lb.s(24)
+      );
+      ctx.fillStyle = '#78553A';
+      ctx.font = `bold ${lb.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `${pctLabels[pctTab]} ${pctScoreText} · 第 ${pct.rank} / ${pct.total} 名`,
+        pctRect.x + lb.s(12),
+        pctRect.y + lb.s(30),
+        pctRect.w - lb.s(24)
+      );
+      const barX = pctRect.x + lb.s(12);
+      const barY = pctRect.y + pctRect.h - lb.s(12);
+      const barW = pctRect.w - lb.s(24);
+      ctx.fillStyle = 'rgba(74, 44, 24, 0.12)';
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, lb.s(6), lb.s(3));
+      ctx.fill();
+      ctx.fillStyle = barColor;
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, Math.max(lb.s(4), (barW * pct.percentile) / 100), lb.s(6), lb.s(3));
+      ctx.fill();
+    } else if (pct && pct.total > 0) {
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#B45309';
+      ctx.font = `bold ${lb.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '新榜期 · 名次正在积累', pctRect.x + lb.s(12), pctRect.y + lb.s(22), pctRect.w - lb.s(24));
+      ctx.fillStyle = '#8C6239';
+      ctx.font = `bold ${lb.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `${pctLabels[pctTab]} ${pctScoreText} · 第 ${pct.rank} / ${pct.total} 名`,
+        pctRect.x + lb.s(12),
+        pctRect.y + lb.s(38),
+        pctRect.w - lb.s(24)
+      );
+    } else {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#8C6239';
+      ctx.font = `bold ${lb.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        leaderboard.percentileStatus === 'loading'
+          ? '正在获取全服排名…'
+          : '全服榜未连接 · 当前为本地数据',
+        pctRect.x + pctRect.w * 0.5,
+        pctRect.y + pctRect.h * 0.5,
+        pctRect.w - lb.s(24)
+      );
+    }
 
     interface Competitor {
       id: string;
@@ -13553,19 +16084,19 @@ export class GameCore {
       single: number;
       clean: number;
       intact: number;
+      badge?: number;
       isPlayer?: boolean;
     }
 
     const practiceCompetitors: Competitor[] = [
-      { id: 'afei', name: '闪电阿飞', title: 'Lv.8 秋名山电驴神', avatarColor: '#EF4444', earnings: 2380, tower: 12, single: 860, clean: 8, intact: 9 },
-      { id: 'baishitong', name: '老街百事通', title: 'Lv.7 熟客巷子王', avatarColor: '#3B82F6', earnings: 1850, tower: 10, single: 680, clean: 6, intact: 8 },
-      { id: 'xiaomei', name: '甜心小美', title: 'Lv.6 蛋糕保鲜仙子', avatarColor: '#EC4899', earnings: 1480, tower: 8, single: 560, clean: 5, intact: 7 },
-      { id: 'laozhou', name: '旋风老周', title: 'Lv.5 顺路打包圣手', avatarColor: '#F59E0B', earnings: 1180, tower: 9, single: 490, clean: 7, intact: 6 },
-      { id: 'player', name: '你 (当前骑手)', title: `Lv.${rank.level} ${rank.title}`, avatarColor: '#FACC15', earnings: this.todayEarnings, tower: this.todayBestTowerUnits, single: this.todayBestRun, clean: this.todayCleanRuns, intact: this.todayIntactRuns, isPlayer: true },
-      { id: 'cainiao', name: '实习菜鸟', title: 'Lv.2 新手实习小哥', avatarColor: '#8B5CF6', earnings: 420, tower: 5, single: 240, clean: 2, intact: 2 },
+      { id: 'afei', name: '闪电阿飞', title: 'Lv.8 秋名山电驴神', avatarColor: '#EF4444', earnings: 2380, tower: 12, single: 860, clean: 8, intact: 9, badge: 3 },
+      { id: 'baishitong', name: '老街百事通', title: 'Lv.7 熟客巷子王', avatarColor: '#3B82F6', earnings: 1850, tower: 10, single: 680, clean: 6, intact: 8, badge: 2 },
+      { id: 'xiaomei', name: '甜心小美', title: 'Lv.6 蛋糕保鲜仙子', avatarColor: '#EC4899', earnings: 1480, tower: 8, single: 560, clean: 5, intact: 7, badge: 2 },
+      { id: 'laozhou', name: '旋风老周', title: 'Lv.5 顺路打包圣手', avatarColor: '#F59E0B', earnings: 1180, tower: 9, single: 490, clean: 7, intact: 6, badge: 1 },
+      { id: 'cainiao', name: '实习菜鸟', title: 'Lv.2 新手实习小哥', avatarColor: '#8B5CF6', earnings: 420, tower: 5, single: 240, clean: 2, intact: 2, badge: 0 },
     ];
 
-    const remoteCompetitors: Competitor[] = lbEntries.map((entry) => ({
+    const remoteCompetitors: Competitor[] = lbEntries.filter((entry) => !entry.isPlayer).map((entry) => ({
       id: entry.playerId,
       name: entry.name,
       title: `Lv.${entry.level} ${entry.title}`,
@@ -13577,6 +16108,7 @@ export class GameCore {
       single: entry.single,
       clean: entry.clean,
       intact: entry.intact,
+      badge: entry.badge ?? 0,
       isPlayer: entry.isPlayer,
     }));
     const competitors = showRemote ? remoteCompetitors : practiceCompetitors;
@@ -13588,92 +16120,6 @@ export class GameCore {
       if (this.leaderboardTab === 'intact') return b.intact - a.intact;
       return b.single - a.single;
     });
-
-    const playerRankIdx = sorted.findIndex((c) => c.isPlayer);
-    const playerRankNum = playerRankIdx >= 0 ? playerRankIdx + 1 : 0;
-    const isPlayerNo1 = playerRankNum === 1;
-
-    const pcRect = lb.playerCardRect;
-    ResourceManager.drawCreamPanel(ctx, pcRect.x, pcRect.y, pcRect.w, pcRect.h, lb.s(12));
-    ctx.fillStyle = isPlayerNo1 ? 'rgba(250, 204, 21, 0.38)' : 'rgba(254, 243, 199, 0.4)';
-    ctx.beginPath();
-    ctx.roundRect(pcRect.x, pcRect.y, pcRect.w, pcRect.h, lb.s(12));
-    ctx.fill();
-
-    ctx.fillStyle = '#FACC15';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = lb.lw(2);
-    ctx.beginPath();
-    ctx.arc(pcRect.x + lb.s(30), pcRect.y + pcRect.h * 0.5, lb.s(20), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = INK;
-    ctx.font = `${lb.font(15, 12)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('🛵', pcRect.x + lb.s(30), pcRect.y + pcRect.h * 0.5);
-
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = INK;
-    ctx.font = `bold ${lb.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(
-      `${showRemote ? leaderboard.alias : '你 (当前骑手)'} · Lv.${rank.level} ${rank.title}`,
-      pcRect.x + lb.s(58),
-      pcRect.y + lb.s(22),
-      pcRect.w - lb.s(150)
-    );
-
-    ctx.fillStyle = '#78553A';
-    ctx.font = `${lb.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const playerStatTxt =
-      this.leaderboardTab === 'earnings'
-        ? `今日总营收: ¥${this.todayEarnings} · ${this.todayDeliveries}单`
-        : this.leaderboardTab === 'tower'
-          ? `极限货塔: ${this.todayBestTowerUnits} 格 (危楼挑战)`
-          : this.leaderboardTab === 'single'
-            ? `单局峰值: ¥${this.todayBestRun} (历史最佳)`
-            : this.leaderboardTab === 'clean'
-              ? `今日零碰撞: ${this.todayCleanRuns} 局`
-              : `今日货塔完整: ${this.todayIntactRuns} 局`;
-    ctx.fillText(playerStatTxt, pcRect.x + lb.s(58), pcRect.y + lb.s(39), pcRect.w - lb.s(150));
-
-    ctx.fillStyle = '#92400E';
-    ctx.font = `${lb.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(`已跑 ${this.todayRuns} 局 · 累计配送 ${this.todayDeliveries} 单`, pcRect.x + lb.s(58), pcRect.y + lb.s(54), pcRect.w - lb.s(150));
-
-    const rankBadgeW = lb.s(78);
-    const rankBadgeH = lb.s(38);
-    const rankBadgeX = pcRect.x + pcRect.w - rankBadgeW - lb.s(12);
-    const rankBadgeY = pcRect.y + (pcRect.h - rankBadgeH) * 0.5;
-    const rankBadgeBg = isPlayerNo1
-      ? '#F59E0B'
-      : playerRankNum > 0 && playerRankNum <= 3
-        ? '#EA580C'
-        : '#64748B';
-    ctx.fillStyle = rankBadgeBg;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = lb.lw(1.6);
-    ctx.beginPath();
-    ctx.roundRect(rankBadgeX, rankBadgeY, rankBadgeW, rankBadgeH, lb.s(8));
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#FFFDF5';
-    ctx.font = `bold ${lb.font(13, 10.5)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(
-      isPlayerNo1 ? '👑 NO.1' : playerRankNum > 0 ? `NO.${playerRankNum}` : '未上榜',
-      rankBadgeX + rankBadgeW * 0.5,
-      rankBadgeY + lb.s(16)
-    );
-    ctx.font = `bold ${lb.font(9.5, 8)}px sans-serif`;
-    ctx.fillText(
-      playerRankNum === 0 ? '冲榜中...' : isPlayerNo1 ? (showRemote ? '今日第1' : '练习榜第1') : '实时名次',
-      rankBadgeX + rankBadgeW * 0.5,
-      rankBadgeY + lb.s(29)
-    );
 
     sorted.slice(0, 6).forEach((entry, idx) => {
       const ey = lb.listTop + idx * lb.rowStride;
@@ -13709,7 +16155,7 @@ export class GameCore {
         ctx.font = `bold ${lb.font(12, 10)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('🥇', iconX, midY);
+        ResourceManager.drawText(ctx, '🥇', iconX, midY);
       } else if (rankNum === 2) {
         ctx.fillStyle = '#94A3B8';
         ctx.beginPath();
@@ -13722,7 +16168,7 @@ export class GameCore {
         ctx.font = `bold ${lb.font(12, 10)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('🥈', iconX, midY);
+        ResourceManager.drawText(ctx, '🥈', iconX, midY);
       } else if (rankNum === 3) {
         ctx.fillStyle = '#D97706';
         ctx.beginPath();
@@ -13735,13 +16181,13 @@ export class GameCore {
         ctx.font = `bold ${lb.font(12, 10)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('🥉', iconX, midY);
+        ResourceManager.drawText(ctx, '🥉', iconX, midY);
       } else {
         ctx.fillStyle = '#78553A';
         ctx.font = `900 ${lb.font(15, 12)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`#${rankNum}`, iconX, midY);
+        ResourceManager.drawText(ctx, `#${rankNum}`, iconX, midY);
       }
 
       const avatarX = rowX + lb.s(60);
@@ -13757,18 +16203,38 @@ export class GameCore {
       ctx.font = `bold ${lb.font(11, 9)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(entry.name.slice(0, 1), avatarX, midY);
+      ResourceManager.drawText(ctx, entry.name.slice(0, 1), avatarX, midY);
 
       const textX = rowX + lb.s(86);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
+      const rowBadge = entry.badge ?? 0;
+      let rowNameX = textX;
+      if (rowBadge > 0) {
+        const medalFill = rowBadge === 3 ? '#FACC15' : rowBadge === 2 ? '#E2E8F0' : '#FDE68A';
+        ctx.fillStyle = medalFill;
+        ctx.strokeStyle = '#B45309';
+        ctx.lineWidth = lb.lw(1.2);
+        ctx.beginPath();
+        ctx.arc(textX + lb.s(7), ey + Math.round(eh * 0.42) - lb.s(4), lb.s(6.5), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#7C2D12';
+        ctx.font = `bold ${lb.font(7.5, 6.5)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, '♥', textX + lb.s(7), ey + Math.round(eh * 0.42) - lb.s(4));
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        rowNameX = textX + lb.s(18);
+      }
       ctx.fillStyle = INK;
       ctx.font = isMe ? `900 ${lb.font(14, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif` : `bold ${lb.font(13.5, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(entry.name, textX, ey + Math.round(eh * 0.42), rowW - lb.s(180));
+      ResourceManager.drawText(ctx, entry.name, rowNameX, ey + Math.round(eh * 0.42), rowW - lb.s(180) - (rowNameX - textX));
 
       ctx.fillStyle = '#78553A';
       ctx.font = `${lb.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(entry.title, textX, ey + Math.round(eh * 0.75), rowW - lb.s(180));
+      ResourceManager.drawText(ctx, entry.title, textX, ey + Math.round(eh * 0.75), rowW - lb.s(180));
 
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
@@ -13785,7 +16251,7 @@ export class GameCore {
 
       ctx.fillStyle = isMe ? '#D97706' : rankNum <= 3 ? '#15803D' : '#374151';
       ctx.font = `900 ${lb.font(16, 12)}px sans-serif`;
-      ctx.fillText(scoreVal, rowX + rowW - lb.s(16), midY);
+      ResourceManager.drawText(ctx, scoreVal, rowX + rowW - lb.s(16), midY);
     });
 
     if (sorted.length === 0) {
@@ -13794,10 +16260,10 @@ export class GameCore {
       ctx.font = `bold ${lb.font(14, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText('今日还没有真实记录', lb.cx, lb.listTop + lb.s(36));
+      ResourceManager.drawText(ctx, '今日还没有真实记录', lb.cx, lb.listTop + lb.s(36));
       ctx.fillStyle = '#78553A';
       ctx.font = `${lb.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText('跑完一单后会自动同步到排行榜', lb.cx, lb.listTop + lb.s(58));
+      ResourceManager.drawText(ctx, '跑完一单后会自动同步到排行榜', lb.cx, lb.listTop + lb.s(58));
     }
 
     ResourceManager.drawCandyButton(ctx, lb.ctaRect.x, lb.ctaRect.y, lb.ctaRect.w, lb.ctaRect.h, '🛵 立即出车 · 刷新今日榜', 'gold', lb.font(15, 12), false);
@@ -13812,7 +16278,7 @@ export class GameCore {
     ctx.fillStyle = INK;
     ctx.font = `bold ${ml.font(18, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('🗺 街区关卡地图 (共54关)', ml.cx, ml.titleY);
+    ResourceManager.drawText(ctx, '🗺 街区关卡地图 (共54关)', ml.cx, ml.titleY);
 
     const districts = [
       { id: 'starter_zone', name: '示范', range: [1, 9], badge: '宽敞友好' },
@@ -13844,7 +16310,7 @@ export class GameCore {
       ctx.font = `bold ${ml.font(9.5, 8)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(d.name, tx + tabW * 0.5, ty + tabH * 0.5);
+      ResourceManager.drawText(ctx, d.name, tx + tabW * 0.5, ty + tabH * 0.5);
     });
 
     const activeDist = districts[this.mapActiveDistrictIdx];
@@ -13852,7 +16318,7 @@ export class GameCore {
     ctx.font = `bold ${ml.font(13, 11)}px sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(`📍 关卡 ${activeDist.range[0]}-${activeDist.range[1]} · ${activeDist.badge}`, ml.gridLeft, ml.subTitleY);
+    ResourceManager.drawText(ctx, `📍 关卡 ${activeDist.range[0]}-${activeDist.range[1]} · ${activeDist.badge}`, ml.gridLeft, ml.subTitleY);
 
     const startLv = activeDist.range[0];
     const cellW = ml.cellW;
@@ -13879,13 +16345,13 @@ export class GameCore {
         ctx.fillStyle = unlocked ? INK : '#64748B';
         ctx.font = `bold ${ml.font(13.5, 11)}px sans-serif`;
         ctx.textAlign = 'center';
-        ctx.fillText(`第 ${lvlNum} 关`, lx + cellW * 0.5, ly + ml.s(22));
+        ResourceManager.drawText(ctx, `第 ${lvlNum} 关`, lx + cellW * 0.5, ly + ml.s(22));
 
         const lvlCfg = getLevelConfig(lvlNum);
         ctx.fillStyle = '#8C6239';
         ctx.font = `${ml.font(10, 8.5)}px sans-serif`;
-        ctx.fillText(`目标: ${lvlCfg.goalDeliveries} 单`, lx + cellW * 0.5, ly + ml.s(40));
-        ctx.fillText(
+        ResourceManager.drawText(ctx, `目标: ${lvlCfg.goalDeliveries} 单`, lx + cellW * 0.5, ly + ml.s(40));
+        ResourceManager.drawText(ctx, 
           lvlCfg.district === 'starter_zone'
             ? '新手示范'
             : lvlCfg.district === 'old_street'
@@ -13900,22 +16366,22 @@ export class GameCore {
           lx + cellW * 0.5,
           ly + ml.s(56)
         );
-        ctx.fillText(`箱体加固: ${lvlCfg.blockedCellCount}格`, lx + cellW * 0.5, ly + ml.s(72));
+        ResourceManager.drawText(ctx, `箱体加固: ${lvlCfg.blockedCellCount}格`, lx + cellW * 0.5, ly + ml.s(72));
 
         if (unlocked) {
           ctx.fillStyle = '#15803D';
           ctx.font = `bold ${ml.font(10.5, 9)}px sans-serif`;
-          ctx.fillText('✓ 已解锁', lx + cellW * 0.5, ly + cellH - ml.s(32));
+          ResourceManager.drawText(ctx, '✓ 已解锁', lx + cellW * 0.5, ly + cellH - ml.s(32));
           ctx.fillStyle = '#B45309';
           ctx.font = `bold ${ml.font(9.5, 8)}px sans-serif`;
-          ctx.fillText(isCurrent ? '▶ 当前出战' : '点击出战', lx + cellW * 0.5, ly + cellH - ml.s(14));
+          ResourceManager.drawText(ctx, isCurrent ? '▶ 当前出战' : '点击出战', lx + cellW * 0.5, ly + cellH - ml.s(14));
         } else {
           ctx.fillStyle = '#DC2626';
           ctx.font = `bold ${ml.font(10.5, 9)}px sans-serif`;
-          ctx.fillText('🔒 未解锁', lx + cellW * 0.5, ly + cellH - ml.s(32));
+          ResourceManager.drawText(ctx, '🔒 未解锁', lx + cellW * 0.5, ly + cellH - ml.s(32));
           ctx.fillStyle = '#78716C';
           ctx.font = `${ml.font(9, 8)}px sans-serif`;
-          ctx.fillText('请先通关前置', lx + cellW * 0.5, ly + cellH - ml.s(14));
+          ResourceManager.drawText(ctx, '请先通关前置', lx + cellW * 0.5, ly + cellH - ml.s(14));
         }
       }
     }
@@ -13966,6 +16432,10 @@ export class GameCore {
 
   private renderChallengeHub(ctx: CanvasRenderingContext2D): void {
     const ch = this.getChallengeHubLayout();
+    const ds = dailySystem.snapshot;
+    const nextDay = dailySystem.nextSignInDay();
+    const rewards = dailySystem.signInRewards;
+
     ctx.fillStyle = '#F7F1E3';
     ctx.fillRect(0, 0, ch.w, ch.h);
     ResourceManager.drawBackButton(ctx, ch.backRect.x, ch.backRect.y, ch.backRect.w);
@@ -13973,114 +16443,124 @@ export class GameCore {
     ctx.fillStyle = INK;
     ctx.font = `bold ${ch.font(19, 15)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('🏆 每日挑战 / 无尽冲分', ch.cx, ch.titleY);
-
-    ctx.fillStyle = '#78553A';
+    ResourceManager.drawText(ctx, '每日挑战', ch.cx, ch.titleY);
+    ctx.fillStyle = '#8C6239';
     ctx.font = `bold ${ch.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText('每天一次最佳 · 不限挑战次数 · 分数自动上榜', ch.cx, ch.subY);
+    ResourceManager.drawText(ctx, '每天一次 · 完成即得 120 金币', ch.cx, ch.subY);
 
-    const drawCard = (
-      mode: ChallengeMode,
-      y: number,
-      title: string,
-      rules: string,
-      desc: string,
-      ctaRect: { x: number; y: number; w: number; h: number }
-    ) => {
-      ResourceManager.drawCreamPanel(ctx, ch.cardX, y, ch.cardW, ch.cardH, ch.s(16));
-      const entries = leaderboard.challengeBoards[mode].slice(0, 3);
-      const status = leaderboard.challengeStatuses[mode];
+    // 7-day sign-in card
+    const sr = ch.signInRect;
+    ResourceManager.drawCreamPanel(ctx, sr.x, sr.y, sr.w, sr.h, ch.s(12));
+    ctx.fillStyle = '#7C4A21';
+    ctx.font = `900 ${ch.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '7 天签到', sr.x + ch.s(12), sr.y + ch.s(16));
+    ctx.fillStyle = '#8C6239';
+    ctx.font = `bold ${ch.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'right';
+    ResourceManager.drawText(ctx, `已签 ${ds.claimedDays.length}/7 天`, sr.x + sr.w - ch.s(12), sr.y + ch.s(16));
+    ctx.textAlign = 'left';
 
-      ctx.fillStyle = mode === 'daily' ? '#FEF3C7' : '#EDE9FE';
-      ctx.strokeStyle = mode === 'daily' ? '#D97706' : '#7C3AED';
-      ctx.lineWidth = ch.lw(2);
+    const step = (sr.w - ch.s(32)) / 7;
+    for (let i = 0; i < 7; i++) {
+      const cx = sr.x + ch.s(16) + step * (i + 0.5);
+      const cy = sr.y + ch.s(40);
+      const claimed = ds.claimedDays.includes(i + 1);
+      const isNext = dailySystem.needsSignIn() && nextDay === i + 1;
       ctx.beginPath();
-      ctx.roundRect(ch.cardX + ch.s(14), y + ch.s(14), ch.s(82), ch.s(24), ch.s(12));
+      ctx.arc(cx, cy, ch.s(8), 0, Math.PI * 2);
+      ctx.fillStyle = claimed ? '#F59E0B' : isNext ? '#FEF3C7' : '#F1E7D6';
       ctx.fill();
+      ctx.strokeStyle = isNext ? '#D97706' : '#D6C2A3';
+      ctx.lineWidth = ch.lw(isNext ? 2 : 1.2);
       ctx.stroke();
-      ctx.fillStyle = mode === 'daily' ? '#B45309' : '#6D28D9';
-      ctx.font = `bold ${ch.font(10, 8.5)}px sans-serif`;
+      ctx.fillStyle = claimed ? '#FFFDF5' : '#8C6239';
+      ctx.font = `900 ${ch.font(8, 7)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(mode === 'daily' ? '每日挑战' : '无尽冲分', ch.cardX + ch.s(55), y + ch.s(26));
-
-      ctx.fillStyle = INK;
-      ctx.font = `bold ${ch.font(16, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.fillText(title, ch.cardX + ch.s(108), y + ch.s(32), ch.cardW - ch.s(120));
-
-      ctx.fillStyle = '#6B4226';
-      ctx.font = `bold ${ch.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(rules, ch.cardX + ch.s(14), y + ch.s(56), ch.cardW - ch.s(28));
-      ctx.font = `${ch.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(desc, ch.cardX + ch.s(14), y + ch.s(74), ch.cardW - ch.s(28));
-
-      ctx.fillStyle = '#8C6239';
-      ctx.font = `bold ${ch.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      if (status === 'loading') {
-        ctx.fillText('正在连接挑战榜…', ch.cardX + ch.s(14), y + ch.s(100));
-      } else if (entries.length === 0) {
-        ctx.fillText(
-          status === 'offline' ? '离线：暂无挑战榜记录' : '暂无记录，来跑第一单',
-          ch.cardX + ch.s(14),
-          y + ch.s(100)
-        );
-      } else {
-        entries.forEach((entry, idx) => {
-          const ry = y + ch.s(92) + idx * ch.s(22);
-          ctx.fillStyle = entry.isPlayer ? '#B45309' : '#6B4226';
-          ctx.font = `bold ${ch.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-          ctx.textAlign = 'left';
-          ctx.fillText(
-            `#${entry.rank ?? idx + 1}  ${entry.name}${entry.isPlayer ? ' · 你' : ''}`,
-            ch.cardX + ch.s(14),
-            ry,
-            ch.cardW - ch.s(90)
-          );
-          ctx.fillStyle = '#15803D';
-          ctx.font = `bold ${ch.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-          ctx.textAlign = 'right';
-          ctx.fillText(`¥${entry.score}`, ch.cardX + ch.cardW - ch.s(14), ry);
-        });
-      }
-
-      ResourceManager.drawCandyButton(
-        ctx,
-        ctaRect.x,
-        ctaRect.y,
-        ctaRect.w,
-        ctaRect.h,
-        mode === 'daily' ? '开始每日挑战 · 120秒' : '开始无尽冲分 · 180秒',
-        'gold',
-        ch.font(12, 10),
-        false
-      );
-    };
-
-    drawCard(
-      'daily',
-      ch.card1Y,
-      '老街限时 5 单',
-      '120 秒 · 目标 5 单 · 固定全机制',
-      '每天一次最佳成绩；适合练手和日常回访。',
-      ch.card1CtaRect
-    );
-    drawCard(
-      'endless',
-      ch.card2Y,
-      '老街连送冲分',
-      '180 秒 · 不限单量 · 时间随送达增加',
-      '冲单量与营收；适合刷榜和长线挑战。',
-      ch.card2CtaRect
-    );
-
+      ResourceManager.drawText(ctx, String(i + 1), cx, cy + 0.5);
+    }
     ctx.fillStyle = '#8C6239';
-    ctx.font = `${ch.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `bold ${ch.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ResourceManager.drawText(
+      ctx,
+      nextDay === 7 ? '第 7 天：+200 金币' : `第 ${nextDay} 天：+${rewards[nextDay - 1]} 金币`,
+      sr.x + ch.s(12),
+      sr.y + ch.s(66),
+      sr.w - ch.s(112)
+    );
+    ctx.fillStyle = '#A8835A';
+    ctx.font = `${ch.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, '第 7 天限定涂装「七日同行」', sr.x + ch.s(12), sr.y + ch.s(88), sr.w - ch.s(112));
+
+    const doubleReady =
+      REWARDED_AD_UNIT_ID.length > 0 && !ds.signInDoubled && ds.lastSignInReward > 0;
+    const sb = ch.signBtnRect;
+    ResourceManager.drawCandyButton(
+      ctx,
+      sb.x,
+      sb.y,
+      sb.w,
+      sb.h,
+      dailySystem.needsSignIn() ? '签到' : doubleReady ? '看广告 ×2' : '已签到',
+      dailySystem.needsSignIn() ? 'green' : doubleReady ? 'gold' : 'cream',
+      ch.font(10, 8.5),
+      false
+    );
+
+    // Daily challenge card (one-off)
+    const cr = ch.cardRect;
+    ResourceManager.drawCreamPanel(ctx, cr.x, cr.y, cr.w, cr.h, ch.s(14));
+    ctx.fillStyle = '#FEF08A';
+    ctx.strokeStyle = '#B45309';
+    ctx.lineWidth = ch.lw(1.4);
+    ctx.beginPath();
+    ctx.roundRect(cr.x + ch.s(12), cr.y + ch.s(12), ch.s(70), ch.s(20), ch.s(10));
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#92400E';
+    ctx.font = `900 ${ch.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('每日榜每天 00:00 重置 · 无尽榜累计最高分', ch.cx, ch.noteY, ch.cardW);
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '每日挑战', cr.x + ch.s(47), cr.y + ch.s(22));
+
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${ch.font(20, 15)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ResourceManager.drawText(ctx, '老街限时 5 单', cr.x + ch.s(14), cr.y + ch.s(54), cr.w - ch.s(28));
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `bold ${ch.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, '120 秒 · 目标 5 单 · 固定机制', cr.x + ch.s(14), cr.y + ch.s(76), cr.w - ch.s(28));
+    ctx.fillStyle = ds.challengeDone ? '#15803D' : '#8C6239';
+    ctx.font = `bold ${ch.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      ds.challengeDone ? '今日已完成 · 明天再来' : '完成后自动结算 +120 金币',
+      cr.x + ch.s(14),
+      cr.y + ch.s(98),
+      cr.w - ch.s(28)
+    );
+
+    const cta = ch.ctaRect;
+    const modesUnlocked = this.maxUnlockedLevel >= 4;
+    ResourceManager.drawCandyButton(
+      ctx,
+      cta.x,
+      cta.y,
+      cta.w,
+      cta.h,
+      !modesUnlocked ? '通过第 4 关解锁' : ds.challengeDone ? '今日已完成' : '开始每日挑战 · 120秒',
+      !modesUnlocked || ds.challengeDone ? 'cream' : 'gold',
+      ch.font(13, 11),
+      false
+    );
+
     ctx.fillStyle = '#A8835A';
     ctx.font = `${ch.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText('挑战不推进普通关卡进度，不影响首通奖励', ch.cx, ch.noteY + ch.s(18), ch.cardW);
+    ctx.textAlign = 'center';
+    ResourceManager.drawText(ctx, '每天 00:00 重置 · 完成一次即可', ch.cx, ch.noteY, ch.stageWidth - ch.s(36));
   }
 
   private handleChallengeHubTap(x: number, y: number): void {
@@ -14090,19 +16570,62 @@ export class GameCore {
       platform.playSound('tap');
       return;
     }
-    if (x >= ch.card1CtaRect.x && x <= ch.card1CtaRect.x + ch.card1CtaRect.w && y >= ch.card1CtaRect.y && y <= ch.card1CtaRect.y + ch.card1CtaRect.h) {
-      platform.playSound('upgrade');
-      this.startPicking(undefined, 'daily');
+    if (
+      x >= ch.signBtnRect.x &&
+      x <= ch.signBtnRect.x + ch.signBtnRect.w &&
+      y >= ch.signBtnRect.y &&
+      y <= ch.signBtnRect.y + ch.signBtnRect.h
+    ) {
+      if (dailySystem.needsSignIn()) {
+        const r = dailySystem.signIn();
+        if (!r.ok) return;
+        this.coins += r.reward;
+        if (r.skin) {
+          this.unlockStreakSkin();
+          this.showNotice(`累计签到 7 天！解锁限定涂装「七日同行」+${r.reward} 金币`);
+        } else {
+          this.showNotice(`第 ${r.day} 天签到 +${r.reward} 金币`);
+        }
+        track('signin', { day: r.day, reward: r.reward, skin: r.skin });
+        this.saveProgress();
+        platform.playSound('upgrade');
+      } else if (
+        REWARDED_AD_UNIT_ID.length > 0 &&
+        !dailySystem.snapshot.signInDoubled &&
+        dailySystem.snapshot.lastSignInReward > 0
+      ) {
+        this.showSignInDoubleAd();
+      } else {
+        this.showNotice('今日已签到');
+      }
       return;
     }
-    if (x >= ch.card2CtaRect.x && x <= ch.card2CtaRect.x + ch.card2CtaRect.w && y >= ch.card2CtaRect.y && y <= ch.card2CtaRect.y + ch.card2CtaRect.h) {
+    if (
+      x >= ch.ctaRect.x &&
+      x <= ch.ctaRect.x + ch.ctaRect.w &&
+      y >= ch.ctaRect.y &&
+      y <= ch.ctaRect.y + ch.ctaRect.h
+    ) {
+      if (this.maxUnlockedLevel < 4) {
+        this.showNotice('通过第 4 关解锁每日挑战');
+        return;
+      }
+      if (dailySystem.snapshot.challengeDone) {
+        this.showNotice('今日挑战已完成，明天再来');
+        return;
+      }
       platform.playSound('upgrade');
-      this.startPicking(undefined, 'endless');
+      this.startPicking(undefined, 'daily');
     }
   }
 
   private renderFestivalSelect(ctx: CanvasRenderingContext2D): void {
     const fl = this.getFestivalLayout();
+    const now = new Date();
+    const override = platform.loadData<string>('festivalOverride', '');
+    const active = getActiveFestival(now, override);
+    const status = getFestivalStatuses(now, override)[0];
+
     ctx.fillStyle = '#F7F1E3';
     ctx.fillRect(0, 0, fl.w, fl.h);
     ResourceManager.drawBackButton(ctx, fl.backRect.x, fl.backRect.y, fl.backRect.w);
@@ -14110,264 +16633,136 @@ export class GameCore {
     ctx.fillStyle = INK;
     ctx.font = `bold ${fl.font(19, 15)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText('🎉 节日日历', fl.cx, fl.titleY);
+    ResourceManager.drawText(ctx, '玩法', fl.cx, fl.titleY);
+    ctx.fillStyle = '#8C6239';
+    ctx.font = `bold ${fl.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, '本期活动 + 无尽冲分', fl.cx, fl.subY);
 
-    const now = new Date();
-    const override = platform.loadData<string>('festivalOverride', '');
-    const active = getActiveFestival(now, override);
-    const statuses = getFestivalStatuses(now, override);
-    const otherStatuses = active ? statuses.filter((s) => s.festival.id !== active.id) : statuses;
-
-    ctx.fillStyle = '#78553A';
-    ctx.font = `bold ${fl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText(
-      `今天 ${now.getMonth() + 1} 月 ${now.getDate()} 日${override ? ' · 测试轮换' : ''} · 每 3 天轮换一个节日`,
-      fl.cx,
-      fl.subY,
-      fl.cardW
-    );
-
-    const cardRect = fl.cardRect;
-    ResourceManager.drawCreamPanel(ctx, cardRect.x, cardRect.y, cardRect.w, cardRect.h, fl.s(16));
-    if (active) {
-      ctx.fillStyle = active.bg;
-      ctx.strokeStyle = active.border;
-      ctx.lineWidth = fl.lw(2);
+    const drawChip = (x: number, y: number, label: string, tint: string, ink: string) => {
+      ctx.fillStyle = tint;
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = fl.lw(1.4);
       ctx.beginPath();
-      ctx.roundRect(cardRect.x + fl.s(14), cardRect.y + fl.s(14), fl.s(106), fl.s(26), fl.s(13));
+      ctx.roundRect(x, y, fl.s(68), fl.s(20), fl.s(10));
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = active.border;
-      ctx.font = `bold ${fl.font(11, 9.5)}px sans-serif`;
+      ctx.fillStyle = ink;
+      ctx.font = `900 ${fl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(active.badge, cardRect.x + fl.s(67), cardRect.y + fl.s(27));
+      ResourceManager.drawText(ctx, label, x + fl.s(34), y + fl.s(10));
+    };
 
-      const range = statuses.find((s) => s.festival.id === active.id)?.rangeLabel ?? '';
-      ctx.fillStyle = '#8C6239';
-      ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'right';
-      ctx.fillText(`📅 ${range}`, cardRect.x + cardRect.w - fl.s(14), cardRect.y + fl.s(27));
-
-      ctx.fillStyle = INK;
-      ctx.font = `bold ${fl.font(18, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.fillText(active.name, cardRect.x + fl.s(14), cardRect.y + fl.s(60), cardRect.w - fl.s(28));
-
-      ctx.fillStyle = '#6B4226';
-      ctx.font = `${fl.font(11.5, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      const desc = active.desc;
-      ctx.fillText(desc.slice(0, 22), cardRect.x + fl.s(14), cardRect.y + fl.s(84), cardRect.w - fl.s(28));
-      if (desc.length > 22) ctx.fillText(desc.slice(22), cardRect.x + fl.s(14), cardRect.y + fl.s(102), cardRect.w - fl.s(28));
-
-      ctx.fillStyle = '#15803D';
-      ctx.font = `bold ${fl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(`完成奖励 +¥${active.rewardCoins} · 徽章「${active.rewardBadge}」`, cardRect.x + fl.s(14), cardRect.y + fl.s(124), cardRect.w - fl.s(28));
-      ctx.fillStyle = '#8C6239';
-      ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(`历史最高节日收益: ¥${this.festivalBestScore}`, cardRect.x + fl.s(14), cardRect.y + fl.s(142));
-
-      ResourceManager.drawCandyButton(
-        ctx,
-        fl.startBtnRect.x,
-        fl.startBtnRect.y,
-        fl.startBtnRect.w,
-        fl.startBtnRect.h,
-        `开启「${active.name}」· 120秒`,
-        'gold',
-        fl.font(12, 10),
-        false
-      );
-      ResourceManager.drawCandyButton(
-        ctx,
-        fl.boardBtnRect.x,
-        fl.boardBtnRect.y,
-        fl.boardBtnRect.w,
-        fl.boardBtnRect.h,
-        '🏆 节日榜',
-        'cream',
-        fl.font(12, 10),
-        false
-      );
-    } else {
-      ctx.fillStyle = INK;
-      ctx.font = `bold ${fl.font(18, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.fillText('今日无节日', cardRect.x + fl.s(14), cardRect.y + fl.s(56));
-      ctx.fillStyle = '#6B4226';
-      ctx.font = `${fl.font(11.5, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText('节日按真实日历开放；下面可以查看即将到来的节日。', cardRect.x + fl.s(14), cardRect.y + fl.s(84), cardRect.w - fl.s(28));
-      ctx.fillStyle = '#8C6239';
-      ctx.font = `bold ${fl.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText('普通关卡随时可跑，不受节日日历限制。', cardRect.x + fl.s(14), cardRect.y + fl.s(110), cardRect.w - fl.s(28));
-      ResourceManager.drawCandyButton(ctx, fl.cardCtaRect.x, fl.cardCtaRect.y, fl.cardCtaRect.w, fl.cardCtaRect.h, '今日未开启节日挑战', 'gray', fl.font(12, 10), false);
-    }
-
+    const er = fl.eventRect;
+    ResourceManager.drawCreamPanel(ctx, er.x, er.y, er.w, er.h, fl.s(14));
+    drawChip(er.x + fl.s(12), er.y + fl.s(12), '本期活动', '#FEF08A', '#B45309');
     ctx.fillStyle = INK;
-    ctx.font = `bold ${fl.font(12, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `900 ${fl.font(19, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ctx.fillText('接下来的节日', fl.cardX, fl.upcomingTitleY);
-
-    const itemStep = Math.min(fl.s(64), Math.max(fl.s(54), Math.floor((fl.footerY - fl.upcomingListY) / 4)));
-    const itemH = Math.min(fl.s(56), itemStep - fl.s(6));
-    otherStatuses.slice(0, 4).forEach((s, idx) => {
-      const y = fl.upcomingListY + idx * itemStep;
-      ResourceManager.drawCreamPanel(ctx, fl.cardX, y, fl.cardW, itemH, fl.s(12));
-      ctx.fillStyle = INK;
-      ctx.font = `bold ${fl.font(12, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.fillText(s.festival.name, fl.cardX + fl.s(12), y + fl.s(19), fl.cardW - fl.s(110));
-      ctx.fillStyle = '#8C6239';
-      ctx.font = `${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(s.rangeLabel, fl.cardX + fl.s(12), y + fl.s(36));
-      const stateLabel = s.state === 'active' ? '进行中' : `${s.daysUntilStart} 天后`;
-      const stateColor = s.state === 'active' ? '#15803D' : '#B45309';
-      ctx.fillStyle = stateColor;
-      ctx.font = `bold ${fl.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'right';
-      ctx.fillText(stateLabel, fl.cardX + fl.cardW - fl.s(12), y + Math.round(itemH * 0.5));
-    });
-
-    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ResourceManager.drawText(ctx, active?.name ?? '老街节日', er.x + fl.s(14), er.y + fl.s(54), er.w - fl.s(28));
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `${fl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, active?.desc ?? '', er.x + fl.s(14), er.y + fl.s(74), er.w - fl.s(28));
     ctx.fillStyle = '#8C6239';
-    ctx.font = `${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const badgeText =
-      this.festivalBadges.length > 0
-        ? `已获节日徽章：${this.festivalBadges.slice(-4).join(' · ')}`
-        : '完成节日挑战可获得限定徽章和金币奖励';
-    ctx.fillText(badgeText, fl.cx, fl.footerY, fl.cardW);
+    ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      status ? `剩 ${status.daysRemaining} 天 · 3 天轮换` : '3 天轮换',
+      er.x + fl.s(14),
+      er.y + fl.s(94),
+      er.w - fl.s(28)
+    );
+    ResourceManager.drawCandyButton(
+      ctx,
+      fl.eventCta.x,
+      fl.eventCta.y,
+      fl.eventCta.w,
+      fl.eventCta.h,
+      active ? '开始本期活动 · 120秒' : '暂无活动',
+      active ? 'gold' : 'cream',
+      fl.font(13, 11),
+      false
+    );
+
+    const xr = fl.endlessRect;
+    ResourceManager.drawCreamPanel(ctx, xr.x, xr.y, xr.w, xr.h, fl.s(14));
+    drawChip(xr.x + fl.s(12), xr.y + fl.s(12), '无尽冲分', '#EDE9FE', '#6D28D9');
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${fl.font(19, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ResourceManager.drawText(ctx, '老街连送冲分', xr.x + fl.s(14), xr.y + fl.s(54), xr.w - fl.s(28));
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `${fl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, '180 秒 · 不限单量 · 时间随送达增加', xr.x + fl.s(14), xr.y + fl.s(74), xr.w - fl.s(28));
+    const best = platform.loadData<number>('endlessBest', 0);
+    ctx.fillStyle = '#15803D';
+    ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, `个人最佳 ¥${best}`, xr.x + fl.s(14), xr.y + fl.s(94), xr.w - fl.s(28));
+    const endlessPct = leaderboard.challengePercentiles.endless;
+    const endlessPctLine = endlessPct
+      ? endlessPct.total >= 20 && endlessPct.percentile !== null
+        ? `全服超过 ${endlessPct.percentile}% 的骑手`
+        : '新榜期 · 跑一局就能留下名字'
+      : '全服榜未连接';
+    ctx.fillStyle = '#B45309';
+    ctx.font = `bold ${fl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, endlessPctLine, xr.x + fl.s(14), xr.y + fl.s(112), xr.w - fl.s(28));
+    ResourceManager.drawCandyButton(
+      ctx,
+      fl.endlessCta.x,
+      fl.endlessCta.y,
+      fl.endlessCta.w,
+      fl.endlessCta.h,
+      '开始无尽冲分 · 180秒',
+      'green',
+      fl.font(13, 11),
+      false
+    );
+
     ctx.fillStyle = '#A8835A';
     ctx.font = `${fl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillText('每 3 天轮换 · 5 个节日循环 · 普通关卡不受影响', fl.cx, fl.footerY + fl.s(18), fl.cardW);
-    if (this.showFestivalBoard) this.renderFestivalBoard(ctx);
-  }
-
-  private renderFestivalBoard(ctx: CanvasRenderingContext2D): void {
-    const fl = this.getFestivalLayout();
-    const active = getActiveFestival(
-      new Date(),
-      platform.loadData<string>('festivalOverride', '')
-    );
-    if (!active) {
-      this.showFestivalBoard = false;
-      return;
-    }
-    ctx.fillStyle = 'rgba(26, 18, 12, 0.72)';
-    ctx.fillRect(0, 0, fl.w, fl.h);
-    ResourceManager.drawCreamPanel(ctx, fl.boardX, fl.boardY, fl.boardW, fl.boardH, fl.s(16));
-
-    ctx.fillStyle = INK;
-    ctx.font = `bold ${fl.font(17, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(`🏆 ${active.name} 节日榜`, fl.cx, fl.boardY + fl.s(30));
-
-    ResourceManager.drawCreamPanel(ctx, fl.boardCloseRect.x, fl.boardCloseRect.y, fl.boardCloseRect.w, fl.boardCloseRect.h, fl.s(8));
-    ctx.fillStyle = INK;
-    ctx.font = `bold ${fl.font(14, 12)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('✕', fl.boardCloseRect.x + fl.boardCloseRect.w * 0.5, fl.boardCloseRect.y + fl.boardCloseRect.h * 0.5);
-
-    ctx.fillStyle = '#8C6239';
-    ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText('同一节日取最高单局收益 · 实时更新', fl.cx, fl.boardY + fl.s(50));
-
-    if (leaderboard.festivalStatus === 'loading') {
-      ctx.fillStyle = '#6B4226';
-      ctx.font = `bold ${fl.font(12, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText('正在连接节日榜…', fl.cx, fl.boardY + fl.s(228));
-      return;
-    }
-    if (leaderboard.festivalEntries.length === 0) {
-      ctx.fillStyle = '#6B4226';
-      ctx.font = `bold ${fl.font(12, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(
-        leaderboard.festivalStatus === 'offline' ? '离线：暂无节日榜记录' : '还没有人上榜，来跑第一单',
-        fl.cx,
-        fl.boardY + fl.s(228)
-      );
-      ctx.fillStyle = '#A8835A';
-      ctx.font = `${fl.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText('完成一局节日挑战后自动上榜', fl.cx, fl.boardY + fl.s(250));
-      return;
-    }
-
-    leaderboard.festivalEntries.slice(0, 10).forEach((entry, idx) => {
-      const y = fl.boardY + fl.s(70) + idx * fl.s(40);
-      const isPlayer = entry.isPlayer;
-      ctx.fillStyle = isPlayer ? '#FEF3C7' : idx % 2 === 0 ? '#FFFDF5' : '#FBF5E8';
-      ctx.strokeStyle = isPlayer ? '#D97706' : '#EADBC0';
-      ctx.lineWidth = isPlayer ? fl.lw(2) : fl.lw(1);
-      ctx.beginPath();
-      ctx.roundRect(fl.boardX + fl.s(12), y, fl.boardW - fl.s(24), fl.s(34), fl.s(9));
-      ctx.fill();
-      ctx.stroke();
-
-      const rankColor = idx === 0 ? '#D97706' : idx === 1 ? '#64748B' : idx === 2 ? '#B45309' : '#8C6239';
-      ctx.fillStyle = rankColor;
-      ctx.font = `bold ${fl.font(12, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`#${entry.rank ?? idx + 1}`, fl.boardX + fl.s(32), y + fl.s(17));
-
-      ctx.fillStyle = INK;
-      ctx.font = `bold ${fl.font(11.5, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.fillText(`${entry.name}${isPlayer ? ' · 你' : ''}`, fl.boardX + fl.s(60), y + fl.s(12), fl.boardW - fl.s(160));
-      ctx.fillStyle = '#8C6239';
-      ctx.font = `${fl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.fillText(`Lv.${entry.level} ${entry.title}`, fl.boardX + fl.s(60), y + fl.s(25), fl.boardW - fl.s(160));
-
-      ctx.fillStyle = '#15803D';
-      ctx.font = `bold ${fl.font(13, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'right';
-      ctx.fillText(`¥${entry.score}`, fl.boardX + fl.boardW - fl.s(20), y + fl.s(17));
-    });
-
-    const player = leaderboard.festivalPlayerEntry;
-    ctx.fillStyle = '#6B4226';
-    ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(
-      player ? `你的名次：第 ${player.rank ?? '—'} 名` : '你还没有节日榜记录',
-      fl.cx,
-      fl.boardY + fl.boardH - fl.s(20)
-    );
+    ResourceManager.drawText(ctx, '活动每 3 天轮换 · 无尽累计最高分', fl.cx, fl.noteY, fl.stageWidth - fl.s(36));
   }
 
   private handleFestivalSelectTap(x: number, y: number): void {
     const fl = this.getFestivalLayout();
-    if (this.showFestivalBoard) {
-      if (
-        (x >= fl.backRect.x && x <= fl.backRect.x + fl.backRect.w && y >= fl.backRect.y && y <= fl.backRect.y + fl.backRect.h) ||
-        (x >= fl.boardCloseRect.x && x <= fl.boardCloseRect.x + fl.boardCloseRect.w && y >= fl.boardCloseRect.y && y <= fl.boardCloseRect.y + fl.boardCloseRect.h)
-      ) {
-        this.showFestivalBoard = false;
-        platform.playSound('tap');
-      }
-      return;
-    }
-    if (x >= fl.backRect.x && x <= fl.backRect.x + fl.backRect.w && y >= fl.backRect.y && y <= fl.backRect.y + fl.backRect.h) {
+    if (
+      x >= fl.backRect.x &&
+      x <= fl.backRect.x + fl.backRect.w &&
+      y >= fl.backRect.y &&
+      y <= fl.backRect.y + fl.backRect.h
+    ) {
       this.state = 'LOBBY';
       platform.playSound('tap');
       return;
     }
-    const now = new Date();
-    const override = platform.loadData<string>('festivalOverride', '');
-    const active = getActiveFestival(now, override);
-    if (!active) return;
-    if (x >= fl.startBtnRect.x && x <= fl.startBtnRect.x + fl.startBtnRect.w && y >= fl.startBtnRect.y && y <= fl.startBtnRect.y + fl.startBtnRect.h) {
+    if (
+      x >= fl.eventCta.x &&
+      x <= fl.eventCta.x + fl.eventCta.w &&
+      y >= fl.eventCta.y &&
+      y <= fl.eventCta.y + fl.eventCta.h
+    ) {
+      const now = new Date();
+      const override = platform.loadData<string>('festivalOverride', '');
+      const active = getActiveFestival(now, override);
+      if (!active) return;
       platform.playSound('upgrade');
       this.startPicking(active.id);
       return;
     }
-    if (x >= fl.boardBtnRect.x && x <= fl.boardBtnRect.x + fl.boardBtnRect.w && y >= fl.boardBtnRect.y && y <= fl.boardBtnRect.y + fl.boardBtnRect.h) {
-      this.showFestivalBoard = true;
-      void leaderboard.refreshFestival(active.id);
-      platform.playSound('tap');
+    if (
+      x >= fl.endlessCta.x &&
+      x <= fl.endlessCta.x + fl.endlessCta.w &&
+      y >= fl.endlessCta.y &&
+      y <= fl.endlessCta.y + fl.endlessCta.h
+    ) {
+      platform.playSound('upgrade');
+      this.startPicking(undefined, 'endless');
     }
   }
+
 }
 
 export const gameCore = new GameCore();

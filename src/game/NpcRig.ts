@@ -1515,6 +1515,119 @@ function drawFrontProps(
       }
       break;
     }
+    case 'tower_guard': {
+      // Visitor log / clipboard in the left hand
+      const bx = leftFK.hand.x - 1;
+      const by = leftFK.hand.y - 2;
+      ctx.fillStyle = '#FDE68A';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(bx - 6, by - 8, 12, 15, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFDF5';
+      ctx.fillRect(bx - 4.4, by - 5.6, 8.8, 10.8);
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(bx - 3, by - 3 + i * 2.8);
+        ctx.lineTo(bx + 3, by - 3 + i * 2.8);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#94A3B8';
+      ctx.fillRect(bx - 2, by - 10, 4, 2.6);
+      // Guest badge / stamp in the right hand
+      ctx.fillStyle = '#DC2626';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(rightFK.hand.x - 3.5, rightFK.hand.y - 4, 7, 7, 1.6);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'esports_manager': {
+      // Headset arc over the head
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, -26, 10.6, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.stroke();
+      // Earcups
+      ctx.fillStyle = '#7C3AED';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(-14, -28, 4.6, 7.4, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(9.4, -28, 4.6, 7.4, 2);
+      ctx.fill();
+      ctx.stroke();
+      // Mic boom
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-12.4, -22.6);
+      ctx.quadraticCurveTo(-8, -18.4, -3.2, -19.4);
+      ctx.stroke();
+      ctx.fillStyle = '#22D3EE';
+      ctx.beginPath();
+      ctx.arc(-2.6, -19.2, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+      // Energy drink can in the right hand
+      ctx.fillStyle = '#22D3EE';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(rightFK.hand.x - 2.6, rightFK.hand.y - 5, 5.2, 9, 1.6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FDE68A';
+      ctx.fillRect(rightFK.hand.x - 2.6, rightFK.hand.y - 1.8, 5.2, 1.8);
+      break;
+    }
+    case 'drone_pilot': {
+      // Remote controller in the left hand
+      ctx.fillStyle = '#1F2937';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(leftFK.hand.x - 5.5, leftFK.hand.y - 3.5, 11, 6.5, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#94A3B8';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(leftFK.hand.x + 4, leftFK.hand.y - 3);
+      ctx.lineTo(leftFK.hand.x + 7, leftFK.hand.y - 8);
+      ctx.stroke();
+      // Small hovering drone above the right hand
+      const dx = rightFK.hand.x + 2;
+      const dy = rightFK.hand.y - 16 + Math.sin(pose.propPhase * 5) * 2;
+      ctx.fillStyle = '#0EA5E9';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(dx - 4, dy - 2.2, 8, 4.4, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.65)';
+      ctx.lineWidth = 1.2;
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(dx + side * 3, dy - 2);
+        ctx.lineTo(dx + side * 6.5, dy - 3.4);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(dx + side * 7.5, dy - 3.6, 3.4, 1.3, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      break;
+    }
   }
 
   ctx.restore();
@@ -1754,6 +1867,36 @@ function getCharacterPalette(id: NeighborId): {
         shoeStyle: 'sneaker',
         upperArm: '#F97316',
         foreArm: '#F97316',
+        cuff: '#FDE68A',
+      };
+    case 'tower_guard':
+      return {
+        skin: '#FAD1B2',
+        pants: '#1F2937',
+        shoe: '#111827',
+        shoeStyle: 'sneaker',
+        upperArm: '#1D4ED8',
+        foreArm: '#1D4ED8',
+        cuff: '#FEF08A',
+      };
+    case 'esports_manager':
+      return {
+        skin: '#FAD1B2',
+        pants: '#312E81',
+        shoe: '#111827',
+        shoeStyle: 'sneaker',
+        upperArm: '#7C3AED',
+        foreArm: '#7C3AED',
+        cuff: '#22D3EE',
+      };
+    case 'drone_pilot':
+      return {
+        skin: '#FAD1B2',
+        pants: '#164E63',
+        shoe: '#0E7490',
+        shoeStyle: 'sneaker',
+        upperArm: '#0EA5E9',
+        foreArm: '#0EA5E9',
         cuff: '#FDE68A',
       };
   }

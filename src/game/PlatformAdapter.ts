@@ -133,6 +133,7 @@ export class PlatformAdapter {
   }
 
   public init(canvas?: HTMLCanvasElement): void {
+    this.installWxErrorHook();
     this.cleanup();
 
     if (this.isWxGame && WX) {
@@ -466,11 +467,12 @@ export class PlatformAdapter {
     return this.reducedMotion;
   }
 
-  public shareContent(title: string, desc: string): boolean {
+  public shareContent(title: string, desc: string, imagePath?: string): boolean {
     if (this.isWxGame && WX?.shareAppMessage) {
       try {
         WX.shareAppMessage({
           title,
+          ...(imagePath ? { imageUrl: imagePath } : {}),
           query: `share=${Date.now()}`,
         });
         return true;
@@ -483,6 +485,81 @@ export class PlatformAdapter {
       return true;
     }
     return false;
+  }
+
+  /** Capture a 5:4 rect of the canvas as a 500×400 share image. */
+  public captureCanvasToTempRect(
+    onDone: (path: string) => void,
+    rect: { x: number; y: number; w: number; h: number }
+  ): void {
+    if (this.isWxGame && WX?.canvasToTempFilePath) {
+      try {
+        const canvas = this.getCanvas();
+        if (canvas) {
+          WX.canvasToTempFilePath({
+            canvas,
+            x: Math.round(rect.x * this.dpr),
+            y: Math.round(rect.y * this.dpr),
+            width: Math.round(rect.w * this.dpr),
+            height: Math.round(rect.h * this.dpr),
+            destWidth: 500,
+            destHeight: 400,
+            success: (r: { tempFilePath: string }) => onDone(r.tempFilePath),
+            fail: () => onDone(''),
+          });
+          return;
+        }
+      } catch {
+        // fall through
+      }
+    }
+    onDone('');
+  }
+
+  /** Capture the current game canvas for a custom 5:4 share card (WeChat only). */
+  public captureCanvasToTemp(onDone: (path: string) => void): void {
+    if (this.isWxGame && WX?.canvasToTempFilePath) {
+      try {
+        const canvas = this.getCanvas();
+        if (canvas) {
+          WX.canvasToTempFilePath({
+            canvas,
+            success: (r: { tempFilePath: string }) => onDone(r.tempFilePath),
+            fail: () => onDone(''),
+          });
+          return;
+        }
+      } catch {
+        // fall through
+      }
+    }
+    onDone('');
+  }
+
+  /** Save only the 5:4 poster rect (WeChat) with a web full-canvas fallback. */
+  public saveImagePosterRect(
+    rect: { x: number; y: number; w: number; h: number } | null,
+    onDone?: (ok: boolean) => void
+  ): void {
+    if (!rect || !this.isWxGame || !WX) {
+      this.saveImagePoster(onDone);
+      return;
+    }
+    this.captureCanvasToTempRect((path) => {
+      if (!path) {
+        this.saveImagePoster(onDone);
+        return;
+      }
+      try {
+        WX.saveImageToPhotosAlbum({
+          filePath: path,
+          success: () => onDone?.(true),
+          fail: () => onDone?.(false),
+        });
+      } catch {
+        onDone?.(false);
+      }
+    }, rect);
   }
 
   /**
@@ -586,6 +663,18 @@ export class PlatformAdapter {
   }
 
   /** Local analytics queue + optional wx.reportAnalytics. */
+  private installWxErrorHook(): void {
+    if (!this.isWxGame || !WX) return;
+    try {
+      const wx = WX as unknown as { onError?: (cb: (err: unknown) => void) => void };
+      wx.onError?.((err) => {
+        this.trackEvent('client_error', { message: String(err).slice(0, 240) });
+      });
+    } catch {
+      // Not all base libraries expose onError.
+    }
+  }
+
   public trackEvent(name: string, payload?: Record<string, unknown>): void {
     try {
       const event = { name, ts: Date.now(), payload: payload ?? {} };

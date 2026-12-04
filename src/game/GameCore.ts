@@ -4022,6 +4022,10 @@ export class GameCore {
   private crashTimer: number = 0;
   private crashInvulnTimer: number = 0;
   private runCollisions: number = 0;
+  private hardBrakeCount: number = 0;
+  private hardTurnCount: number = 0;
+  private hardBraking: boolean = false;
+  private settlementCause: string | null = null;
   private runCleanBonus: number = 0;
   private runFirstClearBonus: number = 0;
   private runFestivalReward: number = 0;
@@ -6668,6 +6672,10 @@ export class GameCore {
     this.crashTimer = 0;
     this.crashInvulnTimer = 0;
     this.runCollisions = 0;
+    this.hardBrakeCount = 0;
+    this.hardTurnCount = 0;
+    this.hardBraking = false;
+    this.settlementCause = null;
     this.runCleanBonus = 0;
     this.runFirstClearBonus = 0;
     this.runFestivalReward = 0;
@@ -7023,6 +7031,7 @@ export class GameCore {
     this.driving.setTargetLane(nextX + 1, dir);
     this.suddenEventManager.notifyLaneSwitch();
     if (this.state === 'DRIVING' && this.driving.speed > 115) {
+      this.hardTurnCount++;
       this.maybeLoadStress('turn');
     }
     if (this.currentLevel === 4 && !this.l2BalanceShown) {
@@ -7255,7 +7264,13 @@ export class GameCore {
 
     // Braking tall unstrapped towers induces extra forward-lurch wobble
     if (this.driving.isBraking && this.driving.speed > 130 && layers >= 3 && !this.strapBound) {
+      if (!this.hardBraking) {
+        this.hardBraking = true;
+        this.hardBrakeCount++;
+      }
       this.cargoSpring.velocity += Math.sin(this.animTime * 19) * 32 * dt * (layers - 1);
+    } else if (!this.driving.isBraking) {
+      this.hardBraking = false;
     }
 
     // Taller towers amplify the same spring sway: this is the "塔" the player sees.
@@ -8879,7 +8894,52 @@ export class GameCore {
         deliveries: this.runDeliveries,
       });
     }
+    this.settlementCause = this.buildSettlementCause();
+    if (this.settlementCause) {
+      track('settlement_cause', {
+        line: this.settlementCause,
+        brake: this.hardBrakeCount,
+        turn: this.hardTurnCount,
+        loss: this.runCargoLoss,
+        lost: this.towerLostCount,
+        expired: this.runExpired,
+        strap: this.strapBound,
+      });
+    }
     this.stateManager.transitionTo('GAMEOVER');
+  }
+
+  /** Translate the run's physics into one causal sentence the player can read. */
+  private buildSettlementCause(): string | null {
+    const cause = this.hardBrakeCount > 0 ? '急刹' : this.hardTurnCount > 0 ? '过弯' : '颠簸';
+    const topPlaced = [...this.packing.placed].sort(
+      (a, b) => (b.y ?? 0) - (a.y ?? 0) || (b.x ?? 0) - (a.x ?? 0)
+    )[0];
+    const top = topPlaced?.parcel;
+    if (this.runCargoLoss > 0) {
+      const loss = Math.round(this.runCargoLoss);
+      if (top && (top.type === 'fragile' || top.type === 'fresh')) {
+        return `顶层${top.name}被${cause}震坏 -¥${loss}`;
+      }
+      return `货物在${cause}时受损 -¥${loss}`;
+    }
+    if (this.towerLostCount > 0) {
+      return `塔顶${top?.name ?? '包裹'}在${cause}时掉落 -¥${this.towerLostPenalty}`;
+    }
+    const bottom = [...this.packing.placed].sort((a, b) => (a.y ?? 0) - (b.y ?? 0))[0]?.parcel;
+    if (top && bottom && top.w * top.h > bottom.w * bottom.h && (topPlaced?.y ?? 0) > 0) {
+      return `重的放太高，${cause}时更晃`;
+    }
+    if (this.runExpired > 0) {
+      return `${this.runExpired} 单超时，路上多花了时间`;
+    }
+    if (this.runCollisions > 0) {
+      return `碰撞 ${this.runCollisions} 次，货塔被晃得厉害`;
+    }
+    if (this.strapBound && (this.hardBrakeCount > 0 || this.hardTurnCount > 0)) {
+      return '绑带帮你稳住了货塔';
+    }
+    return null;
   }
 
   /** +1 familiarity for a special order, only after a successful mainline run; 2/day per neighbour. */
@@ -14362,10 +14422,10 @@ export class GameCore {
 
     ctx.fillStyle = this.levelPassed ? '#15803D' : '#B91C1C';
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11, 9), 11 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const worstTag = this.getWorstDecisionTag();
+    const worstTag = this.settlementCause ?? this.getWorstDecisionTag();
     ResourceManager.drawText(ctx, 
       `送达 ${this.runDeliveries}/${levelCfg.goalDeliveries} 单 · ${this.runRatingLabel} 级${
-        worstTag ? ` · 最贵：${worstTag}` : ''
+        worstTag ? ` · ${worstTag}` : ''
       }`,
       sm.cx,
       ry + sm.s(54),

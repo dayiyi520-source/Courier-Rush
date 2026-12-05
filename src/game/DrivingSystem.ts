@@ -20,6 +20,7 @@ import {
   WeatherType,
 } from './GameConfig';
 import { ParcelInstance } from './PackingSystem';
+import { getTransientContact } from './TransientContacts';
 
 export type HazardType =
   | 'slow_cart'
@@ -43,7 +44,7 @@ export interface RoadEntity {
   kind: 'hazard' | 'zone';
   hazardType?: HazardType;
   zoneType?: ZoneType;
-  customerId?: NeighborProfile['id'];
+  customerId?: string;
   customerName?: string;
   targetOrderId?: string;
   targetParcelName?: string;
@@ -69,7 +70,7 @@ export interface GateOrderInfo {
   parcelName: string;
   parcelType: ParcelType;
   routeColor: RouteColor;
-  customerId: NeighborProfile['id'];
+  customerId: string;
   customerName: string;
   destLabel: string;
   door: string;
@@ -172,7 +173,7 @@ export interface BoundingBox {
 
 export interface DrivingStepEvents {
   hitHazard?: HazardType;
-  deliveredZone?: { customerId: NeighborProfile['id']; wasAccelerating: boolean };
+  deliveredZone?: { customerId: string; wasAccelerating: boolean };
   pickupTriggered?: boolean;
   nearMiss?: boolean;
 }
@@ -216,7 +217,7 @@ export class DrivingSystem {
 
   public getNextDeliveryOrder?: () => {
     orderId: string;
-    customerId: NeighborProfile['id'];
+    customerId: string;
     customerName: string;
     parcelName: string;
     parcelType: ParcelType;
@@ -1346,18 +1347,34 @@ export class DrivingSystem {
       // 3. Street Landmark Prop & Waving Neighbor Character Beside Zone
       const sideDir = ent.lane === 0 ? -1 : 1;
       const sideX = sideDir * 56;
-      if (isDelivery && ent.gate && ent.customerId) {
+      const transient = getTransientContact(ent.customerId || '');
+      if (isDelivery && ent.gate && ent.customerId && !transient) {
         this.drawNeighborLandmark25D(ctx, sideDir * 78, ent.customerId, ent.door);
       }
-      ResourceManager.drawNeighborCharacter(
-        ctx,
-        sideX,
-        -12,
-        ent.customerId || 'mask_girl',
-        0.95,
-        true,
-        this.elapsedTime
-      );
+      if (transient) {
+        ctx.fillStyle = transient.color;
+        ctx.strokeStyle = spriteManager.inkColor;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(sideX, -12, 24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = spriteManager.inkColor;
+        ctx.font = '900 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, transient.name.slice(0, 1), sideX, -11);
+      } else {
+        ResourceManager.drawNeighborCharacter(
+          ctx,
+          sideX,
+          -12,
+          (ent.customerId || 'mask_girl') as NeighborId,
+          0.95,
+          true,
+          this.elapsedTime
+        );
+      }
 
       if (!ent.cleared) {
         // Customized character dialogue bubble
@@ -1530,7 +1547,7 @@ export class DrivingSystem {
   private drawNeighborLandmark25D(
     ctx: CanvasRenderingContext2D,
     lx: number,
-    customerId: NeighborId,
+    customerId: string,
     door?: string
   ): void {
     const nb = INITIAL_NEIGHBORS.find((n) => n.id === customerId);

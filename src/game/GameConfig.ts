@@ -1229,6 +1229,57 @@ export const PARCEL_PATIENCE: Record<ParcelType, number> = {
   fan: 20,
 };
 
+/**
+ * Cosmetic variants reuse the five parcel shapes/physics.
+ * They only change name, fee/tip feel and patience; no new packing rules.
+ */
+export interface ParcelVariant {
+  id: string;
+  name: string;
+  emoji: string;
+  accent: string;
+  feeMult?: number;
+  tipMult?: number;
+  patienceMult?: number;
+}
+
+export const PARCEL_VARIANTS: Record<ParcelType, ParcelVariant[]> = {
+  normal: [
+    { id: 'file', name: '普通文件', emoji: '📄', accent: '#94A3B8' },
+    { id: 'medicine', name: '药盒', emoji: '💊', accent: '#F87171', feeMult: 1.05, tipMult: 1.15 },
+    { id: 'bag', name: '快递袋', emoji: '📦', accent: '#A78BFA', feeMult: 0.9, tipMult: 0.9, patienceMult: 0.95 },
+    { id: 'document', name: '证件', emoji: '🪪', accent: '#60A5FA', feeMult: 1.1, tipMult: 1.0 },
+  ],
+  fresh: [
+    { id: 'milk_tea', name: '冰爽奶茶', emoji: '🧋', accent: '#D97706' },
+    { id: 'iced_coffee', name: '冰咖啡', emoji: '☕', accent: '#92400E', feeMult: 1.05, tipMult: 1.1 },
+    { id: 'fresh_milk', name: '鲜奶', emoji: '🥛', accent: '#93C5FD', feeMult: 0.95, tipMult: 1.0 },
+  ],
+  fragile: [
+    { id: 'cake', name: '易碎蛋糕', emoji: '🎂', accent: '#F472B6' },
+    { id: 'flowers', name: '鲜花', emoji: '🌸', accent: '#FB7185', feeMult: 1.1, tipMult: 1.2 },
+    { id: 'glass', name: '玻璃杯', emoji: '🥛', accent: '#38BDF8', feeMult: 0.9, tipMult: 0.95 },
+  ],
+  long: [
+    { id: 'guitar', name: '奇葩吉他', emoji: '🎸', accent: '#D97706' },
+    { id: 'poster', name: '海报筒', emoji: '🎨', accent: '#A78BFA', feeMult: 0.85, tipMult: 0.9 },
+    { id: 'fishing_rod', name: '鱼竿', emoji: '🎣', accent: '#38BDF8', feeMult: 1.05, tipMult: 1.05 },
+  ],
+  fan: [
+    { id: 'fan', name: '落地电风扇', emoji: '🌀', accent: '#94A3B8' },
+    { id: 'fryer', name: '空气炸锅', emoji: '🍳', accent: '#F59E0B', feeMult: 0.95, tipMult: 0.95 },
+    { id: 'appliance', name: '小家电', emoji: '🔌', accent: '#64748B', feeMult: 1.05, tipMult: 1.0 },
+  ],
+};
+
+export function pickParcelVariant(
+  type: ParcelType,
+  rng: () => number = Math.random
+): ParcelVariant {
+  const list = PARCEL_VARIANTS[type];
+  return list[Math.floor(rng() * list.length)];
+}
+
 export const TOWER_PHYSICS = {
   /** Base safe lean window (px) before the tower starts to wobble dangerously. */
   leanBase: 13.5,
@@ -1797,7 +1848,22 @@ const LEVEL_FOCUS: LevelFocus[] = [
 
 export function getLevelFocus(level: number): LevelFocus | null {
   if (level < 5) return null;
-  return LEVEL_FOCUS[Math.min(LEVEL_FOCUS.length - 1, Math.floor((level - 5) / 5))];
+  // L5-L12: one distinct decision per level (showcase).
+  const EARLY: Record<number, number> = {
+    5: 0, // fragile
+    6: 7, // narrow rack / height
+    7: 1, // fresh time
+    8: 2, // long parcels
+    9: 4, // double gate
+    10: 3, // heavy / braking
+    11: 8, // composite
+    12: 9, // finale of the showcase
+  };
+  if (level <= 12) return LEVEL_FOCUS[EARLY[level]];
+  // After the showcase: one 3-level band per focus, so a mechanic is never
+  // repeated for five levels in a row.
+  const band = Math.floor((level - 13) / 3);
+  return LEVEL_FOCUS[(8 + band) % LEVEL_FOCUS.length];
 }
 
 export function getLevelConfig(level: number): LevelConfig {

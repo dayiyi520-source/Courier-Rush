@@ -64,6 +64,7 @@ import {
 } from './GameConfig';
 import { ParcelInstance, PackingStats, PackingSystem, PlacedParcel } from './PackingSystem';
 import { getRemoteConfig, refreshRemoteConfig, track } from './Telemetry';
+import { getTransientContact, pickTransientContact, TransientContact } from './TransientContacts';
 import { ChallengeMode, leaderboard, LeaderboardEntry, LeaderboardTab } from './Leaderboard';
 import { dailySystem, SIGN_IN_SKIN_ID, todayKey } from './DailySystem';
 import {
@@ -123,7 +124,8 @@ export interface DeliveryOrder {
   routeColor: RouteColor;
   fee: number;
   tip: number;
-  customerId: NeighborProfile['id'];
+  /** Codex neighbour id, or a transient non-codex contact id. */
+  customerId: string;
   customerName: string;
   /** Short destination label, e.g. 猫咖. */
   destLabel: string;
@@ -4166,9 +4168,16 @@ export class GameCore {
     unboxLine: string;
     unboxOutcome: 'delight' | 'cat_hijack' | 'oops';
     payout: number;
-    customerId: NeighborProfile['id'];
+    customerId: string;
     parcelName: string;
     fragileBroken: boolean;
+    /** Non-codex recipient at the door (proxy or temp-order owner). */
+    recipientRole?: string;
+    recipientColor?: string;
+    recipientInitial?: string;
+    /** True when a codex owner's parcel was received by someone else. */
+    isProxy?: boolean;
+    ownerName?: string;
   } | null = null;
 
   // UI Substates
@@ -4223,7 +4232,7 @@ export class GameCore {
   /** First delivery of a run gets a one-off highlight (slow-mo + ribbon). */
   private firstDeliverySlowmo: number = 0;
   /** Last neighbour delivered this run, used by the settlement story card. */
-  private lastDeliveredNeighborId: NeighborProfile['id'] | null = null;
+  private lastDeliveredNeighborId: string | null = null;
   /** First-session funnel telemetry. */
   private readonly sessionStartMs: number = Date.now();
   private trackedFirstDelivery: boolean = false;
@@ -4755,6 +4764,20 @@ export class GameCore {
         sideSlots: 0,
         price: 0,
         desc: '教学货架',
+      };
+    }
+    // L6 is the real low-clearance decision: a short 2x3 rack, not just a label.
+    if (lv === 6) {
+      return {
+        id: 'low_clearance_box',
+        name: '限高货架',
+        cols: 2,
+        rows: 3,
+        towerWidth: 2,
+        towerHeight: 3,
+        sideSlots: 0,
+        price: 0,
+        desc: '限高货架',
       };
     }
     return this.getCurrentBox();
@@ -8283,10 +8306,9 @@ export class GameCore {
             platform.vibrateShort();
 
             // Roadside temp order rides the front hook: it adds no tower height / weight.
-            // Pick a district-appropriate customer, not from the full 12-neighbour roster.
+            // Its receiver is always a non-codex contact, never a codex neighbour.
             const pickName = '顺路急件';
-            const tempPool = getNeighborsForLevel(this.neighbors, this.getActiveLevelConfig().level);
-            const randNb = tempPool[Math.floor(Math.random() * tempPool.length)];
+            const tempContact = pickTransientContact();
             const newParcelId = `pickup_${Date.now()}`;
             this.hookParcels.push({
               id: newParcelId,
@@ -8308,17 +8330,17 @@ export class GameCore {
               isTemp: true,
               fee: 75,
               tip: 25,
-              customerId: randNb.id,
-              customerName: randNb.name,
-              destLabel: randNb.dest,
-              door: randNb.tag,
+              customerId: tempContact.id,
+              customerName: tempContact.name,
+              destLabel: tempContact.role,
+              door: '临时件签收',
               patience: PARCEL_PATIENCE.normal,
               delivered: false,
             });
             this.runTotalOrders++;
             this.runRoadPickups++;
             this.runFreightEarned += 75;
-            this.driving.spawnText(`+¥75 临时单挂上车头! 前方送往 ${randNb.dest}`, this.driving.renderLaneX, playerY - 62 * ws, '#67E8F9', 1.12);
+            this.driving.spawnText(`+¥75 临时单挂上车头! 前方交给 ${tempContact.role}`, this.driving.renderLaneX, playerY - 62 * ws, '#67E8F9', 1.12);
           }
         }
         return;
@@ -8346,7 +8368,7 @@ export class GameCore {
     });
   }
 
-  private handleDeliveryZoneHit(ent: { customerId?: NeighborProfile['id']; targetOrderId?: string; targetParcelName?: string; customerName?: string }, zx: number, zy: number): void {
+  private handleDeliveryZoneHit(ent: { customerId?: string; targetOrderId?: string; targetParcelName?: string; customerName?: string }, zx: number, zy: number): void {
     this.trackTutorial('deliver');
     // A gated door only delivers its own order; if that order is already gone/slipping, nothing happens.
     if (ent.targetOrderId) {
@@ -8395,7 +8417,7 @@ export class GameCore {
 
     let customerName = ent.customerName || '街坊';
     let parcelName = ent.targetParcelName || '包裹';
-    let customerId = ent.customerId || 'mask_girl';
+    let customerId: string = ent.customerId || 'mask_girl';
 
     if (targetOrder) {
       targetOrder.delivered = true;
@@ -8504,7 +8526,7 @@ export class GameCore {
         this.newlyUnlockedNames.push(nb.name);
       }
     }
-    this.lastDeliveredNeighborId = customerId;
+    if (nb) this.lastDeliveredNeighborId = nb.id;
     const onboardSec = Math.round((Date.now() - this.sessionStartMs) / 1000);
     if (!this.trackedFirstDelivery) {
       this.trackedFirstDelivery = true;
@@ -8532,16 +8554,37 @@ export class GameCore {
       this.driving.spawnText('♥ 心头好送达！熟悉度 +1', this.driving.renderLaneX, playerY - 86 * ws, '#FCA5A5', 1.05);
     }
 
-    // 2.8-second doorstep theater: doorplate recognition + unboxing cut + continuous neighbor storyline
-    const chapters = nb?.storyChapters ?? [];
+    // 2.8-second doorstep theater: doorplate recognition + unboxing cut + continuous neighbor storyline.
+    // The order owner stays the codex neighbour (familiarity/special still count there);
+    // the person at the door may be a non-codex proxy, and temp orders are always non-codex.
+    let recipient: TransientContact | null = null;
+    if (!nb) {
+      recipient = getTransientContact(customerId) ?? pickTransientContact();
+    } else if (!targetOrder?.isSpecial && Math.random() >= 0.22) {
+      recipient = pickTransientContact();
+    }
+    const isProxy = !!nb && !!recipient;
+    const ownerName = nb?.name ?? customerName;
+    const recipientName = recipient?.name ?? customerName;
+    const recipientDoor = recipient
+      ? isProxy
+        ? `代 ${ownerName} 收`
+        : '临时件签收'
+      : targetOrder?.isOldRegular
+        ? '老主顾来访'
+        : (nb?.tag ?? '');
+
+    const chapters = nb && !recipient ? nb.storyChapters : [];
     let activeChapter = chapters[0];
-    if (nb && chapters.length > 0) {
+    if (nb && !recipient && chapters.length > 0) {
       for (const ch of chapters) {
         if (this.isChapterUnlocked(nb, ch)) activeChapter = ch;
       }
     }
     const fragileBroken = targetOrder?.parcelType === 'fragile' && !this.fragileIntact;
-    const fallbackLines = NEIGHBOR_LINES[customerId] ?? ['谢谢师傅！'];
+    const fallbackLines = recipient
+      ? [recipient.line]
+      : NEIGHBOR_LINES[customerId as NeighborProfile['id']] ?? ['谢谢师傅！'];
     const isFirstDelivery = this.runDeliveries === 1;
     if (isFirstDelivery) {
       this.firstDeliverySlowmo = 1.0;
@@ -8551,21 +8594,36 @@ export class GameCore {
     this.doorstep = {
       timer: isFirstDelivery ? 3.4 : 1.5,
       maxTimer: isFirstDelivery ? 3.4 : 1.5,
-      name: customerName,
-      door: targetOrder?.isOldRegular ? '老主顾来访' : (nb?.tag ?? ''),
-      landmarkLabel: targetOrder?.isOldRegular ? '老主顾来访' : (nb?.landmarkLabel ?? nb?.tag ?? ''),
-      storyTitle: activeChapter ? activeChapter.title : '街头日常',
-      line: activeChapter ? activeChapter.line : fallbackLines[Math.floor(Math.random() * fallbackLines.length)],
+      name: recipientName,
+      door: recipientDoor,
+      landmarkLabel: recipient
+        ? (isProxy ? (nb?.landmarkLabel ?? nb?.tag ?? '') : '路边临时件')
+        : targetOrder?.isOldRegular
+          ? '老主顾来访'
+          : (nb?.landmarkLabel ?? nb?.tag ?? ''),
+      storyTitle: recipient ? (isProxy ? '代收' : '临时件') : activeChapter ? activeChapter.title : '街头日常',
+      line: recipient
+        ? recipient.line
+        : activeChapter
+          ? activeChapter.line
+          : fallbackLines[Math.floor(Math.random() * fallbackLines.length)],
       unboxLine: fragileBroken
         ? '开箱一看：奶油蹭到盒盖上啦…下次过坎轻点！'
-        : activeChapter
-        ? activeChapter.unboxLine
-        : '拆开完好无损，顺手点了个五星好评！',
-      unboxOutcome: fragileBroken ? 'oops' : activeChapter ? activeChapter.unboxOutcome : 'delight',
+        : recipient
+          ? recipient.unboxLine
+          : activeChapter
+            ? activeChapter.unboxLine
+            : '拆开完好无损，顺手点了个五星好评！',
+      unboxOutcome: fragileBroken ? 'oops' : recipient ? 'delight' : activeChapter ? activeChapter.unboxOutcome : 'delight',
       payout: totalDrop,
       customerId,
       parcelName,
       fragileBroken,
+      recipientRole: recipient?.role,
+      recipientColor: recipient?.color,
+      recipientInitial: recipient?.name.slice(0, 1),
+      isProxy,
+      ownerName,
     };
 
     // If all active orders in cargo have been delivered, grant Full-Load Grand Slam!
@@ -11672,6 +11730,20 @@ export class GameCore {
     const artX = r.x + vm.s(ultraCompact ? 8 : 10);
     const artY = r.y + (r.h - artH) * (ultraCompact ? 0.36 : 0.48);
     ResourceManager.drawParcelArt(ctx, artX, artY, artW, artH, parcel, selected, false);
+    if (parcel.variantEmoji) {
+      const badgeR = vm.s(compact ? 6 : 7.5);
+      ctx.fillStyle = parcel.variantAccent ?? '#FACC15';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = vm.lw(1.2);
+      ctx.beginPath();
+      ctx.arc(artX + badgeR + vm.s(1), artY + badgeR + vm.s(1), badgeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.font = `${vm.font(compact ? 8 : 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, parcel.variantEmoji, artX + badgeR + vm.s(1), artY + badgeR + vm.s(2));
+    }
 
     if (!ultraCompact) {
       ResourceManager.drawParcelMoodBadge(
@@ -13053,17 +13125,38 @@ export class GameCore {
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(ctx, `🚪 ${d.landmarkLabel} · ${d.storyTitle}`, badgeX + badgeW * 0.5, dy + dl.s(14.8), badgeW - dl.s(8));
 
-      // Customer portrait at doorstep: waves on arrival, signature pose on unbox beat
-      ResourceManager.drawNeighborCharacter(
-        ctx,
-        dx + dl.s(34),
-        dy + dh - dl.s(2),
-        d.customerId,
-        1.04 * dl.sf,
-        true,
-        this.visualTime,
-        isUnboxBeat ? 'signature' : 'wave'
-      );
+      // Customer portrait at doorstep: codex neighbour in person, or a generic proxy contact.
+      if (d.recipientRole) {
+        const px = dx + dl.s(34);
+        const py = dy + dh - dl.s(26);
+        const pr = dl.s(16) * 1.04;
+        ctx.fillStyle = d.recipientColor ?? '#FACC15';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = dl.lw(2);
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = INK;
+        ctx.font = `900 ${dl.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, d.recipientInitial ?? '代', px, py + 1);
+        ctx.fillStyle = '#7C4A21';
+        ctx.font = `bold ${dl.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, d.recipientRole, px, py + pr + dl.s(7), dl.s(52));
+      } else {
+        ResourceManager.drawNeighborCharacter(
+          ctx,
+          dx + dl.s(34),
+          dy + dh - dl.s(2),
+          d.customerId as NeighborProfile['id'],
+          1.04 * dl.sf,
+          true,
+          this.visualTime,
+          isUnboxBeat ? 'signature' : 'wave'
+        );
+      }
 
       ctx.textAlign = 'left';
       ctx.fillStyle = INK;

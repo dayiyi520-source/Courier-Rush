@@ -16,6 +16,7 @@ import {
   PARCEL_DEST_PREFS,
   PARCEL_PATIENCE,
   PARCEL_TEMPLATES,
+  pickParcelVariant,
   PICKUP_CANDIDATE_TYPES,
   PICKUP_MAX_SELECT,
   ParcelType,
@@ -136,12 +137,15 @@ export class PickupSystem {
         : getNeighborsForLevel(INITIAL_NEIGHBORS, level).map((n) => n.id);
     this.candidates = types.map((type, idx) => {
       const tpl = PARCEL_TEMPLATES[type];
+      const variant = pickParcelVariant(type, rng);
       const urgency = urgencies[idx];
       const uProf = URGENCY_PROFILES[urgency];
       const destId = this.pickDestination(type, destUsage, allDestinations);
       destUsage.set(destId, (destUsage.get(destId) ?? 0) + 1);
 
-      const basePatience = PARCEL_PATIENCE[type];
+      const basePatience = Math.round(
+        PARCEL_PATIENCE[type] * (variant.patienceMult ?? 1)
+      );
       const customPatience = Math.max(9, Math.round(basePatience * uProf.patienceMult));
       const freshBase = tpl.freshTimer ? tpl.freshTimer + freshBonusSec : undefined;
       const freshMax = freshBase
@@ -150,17 +154,19 @@ export class PickupSystem {
           : Math.max(10, Math.round(freshBase * uProf.patienceMult) + Math.round(freshBonusSec * 0.5))
         : undefined;
       const fragMax = tpl.durability ? tpl.durability + fragileExtraDurability : undefined;
-      const tip = Math.round(tpl.tip * uProf.tipMult) + uProf.tipFlatBonus;
+      const tip =
+        Math.round(tpl.tip * uProf.tipMult * (variant.tipMult ?? 1)) + uProf.tipFlatBonus;
+      const baseFee = Math.round(tpl.baseFee * (variant.feeMult ?? 1));
 
       return {
         id: `pick_${idx}_${rng().toString(36).slice(2, 6)}`,
         type,
-        name: tpl.name,
+        name: variant.name,
         colorCategory:
           urgency === 'express' ? 'red' : urgency === 'priority' ? 'blue' : 'green',
         w: tpl.w,
         h: tpl.h,
-        baseFee: tpl.baseFee,
+        baseFee,
         tip,
         freshTimer: freshMax,
         maxFreshTimer: freshMax,
@@ -172,6 +178,8 @@ export class PickupSystem {
         urgency,
         timeoutPenalty: uProf.timeoutPenalty,
         customPatience,
+        variantEmoji: variant.emoji,
+        variantAccent: variant.accent,
         rotated: false,
       };
     });

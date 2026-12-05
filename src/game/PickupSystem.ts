@@ -178,6 +178,7 @@ export class PickupSystem {
         urgency,
         timeoutPenalty: uProf.timeoutPenalty,
         customPatience,
+        variantId: variant.id,
         variantEmoji: variant.emoji,
         variantAccent: variant.accent,
         rotated: false,

@@ -34,6 +34,7 @@ export interface ParcelInstance {
   /** Override patience seconds computed for priority/express parcels. */
   customPatience?: number;
   /** Cosmetic variant badge on the pickup card. */
+  variantId?: string;
   variantEmoji?: string;
   variantAccent?: string;
   /** Horizontal offset on the side-view tower (in units, 0 = centred). */

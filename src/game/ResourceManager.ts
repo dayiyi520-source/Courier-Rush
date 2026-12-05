@@ -7,6 +7,7 @@
 import { platform, OffscreenCanvasSurface } from './PlatformAdapter';
 import { DistrictPhase, NeighborProfile, ParcelType, RouteColor, ROUTE_COLOR_NAMES } from './GameConfig';
 import { ParcelInstance } from './PackingSystem';
+import type { TransientContact } from './TransientContacts';
 import { spriteManager } from './SpriteManager';
 import { drawNpcWithSkeleton, NpcActionMode } from './NpcRig';
 import { viewportAdapter } from './ViewportAdapter';
@@ -3364,6 +3365,10 @@ export class ResourceManager {
       ctx.fillRect(cx - lw / 2 + 3, cy + 2, lw - 10, 2);
     }
 
+    // Variant-specific artwork replaces the shared type silhouette for variants
+    // that are too different to read as the same object (e.g. fish rod vs guitar).
+    this.drawVariantParcelArt(ctx, w, h, parcel);
+
     // Route color indicator corner dot + Fee tag
     ctx.fillStyle = colorSpec.border;
     ctx.beginPath();
@@ -3391,6 +3396,296 @@ export class ResourceManager {
       this.drawParcelMoodBadge(ctx, w - 15, h - 15, 9.5, moodBadge);
     }
 
+    ctx.restore();
+  }
+
+  private static drawVariantParcelArt(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    parcel: ParcelInstance
+  ): void {
+    const id = parcel.variantId;
+    if (!id) return;
+    const base = new Set(['file', 'milk_tea', 'cake', 'guitar', 'fan']);
+    if (base.has(id)) return;
+
+    const accent = parcel.variantAccent ?? '#FACC15';
+    const cx = w / 2;
+    const cy = h / 2;
+    const s = Math.min(w, h) / 56;
+    ctx.save();
+    ctx.fillStyle = `${accent}33`;
+    ctx.strokeStyle = '#FFFDF5';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(4, 4, w - 8, h - 8, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.translate(cx, cy + 1);
+    ctx.scale(s, s);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.fillStyle = accent;
+
+    const circle = (x: number, y: number, r: number) => {
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    };
+
+    switch (id) {
+      case 'flowers': {
+        ctx.strokeStyle = '#15803D';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 24);
+        ctx.quadraticCurveTo(-4, 8, 0, -6);
+        ctx.stroke();
+        ctx.fillStyle = '#22C55E';
+        for (const [lx, ly, a] of [[-8, 8, -0.6], [8, 14, 0.6]] as const) {
+          ctx.save();
+          ctx.translate(lx, ly);
+          ctx.rotate(a);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 7, 3.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        for (const [fx, fy, r] of [[-10, -10, 9], [10, -12, 8], [0, -22, 9]] as const) {
+          ctx.fillStyle = '#FB7185';
+          circle(fx, fy, r);
+          ctx.fillStyle = '#FDE68A';
+          circle(fx, fy, r * 0.45);
+        }
+        break;
+      }
+      case 'glass': {
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+        ctx.beginPath();
+        ctx.moveTo(-13, -18);
+        ctx.lineTo(13, -18);
+        ctx.lineTo(9, 20);
+        ctx.lineTo(-9, 20);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#7DD3FC';
+        ctx.beginPath();
+        ctx.moveTo(-10, 2);
+        ctx.lineTo(10, 2);
+        ctx.lineTo(8, 18);
+        ctx.lineTo(-8, 18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-8, -12);
+        ctx.lineTo(-5, 12);
+        ctx.stroke();
+        break;
+      }
+      case 'iced_coffee': {
+        ctx.fillStyle = '#F3D6A4';
+        ctx.beginPath();
+        ctx.moveTo(-13, -10);
+        ctx.lineTo(13, -10);
+        ctx.lineTo(10, 21);
+        ctx.lineTo(-10, 21);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#92400E';
+        ctx.beginPath();
+        ctx.roundRect(-14, -16, 28, 8, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#C084FC';
+        ctx.beginPath();
+        ctx.roundRect(2, -26, 5, 12, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        ctx.beginPath();
+        ctx.roundRect(-8, 2, 12, 4, 2);
+        ctx.fill();
+        break;
+      }
+      case 'fresh_milk': {
+        ctx.fillStyle = '#F8FAFC';
+        ctx.beginPath();
+        ctx.moveTo(-12, -22);
+        ctx.lineTo(10, -22);
+        ctx.lineTo(15, -12);
+        ctx.lineTo(15, 22);
+        ctx.lineTo(-15, 22);
+        ctx.lineTo(-15, -12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#60A5FA';
+        ctx.beginPath();
+        ctx.moveTo(-12, -22);
+        ctx.lineTo(-2, -14);
+        ctx.lineTo(-2, 22);
+        ctx.lineTo(-15, 22);
+        ctx.lineTo(-15, -12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.roundRect(-2, -4, 12, 8, 2);
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case 'medicine': {
+        ctx.fillStyle = '#F8FAFC';
+        ctx.beginPath();
+        ctx.roundRect(-16, -14, 32, 28, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#EF4444';
+        ctx.fillRect(-4, -10, 8, 20);
+        ctx.fillRect(-10, -4, 20, 8);
+        ctx.strokeRect(-4, -10, 8, 20);
+        ctx.strokeRect(-10, -4, 20, 8);
+        break;
+      }
+      case 'bag': {
+        ctx.fillStyle = '#DDD6FE';
+        ctx.beginPath();
+        ctx.roundRect(-15, -12, 30, 30, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(-6, -12, 6, Math.PI, 0);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(6, -12, 6, Math.PI, 0);
+        ctx.stroke();
+        ctx.fillStyle = '#F8FAFC';
+        ctx.beginPath();
+        ctx.roundRect(-9, 0, 18, 10, 2);
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case 'document': {
+        ctx.fillStyle = '#DBEAFE';
+        ctx.beginPath();
+        ctx.roundRect(-17, -13, 34, 26, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#93C5FD';
+        ctx.beginPath();
+        ctx.arc(-9, -3, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = INK;
+        ctx.fillRect(-4, -7, 14, 3);
+        ctx.fillRect(-4, -1, 14, 3);
+        ctx.fillRect(-4, 5, 9, 3);
+        break;
+      }
+      case 'poster': {
+        ctx.fillStyle = '#FDE68A';
+        ctx.beginPath();
+        ctx.roundRect(-16, -16, 32, 32, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#F472B6';
+        ctx.beginPath();
+        ctx.moveTo(-10, 10);
+        ctx.lineTo(-2, -6);
+        ctx.lineTo(5, 4);
+        ctx.lineTo(11, -10);
+        ctx.lineTo(11, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case 'fishing_rod': {
+        ctx.strokeStyle = '#92400E';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-18, 22);
+        ctx.quadraticCurveTo(0, -26, 18, -18);
+        ctx.stroke();
+        ctx.strokeStyle = '#60A5FA';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(18, -18);
+        ctx.lineTo(10, 12);
+        ctx.stroke();
+        ctx.fillStyle = '#FB923C';
+        ctx.beginPath();
+        ctx.ellipse(3, 18, 10, 6, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0F172A';
+        ctx.beginPath();
+        ctx.arc(-4, 16, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'fryer': {
+        ctx.fillStyle = '#E2E8F0';
+        ctx.beginPath();
+        ctx.roundRect(-16, -8, 32, 28, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#94A3B8';
+        ctx.beginPath();
+        ctx.roundRect(-16, -16, 32, 10, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath();
+        ctx.roundRect(-3, -20, 6, 6, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#475569';
+        ctx.beginPath();
+        ctx.roundRect(-22, 16, 10, 5, 2);
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case 'appliance': {
+        ctx.fillStyle = '#F1F5F9';
+        ctx.beginPath();
+        ctx.roundRect(-15, -14, 30, 30, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#64748B';
+        ctx.beginPath();
+        ctx.roundRect(-8, -8, 16, 12, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#94A3B8';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(0, 16);
+        ctx.quadraticCurveTo(8, 24, 14, 16);
+        ctx.stroke();
+        ctx.fillStyle = '#64748B';
+        ctx.beginPath();
+        ctx.roundRect(10, 12, 4, 6, 1);
+        ctx.fill();
+        break;
+      }
+    }
     ctx.restore();
   }
 
@@ -4075,6 +4370,136 @@ export class ResourceManager {
    * Draws remastered cel-shaded 2.5D Guochao street neighbor sprites driven by
    * the hierarchical skeletal animation rig (NpcRig.ts).
    */
+  /**
+   * Non-codex doorstep contacts: simple, distinct busts so proxies never reuse
+   * a codex neighbour's portrait. Several contacts may share a template.
+   */
+  public static drawTransientCharacter(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    contact: Pick<TransientContact, 'portrait' | 'color'>,
+    scale: number = 1
+  ): void {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+
+    // Ground shadow
+    ctx.fillStyle = 'rgba(42, 26, 16, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 17, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Torso / uniform
+    ctx.fillStyle = contact.color;
+    ctx.beginPath();
+    ctx.roundRect(-15, -35, 30, 35, 9);
+    ctx.fill();
+    ctx.stroke();
+
+    // Neck + head
+    ctx.fillStyle = '#F3C9A6';
+    ctx.fillRect(-4, -40, 8, 8);
+    ctx.beginPath();
+    ctx.arc(0, -47, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Eyes + smile
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(-3.6, -48, 1.3, 0, Math.PI * 2);
+    ctx.arc(3.6, -48, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(74, 44, 24, 0.75)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(0, -44.5, 3.4, 0.25, Math.PI - 0.25);
+    ctx.stroke();
+
+    // Role-specific headgear / apron
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    if (contact.portrait === 'guard') {
+      ctx.fillStyle = '#1E3A5F';
+      ctx.beginPath();
+      ctx.roundRect(-11, -59, 22, 9, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.roundRect(-13, -52, 26, 4, 2);
+      ctx.fill();
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(0, -55, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (contact.portrait === 'courier') {
+      ctx.fillStyle = '#F97316';
+      ctx.beginPath();
+      ctx.arc(0, -49, 12.5, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FDE68A';
+      ctx.fillRect(-9, -50, 18, 2.4);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fillRect(-10, -28, 20, 3.5);
+    } else if (contact.portrait === 'worker') {
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.arc(0, -51, 11.5, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillRect(-12, -52, 24, 4);
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.fillRect(-1.5, -58, 3, 10);
+    } else if (contact.portrait === 'vendor') {
+      ctx.fillStyle = '#FDE68A';
+      ctx.fillRect(-12, -51, 24, 4);
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.beginPath();
+      ctx.moveTo(-9, -25);
+      ctx.lineTo(9, -25);
+      ctx.lineTo(6, -1);
+      ctx.lineTo(-6, -1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (contact.portrait === 'cleaner') {
+      ctx.fillStyle = '#A5B4FC';
+      ctx.beginPath();
+      ctx.arc(0, -49, 12.5, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#E0E7FF';
+      ctx.fillRect(-12, -50, 24, 3);
+    } else {
+      // staff / front desk
+      ctx.fillStyle = '#7C4A21';
+      ctx.beginPath();
+      ctx.arc(0, -50, 11.8, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.moveTo(-7, -36);
+      ctx.lineTo(0, -27);
+      ctx.lineTo(7, -36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Role colour band on the torso
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillRect(-13, -16, 26, 3);
+    ctx.restore();
+  }
+
   public static drawNeighborCharacter(
     ctx: CanvasRenderingContext2D,
     x: number,

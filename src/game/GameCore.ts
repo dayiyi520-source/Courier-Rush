@@ -142,6 +142,7 @@ export interface DeliveryOrder {
   recipientRole?: string;
   recipientColor?: string;
   recipientInitial?: string;
+  recipientPortrait?: string;
   recipientProxy?: boolean;
   /** Door / address, e.g. 清风小巷 8 号. */
   door: string;
@@ -4182,6 +4183,7 @@ export class GameCore {
     recipientRole?: string;
     recipientColor?: string;
     recipientInitial?: string;
+    recipientPortrait?: string;
     /** True when a codex owner's parcel was received by someone else. */
     isProxy?: boolean;
     ownerName?: string;
@@ -6956,6 +6958,7 @@ export class GameCore {
         recipientRole: proxy?.role,
         recipientColor: proxy?.color,
         recipientInitial: proxy?.name.slice(0, 1),
+        recipientPortrait: proxy?.portrait,
         recipientProxy: !!proxy,
       };
     });
@@ -8355,6 +8358,7 @@ export class GameCore {
               recipientRole: tempContact.role,
               recipientColor: tempContact.color,
               recipientInitial: tempContact.name.slice(0, 1),
+              recipientPortrait: tempContact.portrait,
               recipientProxy: false,
               patience: PARCEL_PATIENCE.normal,
               delivered: false,
@@ -8644,6 +8648,7 @@ export class GameCore {
       recipientRole: recipient?.role,
       recipientColor: recipient?.color,
       recipientInitial: recipient?.name.slice(0, 1),
+      recipientPortrait: recipient?.portrait,
       isProxy,
       ownerName,
     };
@@ -11784,10 +11789,29 @@ export class GameCore {
     const hasChip = urgency !== 'normal' && r.h >= vm.s(52);
     const chipH = Math.max(vm.s(12), Math.min(vm.s(16), r.h * 0.18));
     const chipW = vm.s(ultraCompact ? 40 : compact ? 46 : 52);
-    const chipX = r.x + r.w - vm.s(8) - chipW;
-    const chipCY = padTop + chipH * 0.5;
 
-    // Urgency is a compact top-right chip so it never sits on top of the price line.
+    // Full-width name. The urgency chip moves under the price line.
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = INK;
+    ctx.font = `bold ${vm.font(ultraCompact ? 11 : compact ? 12 : 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, parcel.name, textX, padTop + vm.s(7), textMaxW);
+
+    // Size · price
+    const priceY = padTop + vm.s(22);
+    const chipBelow = hasChip && r.h >= vm.s(84);
+    const chipX = chipBelow ? textX : r.x + r.w - vm.s(8) - chipW;
+    const chipCY = chipBelow ? priceY + vm.s(17) : priceY;
+    const priceMaxW = hasChip && !chipBelow ? Math.max(40, chipX - textX - vm.s(6)) : textMaxW;
+    ctx.fillStyle = urgency === 'express' ? '#B91C1C' : '#8C6239';
+    ctx.font = `bold ${vm.font(ultraCompact ? 9 : 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, 
+      `${parcel.w}×${parcel.h}格 · ¥${parcel.baseFee + parcel.tip}`,
+      textX,
+      priceY,
+      priceMaxW
+    );
+
     if (hasChip) {
       const special = !!parcel.isSpecial;
       ctx.fillStyle = special ? '#FEF3C7' : uProf.badgeBg;
@@ -11814,25 +11838,6 @@ export class GameCore {
         chipCY + vm.s(0.5)
       );
     }
-
-    // Name: reserved width leaves room for the urgency/special chips.
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = INK;
-    ctx.font = `bold ${vm.font(ultraCompact ? 11 : compact ? 12 : 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const nameMaxW = hasChip ? Math.max(24, chipX - textX - vm.s(6)) : textMaxW;
-    ResourceManager.drawText(ctx, parcel.name, textX, padTop + vm.s(7), nameMaxW);
-
-    // Size · price
-    const priceY = padTop + vm.s(22);
-    ctx.fillStyle = urgency === 'express' ? '#B91C1C' : '#8C6239';
-    ctx.font = `bold ${vm.font(ultraCompact ? 9 : 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, 
-      `${parcel.w}×${parcel.h}格 · ¥${parcel.baseFee + parcel.tip}`,
-      textX,
-      priceY,
-      textMaxW
-    );
 
     // Personality line only on tall cards; compact shelves stay clean.
     if (!hasChip && !ultraCompact && r.h >= vm.s(96)) {
@@ -13149,24 +13154,16 @@ export class GameCore {
 
       // Customer portrait at doorstep: codex neighbour in person, or a generic proxy contact.
       if (d.recipientRole) {
-        const px = dx + dl.s(34);
-        const py = dy + dh - dl.s(26);
-        const pr = dl.s(16) * 1.04;
-        ctx.fillStyle = d.recipientColor ?? '#FACC15';
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = dl.lw(2);
-        ctx.beginPath();
-        ctx.arc(px, py, pr, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = INK;
-        ctx.font = `900 ${dl.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, d.recipientInitial ?? '代', px, py + 1);
-        ctx.fillStyle = '#7C4A21';
-        ctx.font = `bold ${dl.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, d.recipientRole, px, py + pr + dl.s(7), dl.s(52));
+        ResourceManager.drawTransientCharacter(
+          ctx,
+          dx + dl.s(34),
+          dy + dh - dl.s(4),
+          {
+            portrait: (d.recipientPortrait ?? 'staff') as 'guard' | 'vendor' | 'courier' | 'worker' | 'cleaner' | 'staff',
+            color: d.recipientColor ?? '#FACC15',
+          },
+          1.02 * dl.sf
+        );
       } else {
         ResourceManager.drawNeighborCharacter(
           ctx,

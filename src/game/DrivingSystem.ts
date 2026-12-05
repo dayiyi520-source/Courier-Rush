@@ -1352,18 +1352,7 @@ export class DrivingSystem {
         this.drawNeighborLandmark25D(ctx, sideDir * 78, ent.customerId, ent.door);
       }
       if (transient) {
-        ctx.fillStyle = transient.color;
-        ctx.strokeStyle = spriteManager.inkColor;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(sideX, -12, 24, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = spriteManager.inkColor;
-        ctx.font = '900 22px "PingFang SC", "Microsoft YaHei", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, transient.name.slice(0, 1), sideX, -11);
+        ResourceManager.drawTransientCharacter(ctx, sideX, -2, transient, 0.95);
       } else {
         ResourceManager.drawNeighborCharacter(
           ctx,

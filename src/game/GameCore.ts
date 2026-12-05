@@ -14880,7 +14880,7 @@ export class GameCore {
       ctx.fillStyle = '#7C2D12';
       ctx.font = `bold ${Math.max(9, Math.min(sm.font(11, 9), 11 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(ctx, this.settlementCause, ccX + sm.s(12), ccY + sm.s(27), ccW - sm.s(24));
-      lowerTop = ccY + ccH + sm.s(12);
+      lowerTop = ccY + ccH + sm.s(16);
     }
 
     // Neighbour story card: carry the codex content into the receipt.
@@ -14918,7 +14918,7 @@ export class GameCore {
       ctx.fillStyle = '#6B4226';
       ctx.font = `${sm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(ctx, sm.neighborCard.line, cardX + sm.s(38), cardY + sm.s(34), cardW - sm.s(46));
-      lowerTop = cardY + cardH + sm.s(12);
+      lowerTop = cardY + cardH + sm.s(16);
     }
 
     const rows = this.getSummaryRows();

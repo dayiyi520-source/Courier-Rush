@@ -128,6 +128,8 @@ export interface DeliveryOrder {
   specialNeighborId?: NeighborProfile['id'];
   /** True when this neighbour comes from a finished district (old regular). */
   isOldRegular?: boolean;
+  /** Roadside temp order: must be delivered, not just picked up. */
+  isTemp?: boolean;
   /** Door / address, e.g. 清风小巷 8 号. */
   door: string;
   /** Seconds left before the customer gives up. */
@@ -4094,6 +4096,7 @@ export class GameCore {
   private runDeliveredUnits: number = 0;
   private runTotalOrders: number = 0;
   private runRoadPickups: number = 0;
+  private runTempDelivered: number = 0;
   private runEventDodges: number = 0;
   private runEventBonus: number = 0;
   private levelPassed: boolean = false;
@@ -6038,7 +6041,7 @@ export class GameCore {
         return { text: '风扇重、文件轻 · 两件都选上', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
       }
       if (level === 4) {
-        return { text: '挑 2 件 · 双门 2 选 1 + 路边揽收 1 单', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
+        return { text: '挑 2 件 · 双门 2 选 1 + 送达 1 个临时单', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
       }
       return { text: '挑 2 件不同目的地，路上要选门', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
     }
@@ -6123,7 +6126,7 @@ export class GameCore {
       }
       if (level === 4) {
         return this.runDeliveries < goal || this.runRoadPickups < 1
-          ? { text: '双门 2 选 1 · 先送急的；路边揽收 1 单', y: hintY, target: driveTarget }
+          ? { text: '双门 2 选 1 · 先送急的；把临时单送到', y: hintY, target: driveTarget }
           : null;
       }
       return this.runDeliveries < goal
@@ -6733,6 +6736,7 @@ export class GameCore {
     this.runDeliveredUnits = 0;
     this.runTotalOrders = 0;
     this.runRoadPickups = 0;
+    this.runTempDelivered = 0;
     this.runEventDodges = 0;
     this.runEventBonus = 0;
     this.levelPassed = false;
@@ -8251,6 +8255,7 @@ export class GameCore {
               parcelName: pickName,
               parcelType: 'normal',
               routeColor: 'yellow',
+              isTemp: true,
               fee: 75,
               tip: 25,
               customerId: randNb.id,
@@ -8346,6 +8351,9 @@ export class GameCore {
       targetOrder.delivered = true;
       if (targetOrder.isSpecial && targetOrder.specialNeighborId) {
         this.runSpecialNeighbors.add(targetOrder.specialNeighborId);
+      }
+      if (targetOrder.isTemp) {
+        this.runTempDelivered++;
       }
       this.runDeliveredUnits += PARCEL_TEMPLATES[targetOrder.parcelType]?.h ?? 1;
       customerName = targetOrder.customerName;
@@ -8833,7 +8841,7 @@ export class GameCore {
     // Check level clear goal & unlock next level
     this.levelPassed =
       this.runDeliveries >= levelCfg.goalDeliveries &&
-      (!levelCfg.requiredRoadPickups || this.runRoadPickups >= levelCfg.requiredRoadPickups);
+      (!levelCfg.requiredRoadPickups || this.runTempDelivered >= levelCfg.requiredRoadPickups);
     const isChallenge = this.challengeMode !== null;
     const firstClear =
       !this.isFestivalChallenge &&
@@ -9132,20 +9140,15 @@ export class GameCore {
 
   /** 100 points minus penalties for timeouts, lost parcels and undelivered orders. */
   private computeRunRating(): 1 | 2 | 3 {
-    // Only the level goal is required. Extra packed orders (e.g. the unchosen
-    // door on a pair-gate level) are optional and must not cost a star.
-    const total = Math.max(1, this.runTotalOrders);
-    const required = this.challengeMode === 'endless' ? total : this.getActiveLevelConfig().goalDeliveries;
-    const missed = Math.max(
-      0,
-      required - this.runDeliveries - this.runExpired - this.towerLostCount
-    );
-    const score = Math.max(
-      0,
-      100 - this.runExpired * 25 - this.towerLostCount * 18 - missed * 20
-    );
-    if (score >= 90) return 3;
-    if (score >= 70) return 2;
+    // Stars measure completion, not greed. Optional urgent orders that timeout
+    // or break only cost money/rating; they must not block a 3-star goal run.
+    const required =
+      this.challengeMode === 'endless'
+        ? Math.max(1, this.runTotalOrders)
+        : this.getActiveLevelConfig().goalDeliveries;
+    const shortfall = Math.max(0, required - this.runDeliveries);
+    if (shortfall === 0) return 3;
+    if (shortfall === 1) return 2;
     return 1;
   }
 
@@ -13359,7 +13362,7 @@ export class GameCore {
     ctx.textBaseline = 'middle';
     const dispatchTitle =
       levelCfg.level === 4
-        ? '🗺 双门 2 选 1 · 路边揽收 1 单'
+        ? '🗺 双门 2 选 1 · 送达 1 个临时单'
         : `🗺 ${levelCfg.name} · 目标送达 ≥ ${levelCfg.goalDeliveries} 单`;
     ResourceManager.drawText(ctx, dispatchTitle, dl.cx, py + dl.s(17), pw - dl.s(24));
 
@@ -14803,7 +14806,7 @@ export class GameCore {
     ctx.fillStyle = '#6B4226';
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
     const catchTxt = this.towerCatchCount > 0 ? ` · 扑救 ${this.towerCatchCount}次` : '';
-    const pickupTxt = this.runRoadPickups > 0 ? ` · 临时单 ${this.runRoadPickups}` : '';
+    const pickupTxt = this.runTempDelivered > 0 ? ` · 临时单送达 ${this.runTempDelivered}` : '';
     ResourceManager.drawText(ctx, 
       `送达 ${this.runDeliveredUnits} 格 · 连击 ${this.maxCombo}${catchTxt}${
         this.lastCoinReward > 0 ? ` · 金币 +${this.lastCoinReward}` : ''
@@ -14819,11 +14822,13 @@ export class GameCore {
       const ccW = rw - sm.s(36);
       const ccY = ry + sm.s(166);
       const ccH = sm.s(38);
-      ctx.fillStyle = '#FEF3C7';
-      ctx.strokeStyle = '#D97706';
-      ctx.lineWidth = sm.lw(1.8);
+      ResourceManager.drawCreamPanel(ctx, ccX, ccY, ccW, ccH, sm.s(9));
+      // Gold spine ties the cause card to the neighbour story card.
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = sm.lw(1.2);
       ctx.beginPath();
-      ctx.roundRect(ccX, ccY, ccW, ccH, sm.s(9));
+      ctx.roundRect(ccX + sm.s(6), ccY + sm.s(7), sm.s(4), ccH - sm.s(14), sm.s(2));
       ctx.fill();
       ctx.stroke();
       ctx.textAlign = 'left';

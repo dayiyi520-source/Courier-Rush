@@ -44,6 +44,9 @@ import {
   FAMILIARITY_HEARTS,
   FIFTH_CHAPTERS,
   RUN_COIN_RATE,
+  PROFIT_GRADE_TARGET_PER_ORDER,
+  PROFIT_GRADE_TARGET_PER_LEVEL,
+  PROFIT_GRADE_S_MULT,
   MIN_RUN_COINS,
   ROUTE_COLOR_NAMES,
   SuddenEventKind,
@@ -4106,6 +4109,7 @@ export class GameCore {
   private runExpired: number = 0;
   private runTimeoutPenalty: number = 0;
   private runRating: 1 | 2 | 3 = 3;
+  private runProfitGrade: 1 | 2 | 3 = 2;
   private runRatingBonus: number = 0;
   private newlyUnlockedNames: string[] = [];
   private adBonusClaimed: boolean = false;
@@ -8887,6 +8891,7 @@ export class GameCore {
     this.levelPassed =
       this.runDeliveries >= levelCfg.goalDeliveries &&
       (!levelCfg.requiredRoadPickups || this.runTempDelivered >= levelCfg.requiredRoadPickups);
+    this.runProfitGrade = this.computeProfitGrade();
     if (levelCfg.level === 4 && this.levelPassed) {
       this.showNotice('货架可扩容：去车库升级货架');
     }
@@ -9197,6 +9202,20 @@ export class GameCore {
     const shortfall = Math.max(0, required - this.runDeliveries);
     if (shortfall === 0) return 3;
     if (shortfall === 1) return 2;
+    return 1;
+  }
+
+  /** Profit S/A/B: separate from stars, so a safe 3-star run can be B and a greedy 1-star run can be S. */
+  private computeProfitGrade(): 1 | 2 | 3 {
+    const level = this.getActiveLevelConfig();
+    const target = Math.max(
+      150,
+      level.goalDeliveries * PROFIT_GRADE_TARGET_PER_ORDER +
+        level.level * PROFIT_GRADE_TARGET_PER_LEVEL
+    );
+    const total = this.getRunTotal();
+    if (total >= target * PROFIT_GRADE_S_MULT) return 3;
+    if (total >= target) return 2;
     return 1;
   }
 
@@ -14805,7 +14824,7 @@ export class GameCore {
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11, 9), 11 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     const worstTag = this.settlementCause ? '' : this.getWorstDecisionTag();
     ResourceManager.drawText(ctx, 
-      `送达 ${this.runDeliveries}/${levelCfg.goalDeliveries} 单 · ${this.runRatingLabel} 级${
+      `送达 ${this.runDeliveries}/${levelCfg.goalDeliveries} 单 · ${this.levelPassed ? '任务完成' : '任务未完成'}${
         worstTag ? ` · ${worstTag}` : ''
       }`,
       sm.cx,
@@ -14992,16 +15011,23 @@ export class GameCore {
     const stampR = Math.max(14, Math.min(sm.s(25), 25 * ky));
     ctx.translate(rx + rw - sm.s(44), ry + 96 * ky);
     ctx.rotate(-0.22);
-    ctx.strokeStyle = this.levelPassed ? 'rgba(22, 163, 74, 0.85)' : 'rgba(220, 38, 38, 0.82)';
+    const profitLabel = this.runProfitGrade === 3 ? 'S' : this.runProfitGrade === 2 ? 'A' : 'B';
+    const profitColor =
+      this.runProfitGrade === 3
+        ? 'rgba(180, 83, 9, 0.9)'
+        : this.runProfitGrade === 2
+          ? 'rgba(29, 78, 216, 0.82)'
+          : 'rgba(107, 114, 128, 0.82)';
+    ctx.strokeStyle = profitColor;
     ctx.lineWidth = sm.lw(3);
     ctx.beginPath();
     ctx.arc(0, 0, stampR, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = this.levelPassed ? 'rgba(22, 163, 74, 0.9)' : 'rgba(220, 38, 38, 0.85)';
+    ctx.fillStyle = profitColor;
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(13, 9.5), stampR * 0.52))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, this.levelPassed ? `${this.runRatingLabel} 通关` : '未达标', 0, 0);
+    ResourceManager.drawText(ctx, `${profitLabel} 收益`, 0, 0);
     ctx.restore();
 
     ctx.restore();

@@ -82,7 +82,9 @@ export class PickupSystem {
 
     // Teaching shelves stay at "needed + 1" so the lesson is a choice, not a wall of cards.
     if (lv <= 4) {
-      types = types.slice(0, Math.min(types.length, this.maxSelect + 1));
+      // L3 is a pure placement lesson: exactly the fan + the file.
+      const cap = lv === 3 ? this.maxSelect : this.maxSelect + 1;
+      types = types.slice(0, Math.min(types.length, cap));
     }
 
     // For Level 4+, upgrade some normal slots to awkward shapes (long/fragile/fresh) based on awkwardParcelRate

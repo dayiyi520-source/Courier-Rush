@@ -1438,6 +1438,8 @@ export interface LevelConfig {
   district: DistrictThemeId;
   goalDeliveries: number;
   requireRoadPickup?: boolean;
+  /** Tutorial pass condition: collect at least this many roadside temp orders. */
+  requiredRoadPickups?: number;
   blockedCellCount: number;
   shelfMix?: ParcelType[];
   /** Extra weight factor [0..1] raising fragile/fresh/long/fan parcel ratio for Lv4+. */
@@ -1515,7 +1517,7 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
   2: {
     level: 2,
     name: '第 2 关 · 选货与顺路',
-    subtitle: '特性取舍 · 双门面规划',
+    subtitle: '特性取舍 · 先送最上面',
     isTutorial: true,
     district: 'starter_zone',
     goalDeliveries: 2,
@@ -1563,19 +1565,76 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       allowedKinds: ['dropped_box', 'darting_pet', 'temp_control'],
     },
     tutorialSteps: {
-      pickup: '第2关：这次货塔会晃！先挑 2 件，装车时把重的放低',
+      pickup: '第2关：这次货塔会晃！先挑 2 件，最上面那件先送',
       packing: '第2关：点右上「绑带」稳住货塔，再叠一件 → 出发',
       driving: '第2关：货塔会晃，转弯慢一点，送达 2 单通关',
     },
   },
   3: {
     level: 3,
-    name: '第 3 关 · 路边临时单',
-    subtitle: '异形大件 · 路上随手揽收',
+    name: '第 3 关 · 头重脚轻',
+    subtitle: '重的放低 · 稳住货塔',
     isTutorial: true,
     district: 'old_street',
     goalDeliveries: 2,
-    requireRoadPickup: false,
+    blockedCellCount: 0,
+    shelfMix: ['fan', 'normal'],
+    awkwardParcelRate: 0,
+    forcedUrgencyOdds: { priority: 0, express: 0 },
+    mechanics: {
+      towerPhysics: true,
+      strap: true,
+      urgency: false,
+      weather: false,
+      suddenEvent: false,
+      pedals: false,
+      horn: false,
+      gateMode: 'single',
+      lifoTower: true,
+    },
+    traffic: {
+      spacingMult: 1.35,
+      compositeChance: 0.08,
+      weights: {
+        pedestrian: 0.24,
+        dog: 0.16,
+        speed_bump: 0.24,
+        puddle: 0.18,
+        slow_cart: 0,
+        cone: 0.18,
+        gull: 0,
+        fish_cart: 0,
+        luggage_cart: 0,
+        train: 0,
+        dock_worker: 0,
+        station_crowd: 0,
+      },
+      pickupIntervalSec: 0,
+      guaranteeFirstPickupSec: 0,
+    },
+    suddenEvent: {
+      enabled: false,
+      firstDelaySec: 8.0,
+      intervalSec: 15.0,
+      warningSec: 1.2,
+      baseReward: 45,
+      allowedKinds: ['dropped_box', 'darting_pet'],
+    },
+    tutorialSteps: {
+      pickup: '第3关：风扇重、文件轻——重的放底层',
+      packing: '第3关：先把风扇放底层，再把文件叠上面',
+      driving: '第3关：过弯慢一点，别让货塔甩',
+    },
+  },
+  4: {
+    level: 4,
+    name: '第 4 关 · 路边临时单',
+    subtitle: '双门 2 选 1 · 路上揽收',
+    isTutorial: true,
+    district: 'old_street',
+    goalDeliveries: 2,
+    requireRoadPickup: true,
+    requiredRoadPickups: 1,
     blockedCellCount: 0,
     shelfMix: ['normal', 'fresh', 'fragile', 'normal'],
     awkwardParcelRate: 0.2,
@@ -1620,9 +1679,9 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       allowedKinds: ['dropped_box', 'darting_pet', 'temp_control'],
     },
     tutorialSteps: {
-      pickup: '第3关：挑 2 件，目的地不同，路上要选门',
-      packing: '第3关：两件都叠稳，注意重心别偏 → 出发',
-      driving: '第3关：左右两扇门选一扇，先送更急的那单',
+      pickup: '第4关：挑 2 件；双门 2 选 1，路上还要接 1 个临时单',
+      packing: '第4关：把两单叠稳 → 出发',
+      driving: '第4关：左右门先送急的；路上接 1 个临时单',
     },
   },
 };
@@ -1735,7 +1794,7 @@ export function getLevelFocus(level: number): LevelFocus | null {
 
 export function getLevelConfig(level: number): LevelConfig {
   const lv = Math.max(1, Math.floor(level));
-  if (lv <= 3 && TUTORIAL_LEVELS[lv]) {
+  if (lv <= 4 && TUTORIAL_LEVELS[lv]) {
     return TUTORIAL_LEVELS[lv];
   }
 

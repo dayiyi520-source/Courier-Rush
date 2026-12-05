@@ -4416,6 +4416,8 @@ export class GameCore {
   /** Replaces one shelf parcel with a neighbour's 心头好 (max one per shelf). */
   private applySpecialOrder(levelCfg: LevelConfig): void {
     if (this.challengeMode || this.isFestivalChallenge) return;
+    // Teaching shelves are curated; never replace one with a 心头好 order.
+    if (levelCfg.isTutorial || levelCfg.level <= 4) return;
     const candidates = this.pickup.candidates;
     if (!candidates.length) return;
     const today = todayKey();
@@ -6032,6 +6034,12 @@ export class GameCore {
       if (level === 2) {
         return { text: '挑 2 件 · 最上面那件先送', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
       }
+      if (level === 3) {
+        return { text: '风扇重、文件轻 · 两件都选上', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
+      }
+      if (level === 4) {
+        return { text: '挑 2 件 · 双门 2 选 1 + 路边揽收 1 单', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
+      }
       return { text: '挑 2 件不同目的地，路上要选门', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
     }
     if (this.state === 'PACKING') {
@@ -6067,6 +6075,21 @@ export class GameCore {
         }
         return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
       }
+      if (level === 3) {
+        if (this.packing.placed.length === 0) {
+          return { text: '先把风扇放底层', y: pk.stageTop + pk.s(84), target: trayTarget };
+        }
+        if (this.packing.placed.length < 2) {
+          return { text: '再把文件叠在上面', y: pk.stageTop + pk.s(84), target: trayTarget };
+        }
+        return { text: '重的在底、轻的在顶 · 出发', y: pk.btnY - pk.s(38), target: departTarget };
+      }
+      if (level === 4) {
+        if (this.packing.placed.length === 0) {
+          return { text: '把两单叠稳，路上还有临时单', y: pk.stageTop + pk.s(84), target: trayTarget };
+        }
+        return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
+      }
       if (this.packing.placed.length < 2) {
         return { text: '把两件都叠稳', y: pk.stageTop + pk.s(84), target: trayTarget };
       }
@@ -6091,6 +6114,16 @@ export class GameCore {
       if (level === 2) {
         return this.runDeliveries < goal
           ? { text: '转弯慢一点，送达 2 单', y: hintY, target: driveTarget }
+          : null;
+      }
+      if (level === 3) {
+        return this.runDeliveries < goal
+          ? { text: '过弯慢一点，别让货塔甩', y: hintY, target: driveTarget }
+          : null;
+      }
+      if (level === 4) {
+        return this.runDeliveries < goal || this.runRoadPickups < 1
+          ? { text: '双门 2 选 1 · 先送急的；路边揽收 1 单', y: hintY, target: driveTarget }
           : null;
       }
       return this.runDeliveries < goal
@@ -7084,7 +7117,7 @@ export class GameCore {
       this.hardTurnCount++;
       this.maybeLoadStress('turn');
     }
-    if (this.currentLevel === 4 && !this.l2BalanceShown) {
+    if (this.currentLevel === 3 && !this.l2BalanceShown) {
       this.l2BalanceShown = true;
       const placed = [...this.packing.placed].sort((a, b) => (a.y ?? 0) - (b.y ?? 0));
       const bottom = placed[0];
@@ -8798,7 +8831,9 @@ export class GameCore {
       this.runRating === 3 ? 60 + lvl * 4 : this.runRating === 2 ? 30 + lvl * 2 : 15 + lvl;
 
     // Check level clear goal & unlock next level
-    this.levelPassed = this.runDeliveries >= levelCfg.goalDeliveries;
+    this.levelPassed =
+      this.runDeliveries >= levelCfg.goalDeliveries &&
+      (!levelCfg.requiredRoadPickups || this.runRoadPickups >= levelCfg.requiredRoadPickups);
     const isChallenge = this.challengeMode !== null;
     const firstClear =
       !this.isFestivalChallenge &&
@@ -9097,10 +9132,13 @@ export class GameCore {
 
   /** 100 points minus penalties for timeouts, lost parcels and undelivered orders. */
   private computeRunRating(): 1 | 2 | 3 {
+    // Only the level goal is required. Extra packed orders (e.g. the unchosen
+    // door on a pair-gate level) are optional and must not cost a star.
     const total = Math.max(1, this.runTotalOrders);
+    const required = this.challengeMode === 'endless' ? total : this.getActiveLevelConfig().goalDeliveries;
     const missed = Math.max(
       0,
-      total - this.runDeliveries - this.runExpired - this.towerLostCount
+      required - this.runDeliveries - this.runExpired - this.towerLostCount
     );
     const score = Math.max(
       0,
@@ -13319,12 +13357,11 @@ export class GameCore {
     ctx.font = `bold ${dl.font(11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, 
-      `🗺 ${levelCfg.name} · 目标送达 ≥ ${levelCfg.goalDeliveries} 单`,
-      dl.cx,
-      py + dl.s(17),
-      pw - dl.s(24)
-    );
+    const dispatchTitle =
+      levelCfg.level === 4
+        ? '🗺 双门 2 选 1 · 路边揽收 1 单'
+        : `🗺 ${levelCfg.name} · 目标送达 ≥ ${levelCfg.goalDeliveries} 单`;
+    ResourceManager.drawText(ctx, dispatchTitle, dl.cx, py + dl.s(17), pw - dl.s(24));
 
     // Subtle 3-lane vertical street schematic behind the order pins
     const mapX = px + dl.s(14);

@@ -7762,7 +7762,7 @@ export class GameCore {
       platform.setGameClubButtonVisible(false);
       return;
     }
-    const size = Math.max(36, Math.min(46, viewportAdapter.s(40)));
+    const size = Math.max(34, Math.min(42, viewportAdapter.s(36)));
     const rightPad = viewportAdapter.s(14);
     platform.setGameClubButtonVisible(
       true,

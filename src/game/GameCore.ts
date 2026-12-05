@@ -14830,11 +14830,11 @@ export class GameCore {
     ctx.setLineDash([]);
 
     const silScale = Math.max(0.55, Math.min(sm.sf, ky * 1.08));
-    this.drawSummaryTowerSilhouette(ctx, rx + Math.max(sm.s(36), rw * 0.13), ry + sm.s(163), silScale);
+    this.drawSummaryTowerSilhouette(ctx, rx + Math.max(sm.s(36), rw * 0.13), ry + sm.s(151), silScale);
 
     ctx.fillStyle = '#D97706';
     ctx.font = `900 ${Math.max(18, Math.min(sm.font(34, 22), 34 * ky))}px sans-serif`;
-    ResourceManager.drawText(ctx, `+¥${this.getRunTotal()}`, sm.cx + sm.s(8), ry + sm.s(124));
+    ResourceManager.drawText(ctx, `+¥${this.getRunTotal()}`, sm.cx + sm.s(8), ry + sm.s(118));
 
     const starR = Math.max(4.5, Math.min(sm.s(8), 8 * ky));
     const starStep = starR * 3.1;
@@ -14851,15 +14851,17 @@ export class GameCore {
         this.lastCoinReward > 0 ? ` · 金币 +${this.lastCoinReward}` : ''
       }`,
       sm.cx,
-      ry + sm.s(148),
+      ry + sm.s(142),
       rw - sm.s(24)
     );
 
+    // Lower stack is measured from the score block down: cause -> neighbour -> rows.
+    let lowerTop = ry + sm.s(180);
     // Packing-cause card: give the causal sentence its own visual weight.
     if (this.settlementCause) {
       const ccX = rx + sm.s(18);
       const ccW = rw - sm.s(36);
-      const ccY = ry + sm.s(184);
+      const ccY = lowerTop;
       const ccH = sm.s(38);
       ResourceManager.drawCreamPanel(ctx, ccX, ccY, ccW, ccH, sm.s(9));
       // Gold spine ties the cause card to the neighbour story card.
@@ -14878,13 +14880,14 @@ export class GameCore {
       ctx.fillStyle = '#7C2D12';
       ctx.font = `bold ${Math.max(9, Math.min(sm.font(11, 9), 11 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(ctx, this.settlementCause, ccX + sm.s(12), ccY + sm.s(27), ccW - sm.s(24));
+      lowerTop = ccY + ccH + sm.s(12);
     }
 
     // Neighbour story card: carry the codex content into the receipt.
     if (sm.neighborCard) {
       const cardX = rx + sm.s(18);
       const cardW = rw - sm.s(36);
-      const cardY = ry + sm.s(186) + causeOffset;
+      const cardY = lowerTop;
       const cardH = sm.s(50);
       ResourceManager.drawCreamPanel(ctx, cardX, cardY, cardW, cardH, sm.s(10));
       const avR = sm.s(13);
@@ -14915,6 +14918,7 @@ export class GameCore {
       ctx.fillStyle = '#6B4226';
       ctx.font = `${sm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(ctx, sm.neighborCard.line, cardX + sm.s(38), cardY + sm.s(34), cardW - sm.s(46));
+      lowerTop = cardY + cardH + sm.s(12);
     }
 
     const rows = this.getSummaryRows();
@@ -14922,8 +14926,7 @@ export class GameCore {
     const hasBadge =
       this.newlyUnlockedNames.length > 0 ||
       (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode);
-    const nbOffset = sm.neighborCard ? 50 : 0;
-    const rowsTop = ry + sm.s(190 + nbOffset) + causeOffset;
+    const rowsTop = lowerTop;
     const rowSpacing = sm.s(30);
     const rowFont = Math.max(8, Math.min(sm.font(13, 9), rowSpacing * 0.78));
     const rowPadX = Math.max(sm.s(18), rw * 0.08);
@@ -14941,7 +14944,7 @@ export class GameCore {
 
     if (this.newlyUnlockedNames.length > 0) {
       const badgeH = Math.max(18, 30 * ky);
-      const badgeY = ry + sm.s(190 + rows.length * 30 + nbOffset + 8) + causeOffset;
+      const badgeY = rowsTop + rows.length * 30 + 10;
       ctx.fillStyle = '#DCFCE7';
       ctx.strokeStyle = '#16A34A';
       ctx.lineWidth = sm.lw(1.5);
@@ -14960,7 +14963,7 @@ export class GameCore {
       );
     } else if (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode) {
       const badgeH = Math.max(18, 30 * ky);
-      const badgeY = ry + sm.s(190 + rows.length * 30 + nbOffset + 8) + causeOffset;
+      const badgeY = rowsTop + rows.length * 30 + 10;
       ctx.fillStyle = '#FEF3C7';
       ctx.strokeStyle = '#D97706';
       ctx.lineWidth = sm.lw(1.5);

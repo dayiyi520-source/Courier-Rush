@@ -1131,8 +1131,8 @@ export const PICKUP_MAX_SELECT = 10;
 export const RUN_COIN_RATE = 0.25;
 
 /** Profit grade targets: S/A/B is about greed, not task completion. */
-export const PROFIT_GRADE_TARGET_PER_ORDER = 160;
-export const PROFIT_GRADE_TARGET_PER_LEVEL = 35;
+export const PROFIT_GRADE_TARGET_PER_ORDER = 350;
+export const PROFIT_GRADE_TARGET_PER_LEVEL = 15;
 export const PROFIT_GRADE_S_MULT = 1.25;
 /** Minimum coins for a run that delivered at least one order. */
 export const MIN_RUN_COINS = 15;

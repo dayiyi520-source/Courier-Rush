@@ -20,6 +20,7 @@ import {
   DistrictThemeConfig,
   getComboMultiplier,
   getLevelConfig,
+  getLevelFocus,
   getNeighborsForLevel,
   getRiderRank,
   getRiderTitle,
@@ -7725,7 +7726,7 @@ export class GameCore {
       true,
       {
         left: surface.width - rightPad - size,
-        top: surface.safeTop + viewportAdapter.s(96),
+        top: surface.safeTop + viewportAdapter.s(84),
         width: size,
         height: size,
       },
@@ -11602,8 +11603,17 @@ export class GameCore {
     ctx.fillStyle = '#8C6239';
     ctx.font = `bold ${pl.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(ctx, `预估运费 ¥${estimate}`, fr.x + pl.s(14), fr.y + fr.h * 0.53, textMaxW);
+    const pickupFocus = getLevelFocus(levelCfg.level);
+    const pickupHint =
+      levelCfg.level <= 3
+        ? '先选货 · 再装车 · 稳一点'
+        : levelCfg.level === 4
+          ? '⚡加急 / ★优先 高小费但超时扣钱'
+          : pickupFocus
+            ? `🧭 ${pickupFocus.title} · ${pickupFocus.tip}`
+            : '⚡加急 / ★优先 高小费但超时扣钱';
     ctx.fillStyle = '#B45309';
-    ResourceManager.drawText(ctx, '⚡加急 / ★优先 高小费但超时扣钱', fr.x + pl.s(14), fr.y + fr.h * 0.77, textMaxW);
+    ResourceManager.drawText(ctx, pickupHint, fr.x + pl.s(14), fr.y + fr.h * 0.77, textMaxW);
 
     ResourceManager.drawCandyButton(
       ctx,
@@ -14844,15 +14854,12 @@ export class GameCore {
 
     ctx.fillStyle = '#6B4226';
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
-    const catchTxt = this.towerCatchCount > 0 ? ` · 扑救 ${this.towerCatchCount}次` : '';
-    const pickupTxt = this.runTempDelivered > 0 ? ` · 临时单 ${this.runTempDelivered}` : '';
-    ResourceManager.drawText(ctx, 
-      `送达 ${this.runDeliveries}/${levelCfg.goalDeliveries} 单 · 货塔 ${this.runTowerUnits} 格${catchTxt}${pickupTxt}${
-        this.lastCoinReward > 0 ? ` · 金币 +${this.lastCoinReward}` : ''
-      }`,
+    // Only money here: the task count lives above the divider.
+    ResourceManager.drawText(ctx,
+      `金币 +${this.lastCoinReward}`,
       sm.cx,
       ry + sm.s(142),
-      rw - sm.s(24)
+      Math.max(80, rw - sm.s(170))
     );
 
     // Lower stack is measured from the score block down: cause -> neighbour -> rows.
@@ -14975,27 +14982,27 @@ export class GameCore {
       ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
       ctx.textAlign = 'center';
       ResourceManager.drawText(ctx, 
-        levelCfg.level === 3
-          ? '🎓 新手毕业！第4关起开启三维递增正常挑战！'
-          : `🔓 已解锁第 ${levelCfg.level + 1} 关 · 难度升级`,
+        `🔓 已解锁第 ${levelCfg.level + 1} 关 · 难度升级`,
         sm.cx,
         badgeY + badgeH * 0.64,
         rw - sm.s(46)
       );
     }
 
-    const barMargin = Math.min(rw * 0.22, sm.s(65));
-    const barStep = Math.max(3, sm.s(6));
-    const barH = Math.max(8, 22 * ky);
-    const barY = ry + sm.rh - sm.s(46);
-    ctx.fillStyle = INK;
-    for (let bx = rx + barMargin; bx < rx + rw - barMargin; bx += barStep) {
-      ctx.fillRect(
-        bx,
-        barY,
-        Math.round(bx) % 2 === 0 ? sm.s(3) : sm.s(1.5),
-        barH
-      );
+    if (!hasBadge) {
+      const barMargin = Math.min(rw * 0.22, sm.s(65));
+      const barStep = Math.max(3, sm.s(6));
+      const barH = Math.max(8, 22 * ky);
+      const barY = ry + sm.rh - sm.s(46);
+      ctx.fillStyle = INK;
+      for (let bx = rx + barMargin; bx < rx + rw - barMargin; bx += barStep) {
+        ctx.fillRect(
+          bx,
+          barY,
+          Math.round(bx) % 2 === 0 ? sm.s(3) : sm.s(1.5),
+          barH
+        );
+      }
     }
 
     ctx.save();

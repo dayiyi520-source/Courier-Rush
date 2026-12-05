@@ -136,6 +136,13 @@ export interface DeliveryOrder {
   isOldRegular?: boolean;
   /** Roadside temp order: must be delivered, not just picked up. */
   isTemp?: boolean;
+  /** Fixed non-codex recipient for this order (same person at gate and doorstep). */
+  recipientId?: string;
+  recipientName?: string;
+  recipientRole?: string;
+  recipientColor?: string;
+  recipientInitial?: string;
+  recipientProxy?: boolean;
   /** Door / address, e.g. 清风小巷 8 号. */
   door: string;
   /** Seconds left before the customer gives up. */
@@ -6917,6 +6924,9 @@ export class GameCore {
           : item.parcel.customPatience ?? PARCEL_PATIENCE[item.parcel.type];
       const orderId = `order_${idx}_${Date.now()}`;
       orderSidePref.set(orderId, nb.preferredSide);
+      // 78% of normal handoffs are a proxy; special heart-orders stay in person.
+      const proxy =
+        !item.parcel.isSpecial && Math.random() >= 0.22 ? pickTransientContact() : null;
       return {
         orderId,
         parcelId: item.parcel.id,
@@ -6941,6 +6951,12 @@ export class GameCore {
         broken: false,
         compensation: 0,
         delivered: false,
+        recipientId: proxy?.id,
+        recipientName: proxy?.name,
+        recipientRole: proxy?.role,
+        recipientColor: proxy?.color,
+        recipientInitial: proxy?.name.slice(0, 1),
+        recipientProxy: !!proxy,
       };
     });
 
@@ -7030,8 +7046,8 @@ export class GameCore {
           parcelName: o.parcelName,
           parcelType: o.parcelType,
           routeColor: o.routeColor,
-          customerId: o.customerId,
-          customerName: o.customerName,
+          customerId: o.recipientId ?? o.customerId,
+          customerName: o.recipientName ?? o.customerName,
           destLabel: o.destLabel,
           door: o.door,
           reward: o.fee + o.tip,
@@ -8334,6 +8350,12 @@ export class GameCore {
               customerName: tempContact.name,
               destLabel: tempContact.role,
               door: '临时件签收',
+              recipientId: tempContact.id,
+              recipientName: tempContact.name,
+              recipientRole: tempContact.role,
+              recipientColor: tempContact.color,
+              recipientInitial: tempContact.name.slice(0, 1),
+              recipientProxy: false,
               patience: PARCEL_PATIENCE.normal,
               delivered: false,
             });
@@ -8557,13 +8579,13 @@ export class GameCore {
     // 2.8-second doorstep theater: doorplate recognition + unboxing cut + continuous neighbor storyline.
     // The order owner stays the codex neighbour (familiarity/special still count there);
     // the person at the door may be a non-codex proxy, and temp orders are always non-codex.
-    let recipient: TransientContact | null = null;
-    if (!nb) {
+    let recipient: TransientContact | null = targetOrder?.recipientId
+      ? getTransientContact(targetOrder.recipientId) ?? null
+      : null;
+    if (!recipient && !nb) {
       recipient = getTransientContact(customerId) ?? pickTransientContact();
-    } else if (!targetOrder?.isSpecial && Math.random() >= 0.22) {
-      recipient = pickTransientContact();
     }
-    const isProxy = !!nb && !!recipient;
+    const isProxy = !!nb && !!recipient && !!targetOrder?.recipientProxy;
     const ownerName = nb?.name ?? customerName;
     const recipientName = recipient?.name ?? customerName;
     const recipientDoor = recipient

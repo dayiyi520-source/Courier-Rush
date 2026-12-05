@@ -192,6 +192,8 @@ export class DrivingSystem {
   public gateBanner: GateBanner | null = null;
   /** GameCore supplies the next undelivered orders (0..limit) for the gate pair. */
   public getGateOrders: ((limit?: number) => GateOrderInfo[]) | null = null;
+  /** Distance/progress gate: the next door pair only spawns at its scheduled route progress. */
+  public getGateReady: (() => boolean) | null = null;
   /** L1 centre gate -> L2 one side gate -> L3+ left/right choice. */
   public gateMode: 'center' | 'single' | 'pair' = 'pair';
   public leanAngle: number = 0;
@@ -447,6 +449,12 @@ export class DrivingSystem {
     });
     if (hasActiveGate) {
       this.spawnTimer = 0.6;
+      return;
+    }
+
+    // Hide the distance until the player reaches that part of the route.
+    if (this.getGateReady && !this.getGateReady()) {
+      this.spawnTimer = 0.3;
       return;
     }
 

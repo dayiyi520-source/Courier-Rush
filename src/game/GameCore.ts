@@ -4096,6 +4096,9 @@ export class GameCore {
   private runDeliveredUnits: number = 0;
   private runTotalOrders: number = 0;
   private runRoadPickups: number = 0;
+  private gateTargets: number[] = [];
+  private gateSpawnCount: number = 0;
+  private runTimeLimit: number = 0;
   private runTempDelivered: number = 0;
   private runEventDodges: number = 0;
   private runEventBonus: number = 0;
@@ -6722,6 +6725,7 @@ export class GameCore {
           : Math.round(cfg.baseTime * 0.7);
     const noTimeTutorial =
       !this.challengeMode && !this.isFestivalChallenge && this.getActiveLevelConfig().level <= 4;
+    this.runTimeLimit = startingTime;
     this.drivingTime = noTimeTutorial ? 9999 : startingTime;
     this.maxDrivingTime =
       this.challengeMode === 'endless' || noTimeTutorial ? 9999 : startingTime;
@@ -6942,6 +6946,26 @@ export class GameCore {
     this.activeDeliveryOrders = rawOrders;
     this.runTotalOrders = this.activeDeliveryOrders.length;
 
+    // Hidden per-run distance pacing: the door pair appears when the route
+    // reaches its band. The player learns the distance only by driving.
+    // One gate opportunity per order: a pair gate still only lets the rider choose one door.
+    const gateWaveCount = Math.max(1, this.activeDeliveryOrders.length);
+    this.gateTargets = Array.from({ length: gateWaveCount }, (_, i) => {
+      const base = (i + 1) / (gateWaveCount + 1);
+      const jitter = (Math.random() - 0.5) * 0.08;
+      return Math.max(0.14, Math.min(0.9, base + jitter));
+    });
+    this.gateSpawnCount = 0;
+    const paceGates = levelCfg.level >= 5;
+    this.driving.getGateReady = paceGates
+      ? () => {
+          const limit = this.runTimeLimit > 0 ? this.runTimeLimit : this.maxDrivingTime;
+          const progress = limit > 0 ? 1 - this.drivingTime / limit : 1;
+          const idx = Math.min(this.gateSpawnCount, this.gateTargets.length - 1);
+          return progress >= this.gateTargets[idx];
+        }
+      : null;
+
     // Provide next undelivered parcel to DrivingSystem for target delivery zones!
     this.driving.getNextDeliveryOrder = () => {
       const pending = this.activeDeliveryOrders.find((o) => !o.delivered && !o.atRisk);
@@ -6963,6 +6987,7 @@ export class GameCore {
         );
       }
       const selected = ordered.slice(0, limit);
+      if (selected.length > 0) this.gateSpawnCount++;
       // Patience starts only when the gate is actually spawned; queued orders stay frozen.
       for (const o of selected) {
         if (!o.patienceStarted) {
@@ -13420,56 +13445,18 @@ export class GameCore {
     ctx.textAlign = 'right';
     ResourceManager.drawText(ctx, '右侧车道门面 →', mapX + mapW - dl.s(10), mapY + dl.s(12));
 
-    // Plot each packed order onto its approximate wave (前段 / 中段 / 后段) and side (左 / 右)
-    const waveLabels = ['前段 · 约120m', '中段 · 约260m', '后段 · 约400m', '末段 · 约520m'];
-    // Legend: the player should never have to guess what a color means.
-    const legend = [
-      { color: '#DC2626', text: '加急' },
-      { color: '#2563EB', text: '优先' },
-      { color: '#15803D', text: '普通/临时送达' },
-      { color: '#F59E0B', text: '临时揽件' },
-    ];
-    let legendX = px + dl.s(14);
-    const legendY = py + ph - dl.s(10);
-    ctx.font = `bold ${dl.font(7.5, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    for (const item of legend) {
-      ctx.fillStyle = item.color;
-      ctx.beginPath();
-      ctx.arc(legendX + dl.s(3), legendY, dl.s(3), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#6B4226';
-      ResourceManager.drawText(ctx, item.text, legendX + dl.s(9), legendY);
-      legendX += dl.s(9) + ctx.measureText(item.text).width + dl.s(11);
-    }
-    const waveCount = Math.max(1, Math.min(4, Math.ceil(this.activeDeliveryOrders.length / 2)));
-    const rowH = (mapH - dl.s(24)) / waveCount;
+    // Show the packed orders without revealing their distance; the road decides when they appear.
+    const orderCount = this.activeDeliveryOrders.length;
+    const gridRows = Math.max(1, Math.ceil(orderCount / 2));
+    const cardW = (mapW - dl.s(24)) * 0.5;
+    const cardH = Math.min(dl.s(38), Math.max(dl.s(20), (mapH - dl.s(24)) / gridRows - dl.s(12)));
 
-    for (let w = 0; w < waveCount; w++) {
-      const rowY = mapY + dl.s(22) + w * rowH;
-      if (w > 0) {
-        ctx.strokeStyle = 'rgba(140, 98, 57, 0.16)';
-        ctx.lineWidth = dl.lw(1);
-        ctx.beginPath();
-        ctx.moveTo(mapX + dl.s(8), rowY);
-        ctx.lineTo(mapX + mapW - dl.s(8), rowY);
-        ctx.stroke();
-      }
-      ctx.fillStyle = 'rgba(140, 98, 57, 0.72)';
-      ctx.font = `bold ${dl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ResourceManager.drawText(ctx, waveLabels[w] || `第${w + 1}段`, mapX + mapW * 0.5, rowY + dl.s(8));
-    }
-
-    for (let i = 0; i < this.activeDeliveryOrders.length; i++) {
+    for (let i = 0; i < orderCount; i++) {
       const order = this.activeDeliveryOrders[i];
-      const wIdx = order.waveIndex ?? Math.floor(i / 2);
-      const isLeft = (order.plannedLane ?? (i % 2 === 0 ? 0 : 2)) === 0;
-      const cardW = (mapW - dl.s(24)) * 0.5;
-      const cardH = Math.min(dl.s(38), Math.max(dl.s(20), rowH - dl.s(15)));
+      const isLeft = i % 2 === 0;
+      const row = Math.floor(i / 2);
       const cx = isLeft ? mapX + dl.s(8) : mapX + mapW - cardW - dl.s(8);
-      const cy = mapY + dl.s(22) + wIdx * rowH + dl.s(13);
+      const cy = mapY + dl.s(20) + row * (cardH + dl.s(10));
       const urg = order.urgency ?? 'normal';
       const semantic =
         urg === 'express' ? '#DC2626' : urg === 'priority' ? '#2563EB' : '#15803D';

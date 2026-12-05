@@ -4165,6 +4165,8 @@ export class GameCore {
   private endlessSharePrompt: boolean = false;
   private splashTimer: number = 1.8;
   private splashDuration: number = 1.8;
+  private focusTipBanner: string | null = null;
+  private focusTipTimer: number = 0;
   private sharePosterRect: { x: number; y: number; w: number; h: number } | null = null;
   private sharePosterShareRect: { x: number; y: number; w: number; h: number } | null = null;
   private sharePosterSaveRect: { x: number; y: number; w: number; h: number } | null = null;
@@ -6282,13 +6284,16 @@ export class GameCore {
     const rank = getRiderRank(this.totalDeliveries).current;
     const levelCfg = this.getActiveLevelConfig();
     const bandStart = levelCfg.level >= 5 && (levelCfg.level - 5) % 5 === 0;
+    this.focusTipBanner = null;
+    this.focusTipTimer = 0;
     if (
       bandStart &&
       levelCfg.focusTip &&
       !platform.loadData<boolean>(`focusIntro_${levelCfg.level}`, false)
     ) {
       platform.saveData(`focusIntro_${levelCfg.level}`, true);
-      this.showNotice(`新装车策略：${levelCfg.focusTip}`);
+      this.focusTipBanner = levelCfg.focusTip;
+      this.focusTipTimer = 8;
       track('focus_intro', { level: levelCfg.level, tip: levelCfg.focusTip });
     }
     this.runDestinationPool = this.getDestinationPool(levelCfg);
@@ -7596,6 +7601,10 @@ export class GameCore {
     }
     if (this.splashTimer > 0) {
       this.splashTimer = Math.max(0, this.splashTimer - dt);
+    }
+    if (this.focusTipTimer > 0) {
+      this.focusTipTimer = Math.max(0, this.focusTipTimer - dt);
+      if (this.focusTipTimer <= 0) this.focusTipBanner = null;
     }
 
     const bgmMode =
@@ -11342,6 +11351,44 @@ export class GameCore {
 
     for (let i = 0; i < this.pickup.candidates.length; i++) {
       this.drawPickupCard(ctx, i);
+    }
+
+    // New-strategy tip in the empty space below the cards, above the footer.
+    if (this.focusTipBanner && this.focusTipTimer > 0) {
+      const bw = Math.min(pl.footerRect.w, pl.s(318));
+      const bh = pl.s(32);
+      const bx = pl.cx - bw / 2;
+      const by = pl.footerRect.y - pl.s(46);
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, this.focusTipTimer * 2);
+      ctx.fillStyle = 'rgba(35, 24, 17, 0.18)';
+      ctx.beginPath();
+      ctx.roundRect(bx + pl.s(2), by + pl.s(3), bw, bh, pl.s(9));
+      ctx.fill();
+      ctx.fillStyle = '#FFF9EC';
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = pl.lw(1.8);
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, pl.s(9));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = pl.lw(1.2);
+      ctx.beginPath();
+      ctx.roundRect(bx + pl.s(7), by + pl.s(7), pl.s(48), bh - pl.s(14), pl.s(6));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#7C2D12';
+      ctx.font = `bold ${pl.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '新策略', bx + pl.s(31), by + bh * 0.5);
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `bold ${pl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ResourceManager.drawText(ctx, this.focusTipBanner, bx + pl.s(63), by + bh * 0.5, bw - pl.s(72));
+      ctx.restore();
     }
 
     // Footer: selection summary + confirm

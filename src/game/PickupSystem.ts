@@ -47,7 +47,11 @@ export class PickupSystem {
   ): void {
     const lv = levelCfg?.level ?? 1;
     this.minSelect = lv === 1 ? 1 : 2;
-    this.maxSelect = lv === 1 ? Math.min(rank.maxSelect, 3) : rank.maxSelect;
+    // Teaching levels give a small, curated shelf instead of the full rank spread.
+    this.maxSelect =
+      lv <= 4
+        ? Math.max(1, Math.min(levelCfg?.goalDeliveries ?? 2, lv === 1 ? 1 : 2))
+        : rank.maxSelect;
     const targetShelfCount =
       levelCfg?.level === 1
         ? levelCfg.shelfMix?.length ?? 3
@@ -74,6 +78,11 @@ export class PickupSystem {
         ...PICKUP_CANDIDATE_TYPES,
         ...extraPool.slice(0, targetShelfCount - PICKUP_CANDIDATE_TYPES.length),
       ];
+    }
+
+    // Teaching shelves stay at "needed + 1" so the lesson is a choice, not a wall of cards.
+    if (lv <= 4) {
+      types = types.slice(0, Math.min(types.length, this.maxSelect + 1));
     }
 
     // For Level 4+, upgrade some normal slots to awkward shapes (long/fragile/fresh) based on awkwardParcelRate

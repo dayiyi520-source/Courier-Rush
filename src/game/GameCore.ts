@@ -985,19 +985,22 @@ export class HUDManager {
     this.drawMiniBarcode(ctx, lx + lw - vp.s(31), ly + vp.s(4), vp.s(9), 'rgba(255, 253, 245, 0.9)', sf);
 
     // Countdown Timer Readout
+    const noTime = data.drivingTime > 9000;
     const secLeft = Math.ceil(data.drivingTime);
     ctx.fillStyle = isUrgent ? '#DC2626' : this.ticketInk;
     ctx.font = `900 ${vp.font(18, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ResourceManager.drawText(ctx, `${secLeft}s`, lx + vp.s(8), ly + vp.s(32));
+    ResourceManager.drawText(ctx, noTime ? '∞' : `${secLeft}s`, lx + vp.s(8), ly + vp.s(32));
 
     ctx.fillStyle = '#78553A';
     ctx.font = `bold ${vp.font(9, 8)}px sans-serif`;
     ctx.textAlign = 'right';
-    ResourceManager.drawText(ctx, '剩余时间', lx + lw - vp.s(8), ly + vp.s(28));
+    ResourceManager.drawText(ctx, noTime ? '不限时' : '剩余时间', lx + lw - vp.s(8), ly + vp.s(28));
 
     // Compact remaining time bar
-    const timeRatio = Math.max(0, Math.min(1, data.drivingTime / Math.max(1, data.maxDrivingTime)));
+    const timeRatio = noTime
+      ? 1
+      : Math.max(0, Math.min(1, data.drivingTime / Math.max(1, data.maxDrivingTime)));
     const barX = lx + vp.s(48);
     const barY = ly + vp.s(35);
     const barW = Math.max(vp.s(24), lw - vp.s(56));
@@ -4816,7 +4819,10 @@ export class GameCore {
     const aspectMode = m.aspectMode;
     const sf = m.scaleFactor;
     const ws = m.worldScale;
-    const topPad = safeTop > 0 ? Math.max(0, safeTop - viewportAdapter.s(4)) : 0;
+    // Reserve the WeChat capsule row as well as the status bar; otherwise the
+    // rank pill / mute / side buttons sit underneath the capsule on notched phones.
+    const capsuleReserve = safeTop > 0 ? viewportAdapter.s(36) : 0;
+    const topPad = safeTop > 0 ? Math.max(0, safeTop - viewportAdapter.s(4) + capsuleReserve) : 0;
     const botPad =
       safeBottom > 0
         ? Math.max(viewportAdapter.s(6), Math.min(viewportAdapter.s(34), safeBottom))
@@ -6658,8 +6664,11 @@ export class GameCore {
         : this.challengeMode === 'endless'
           ? 180
           : Math.round(cfg.baseTime * 0.7);
-    this.drivingTime = startingTime;
-    this.maxDrivingTime = this.challengeMode === 'endless' ? 9999 : startingTime;
+    const noTimeTutorial =
+      !this.challengeMode && !this.isFestivalChallenge && this.getActiveLevelConfig().level <= 4;
+    this.drivingTime = noTimeTutorial ? 9999 : startingTime;
+    this.maxDrivingTime =
+      this.challengeMode === 'endless' || noTimeTutorial ? 9999 : startingTime;
     this.assistBonusActive = this.failStreak >= 2;
     if (this.assistBonusActive) {
       this.drivingTime += 5;
@@ -6813,7 +6822,10 @@ export class GameCore {
       usedDestinations.add(nb.id);
       const urgency = item.parcel.urgency ?? 'normal';
       const isOldRegular = this.isCrossDistrictNeighbor(nb);
-      const patienceVal = item.parcel.customPatience ?? PARCEL_PATIENCE[item.parcel.type];
+      const patienceVal =
+        levelCfg.level <= 4
+          ? 9999
+          : item.parcel.customPatience ?? PARCEL_PATIENCE[item.parcel.type];
       const orderId = `order_${idx}_${Date.now()}`;
       orderSidePref.set(orderId, nb.preferredSide);
       return {
@@ -8777,6 +8789,10 @@ export class GameCore {
 
     // 超时评级：准时率 + 丢件数决定 S/A/B 三星评价，并给一笔评价奖金。
     this.runRating = this.computeRunRating();
+    // Teaching levels are about learning, not punishment: passing them is always 3 stars.
+    if (levelCfg.level <= 4 && this.runDeliveries >= levelCfg.goalDeliveries) {
+      this.runRating = 3;
+    }
     const lvl = levelCfg.level;
     this.runRatingBonus =
       this.runRating === 3 ? 60 + lvl * 4 : this.runRating === 2 ? 30 + lvl * 2 : 15 + lvl;
@@ -11392,9 +11408,7 @@ export class GameCore {
     const rank = getRiderRank(this.totalDeliveries).current;
     const urgentOddsPct = Math.round((rank.priorityChance + rank.expressChance) * 100);
     const pickupTip = this.getTutorialHint();
-    if (pickupTip) {
-      this.renderTutorialHint(ctx, pickupTip);
-    } else {
+    if (!pickupTip) {
       const tr = pl.tipRect;
       spriteManager.drawCelPanel(
         ctx,
@@ -11420,6 +11434,11 @@ export class GameCore {
 
     for (let i = 0; i < this.pickup.candidates.length; i++) {
       this.drawPickupCard(ctx, i);
+    }
+
+    // Tutorial bubble must sit above the cards, not underneath them.
+    if (pickupTip) {
+      this.renderTutorialHint(ctx, pickupTip);
     }
 
     // New-strategy tip in the empty space below the cards, above the footer.
@@ -11640,8 +11659,12 @@ export class GameCore {
       ctx.textAlign = 'left';
       ctx.fillStyle = crossDistrict ? '#0F766E' : '#8C6239';
       ctx.font = `bold ${vm.font(ultraCompact ? 8 : 8.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const patienceTxt =
+        this.getActiveLevelConfig().level <= 4
+          ? '不限时'
+          : `${parcel.customPatience ?? PARCEL_PATIENCE[parcel.type]}s`;
       ResourceManager.drawText(ctx, 
-        `→ ${crossDistrict ? '老主顾来访' : dest.dest} · ${parcel.customPatience ?? PARCEL_PATIENCE[parcel.type]}s${fine}`,
+        `→ ${crossDistrict ? '老主顾来访' : dest.dest} · ${patienceTxt}${fine}`,
         r.x + vm.s(10),
         r.y + r.h - vm.s(8),
         r.w - vm.s(20) - (selected ? vm.s(18) : 0)

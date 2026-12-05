@@ -4163,6 +4163,8 @@ export class GameCore {
   private showCodexStory: boolean = false;
   private showMedalPanel: boolean = false;
   private endlessSharePrompt: boolean = false;
+  private splashTimer: number = 1.8;
+  private splashDuration: number = 1.8;
   private sharePosterRect: { x: number; y: number; w: number; h: number } | null = null;
   private sharePosterShareRect: { x: number; y: number; w: number; h: number } | null = null;
   private sharePosterSaveRect: { x: number; y: number; w: number; h: number } | null = null;
@@ -7571,6 +7573,9 @@ export class GameCore {
       this.guideBubble.timer = Math.max(0, this.guideBubble.timer - dt);
       if (this.guideBubble.timer <= 0) this.guideBubble = null;
     }
+    if (this.splashTimer > 0) {
+      this.splashTimer = Math.max(0, this.splashTimer - dt);
+    }
 
     const bgmMode =
       this.state === 'PAUSED'
@@ -9066,6 +9071,11 @@ export class GameCore {
 
   public handlePointerEnd(pos: PointerEventData): void {
     this.pointerCurrent = pos;
+    if (this.splashTimer > 0) {
+      this.splashTimer = 0;
+      this.pointerDown = false;
+      return;
+    }
     const sf = viewportAdapter.scaleFactor;
     const dist = Math.hypot(pos.x - this.pointerStart.x, pos.y - this.pointerStart.y);
 
@@ -10329,6 +10339,154 @@ export class GameCore {
         alpha: fadeIn * fadeOut,
       });
     }
+    if (this.splashTimer > 0) this.renderSplash(ctx);
+  }
+
+  /** Shipping-label title lockup used by the lobby and the launch splash. */
+  private drawTitleTicket(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    w: number,
+    h: number,
+    withTagline: boolean
+  ): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-0.012);
+    ctx.fillStyle = 'rgba(35, 24, 17, 0.28)';
+    ctx.beginPath();
+    ctx.roundRect(-w / 2 + 2, -h / 2 + 3, w, h, 8);
+    ctx.fill();
+    ctx.fillStyle = '#FFF9EC';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = Math.max(1.8, h * 0.06);
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tiny parcel stack mark on the left.
+    const markX = -w / 2 + h * 0.36;
+    const markY = 0;
+    const bw = h * 0.26;
+    const bh = h * 0.14;
+    const colors = ['#C2410C', '#F472B6', '#38BDF8'];
+    colors.forEach((color, i) => {
+      ctx.fillStyle = color;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = Math.max(1, h * 0.025);
+      ctx.beginPath();
+      ctx.roundRect(markX - bw / 2, markY + h * 0.02 + i * (bh + 1), bw, bh, 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+
+    const titleFont = Math.min(h * 0.4, (w - 88) / 7.2);
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${titleFont}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(
+      ctx,
+      '这单真装不下了',
+      -w / 2 + h * 0.74,
+      withTagline ? -h * 0.12 : 0,
+      w - h * 1.6
+    );
+
+    if (withTagline) {
+      ctx.fillStyle = '#7C4A21';
+      ctx.font = `bold ${Math.max(8, h * 0.12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        '装得下，才算送得到',
+        -w / 2 + h * 0.74,
+        h * 0.24,
+        w - h * 1.6
+      );
+    }
+
+    this.hudManager.drawMiniBarcode(ctx, w / 2 - h * 0.62, -h * 0.22, Math.max(10, h * 0.2), INK);
+    ctx.restore();
+  }
+
+  private renderSplash(ctx: CanvasRenderingContext2D): void {
+    const vm = this.getViewportMetrics();
+    const alpha = Math.min(1, this.splashTimer / 0.35);
+    const elapsed = this.splashDuration - this.splashTimer;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    const bg = ctx.createLinearGradient(0, 0, 0, vm.h);
+    bg.addColorStop(0, '#2B1A10');
+    bg.addColorStop(1, '#7A3F1E');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, vm.w, vm.h);
+
+    const glow = ctx.createRadialGradient(vm.cx, vm.h * 0.42, 10, vm.cx, vm.h * 0.42, vm.h * 0.55);
+    glow.addColorStop(0, 'rgba(255, 207, 102, 0.38)');
+    glow.addColorStop(1, 'rgba(255, 207, 102, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, vm.w, vm.h);
+
+    // A small parcel stack above the label.
+    const stackCx = vm.cx;
+    const stackBase = vm.h * 0.3;
+    const boxW = Math.min(vm.s(64), vm.stageWidth * 0.18);
+    const boxH = boxW * 0.42;
+    ['#C2410C', '#F472B6', '#38BDF8', '#16A34A', '#FBBF24'].forEach((color, i) => {
+      const bx = stackCx - boxW / 2 + (i % 2 === 0 ? -3 : 3);
+      const by = stackBase - i * (boxH - 2) - boxH;
+      ctx.save();
+      ctx.translate(bx + boxW / 2, by + boxH / 2);
+      ctx.rotate((i % 2 === 0 ? -1 : 1) * 0.03);
+      ctx.fillStyle = color;
+      ctx.strokeStyle = '#2B1A10';
+      ctx.lineWidth = vm.lw(2);
+      ctx.beginPath();
+      ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.32)';
+      ctx.fillRect(-boxW * 0.06, -boxH / 2, boxW * 0.12, boxH);
+      ctx.restore();
+    });
+
+    this.drawTitleTicket(
+      ctx,
+      vm.cx,
+      vm.h * 0.52,
+      Math.min(vm.s(330), vm.stageWidth - vm.s(40)),
+      vm.s(96),
+      true
+    );
+
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = `bold ${vm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, 'COURIER RUSH · 装车解谜', vm.cx, vm.h * 0.64);
+
+    const barW = Math.min(vm.s(130), vm.stageWidth * 0.4);
+    const barX = vm.cx - barW / 2;
+    const barY = vm.h * 0.69;
+    ctx.fillStyle = 'rgba(255, 247, 214, 0.22)';
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, vm.s(4), vm.s(2));
+    ctx.fill();
+    ctx.fillStyle = '#FBBF24';
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW * Math.min(1, elapsed / this.splashDuration), vm.s(4), vm.s(2));
+    ctx.fill();
+
+    if (elapsed > 0.35) {
+      ctx.globalAlpha = alpha * (0.65 + 0.35 * Math.sin(this.animTime * 3));
+      ctx.fillStyle = '#FFF7D6';
+      ctx.font = `bold ${vm.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '轻触屏幕，开始接单', vm.cx, vm.h * 0.75);
+    }
+    ctx.restore();
   }
 
   /** Draws a full-bleed backdrop sized to the active logical viewport. */
@@ -10445,18 +10603,15 @@ export class GameCore {
       ll.s(8.5)
     );
 
-    // Main game title: keeps the product name visible on the lobby's upper skyline.
-    ctx.save();
-    ctx.font = `900 ${ll.font(26, 18)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = ll.lw(5);
-    ctx.strokeStyle = INK;
-    ResourceManager.drawStrokeText(ctx, '这单真装不下了', cx, titleY + ll.s(18));
-    ctx.fillStyle = '#FFF7D6';
-    ResourceManager.drawText(ctx, '这单真装不下了', cx, titleY + ll.s(18));
-    ctx.restore();
+    // Main game title: a compact shipping label instead of floating word-art.
+    this.drawTitleTicket(
+      ctx,
+      cx,
+      titleY + ll.s(20),
+      Math.min(ll.s(238), ll.stageWidth - ll.s(110)),
+      ll.s(38),
+      false
+    );
 
     // Festival + challenge are always visible from the first launch.
     const fb = ll.festivalBtnRect;

@@ -13,6 +13,9 @@ import {
   BOX_UPGRADES,
   DISTRICT_THEMES,
   DistrictPhase,
+  GAME_CIRCLE_ENABLED,
+  GAME_CIRCLE_OPENLINK,
+  GAME_CIRCLE_USE_OPENLINK,
   FestivalId,
   DistrictThemeConfig,
   getComboMultiplier,
@@ -4163,8 +4166,10 @@ export class GameCore {
   private showCodexStory: boolean = false;
   private showMedalPanel: boolean = false;
   private endlessSharePrompt: boolean = false;
-  private splashTimer: number = 1.8;
-  private splashDuration: number = 1.8;
+  private splashTimer: number = 1.35;
+  private splashDuration: number = 1.35;
+  private splashSeen: boolean = false;
+  private splashSkipHit: { x: number; y: number; w: number; h: number } | null = null;
   private focusTipBanner: string | null = null;
   private focusTipTimer: number = 0;
   private sharePosterRect: { x: number; y: number; w: number; h: number } | null = null;
@@ -4603,6 +4608,9 @@ export class GameCore {
   }
 
   private loadSave(): void {
+    this.splashSeen = platform.loadData('splashSeen', false);
+    this.splashDuration = this.splashSeen ? 0.6 : 1.35;
+    this.splashTimer = this.splashDuration;
     this.coins = platform.loadData('coins', 280);
     this.totalDeliveries = platform.loadData('totalDeliveries', 0);
     this.bestReward = platform.loadData('bestReward', 0);
@@ -4680,6 +4688,7 @@ export class GameCore {
   }
 
   private saveProgress(): void {
+    platform.saveData('splashSeen', this.splashSeen);
     platform.saveData('coins', this.coins);
     platform.saveData('totalDeliveries', this.totalDeliveries);
     platform.saveData('bestReward', this.bestReward);
@@ -5525,7 +5534,8 @@ export class GameCore {
     const rows = this.getSummaryRows();
     const neighborCard = this.getLastNeighborCard();
     const neighborH = neighborCard ? vm.s(50) : 0;
-    const rh = Math.min(vm.s(190 + rows.length * 30 + neighborH + (showBadge ? 40 : 0) + 56), maxRh);
+    const causeH = this.settlementCause ? vm.s(38) : 0;
+    const rh = Math.min(vm.s(190 + rows.length * 30 + neighborH + causeH + (showBadge ? 40 : 0) + 56), maxRh);
     const rx = vm.cx - rw * 0.5;
     const ry = Math.max(
       vm.topPad + vm.s(12),
@@ -7587,6 +7597,44 @@ export class GameCore {
     return null;
   }
 
+  private finishSplash(): void {
+    this.splashTimer = 0;
+    this.splashSkipHit = null;
+    if (!this.splashSeen) {
+      this.splashSeen = true;
+      platform.saveData('splashSeen', true);
+    }
+  }
+
+  /** Keep the native Game Circle overlay on the lobby only, clear of gameplay controls. */
+  private syncGameClubButton(): void {
+    if (!GAME_CIRCLE_ENABLED) {
+      platform.setGameClubButtonVisible(false);
+      return;
+    }
+    const surface = platform.getCanvas();
+    const modalOpen =
+      this.showProfile || this.showMedalPanel || this.showCodexStory || this.endlessSharePrompt;
+    const visible =
+      !!surface && this.splashTimer <= 0 && this.state === 'LOBBY' && !modalOpen;
+    if (!visible || !surface) {
+      platform.setGameClubButtonVisible(false);
+      return;
+    }
+    const size = Math.max(36, Math.min(46, viewportAdapter.s(40)));
+    const rightPad = viewportAdapter.s(14);
+    platform.setGameClubButtonVisible(
+      true,
+      {
+        left: surface.width - rightPad - size,
+        top: surface.safeTop + viewportAdapter.s(58),
+        width: size,
+        height: size,
+      },
+      GAME_CIRCLE_USE_OPENLINK ? GAME_CIRCLE_OPENLINK : ''
+    );
+  }
+
   public update(rawDt: number): void {
     const dt = Math.min(rawDt, 0.05);
     this.animTime += dt;
@@ -7601,11 +7649,13 @@ export class GameCore {
     }
     if (this.splashTimer > 0) {
       this.splashTimer = Math.max(0, this.splashTimer - dt);
+      if (this.splashTimer <= 0) this.finishSplash();
     }
     if (this.focusTipTimer > 0) {
       this.focusTipTimer = Math.max(0, this.focusTipTimer - dt);
       if (this.focusTipTimer <= 0) this.focusTipBanner = null;
     }
+    this.syncGameClubButton();
 
     const bgmMode =
       this.state === 'PAUSED'
@@ -9102,7 +9152,7 @@ export class GameCore {
   public handlePointerEnd(pos: PointerEventData): void {
     this.pointerCurrent = pos;
     if (this.splashTimer > 0) {
-      this.splashTimer = 0;
+      if (this.splashDuration - this.splashTimer >= 0.6) this.finishSplash();
       this.pointerDown = false;
       return;
     }
@@ -10443,6 +10493,7 @@ export class GameCore {
 
   private renderSplash(ctx: CanvasRenderingContext2D): void {
     const vm = this.getViewportMetrics();
+    this.splashSkipHit = null;
     const alpha = Math.min(1, this.splashTimer / 0.35);
     const elapsed = this.splashDuration - this.splashTimer;
     ctx.save();
@@ -10513,11 +10564,29 @@ export class GameCore {
     ctx.roundRect(barX, barY, barW * Math.min(1, elapsed / this.splashDuration), vm.s(4), vm.s(2));
     ctx.fill();
 
-    if (elapsed > 0.35) {
-      ctx.globalAlpha = alpha * (0.65 + 0.35 * Math.sin(this.animTime * 3));
+    if (elapsed >= 0.6) {
+      ctx.globalAlpha = alpha * (0.72 + 0.28 * Math.sin(this.animTime * 3));
       ctx.fillStyle = '#FFF7D6';
       ctx.font = `bold ${vm.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(ctx, '轻触屏幕，开始接单', vm.cx, vm.h * 0.75);
+
+      const skipW = vm.s(74);
+      const skipH = vm.s(30);
+      const skipX = vm.stageRight - vm.s(18) - skipW;
+      const skipY = vm.topPad + vm.s(14);
+      ctx.globalAlpha = alpha;
+      ResourceManager.drawCreamPanel(ctx, skipX, skipY, skipW, skipH, vm.s(15));
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = vm.lw(1.6);
+      ctx.beginPath();
+      ctx.roundRect(skipX, skipY, skipW, skipH, vm.s(15));
+      ctx.stroke();
+      ctx.fillStyle = '#92400E';
+      ctx.font = `bold ${vm.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '跳过 ›', skipX + skipW * 0.5, skipY + skipH * 0.5);
+      this.splashSkipHit = { x: skipX, y: skipY, w: skipW, h: skipH };
     }
     ctx.restore();
   }
@@ -14586,6 +14655,7 @@ export class GameCore {
 
     const { rx, ry, rw, rh, posterBtnRect, adBtnRect, nextBtnRect, lobbyBtnRect } = sm;
     const ky = rh / 382;
+    const causeOffset = this.settlementCause ? sm.s(38) : 0;
     const jagStep = Math.max(8, sm.s(15));
     const jagDepth = Math.max(3, Math.min(sm.s(6), 6 * ky));
 
@@ -14638,7 +14708,7 @@ export class GameCore {
 
     ctx.fillStyle = this.levelPassed ? '#15803D' : '#B91C1C';
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11, 9), 11 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const worstTag = this.settlementCause ?? this.getWorstDecisionTag();
+    const worstTag = this.settlementCause ? '' : this.getWorstDecisionTag();
     ResourceManager.drawText(ctx, 
       `送达 ${this.runDeliveries}/${levelCfg.goalDeliveries} 单 · ${this.runRatingLabel} 级${
         worstTag ? ` · ${worstTag}` : ''
@@ -14683,11 +14753,34 @@ export class GameCore {
       rw - sm.s(24)
     );
 
+    // Packing-cause card: give the causal sentence its own visual weight.
+    if (this.settlementCause) {
+      const ccX = rx + sm.s(18);
+      const ccW = rw - sm.s(36);
+      const ccY = ry + sm.s(166);
+      const ccH = sm.s(38);
+      ctx.fillStyle = '#FEF3C7';
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = sm.lw(1.8);
+      ctx.beginPath();
+      ctx.roundRect(ccX, ccY, ccW, ccH, sm.s(9));
+      ctx.fill();
+      ctx.stroke();
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#92400E';
+      ctx.font = `900 ${Math.max(8.5, Math.min(sm.font(10, 8), 10 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '装车复盘', ccX + sm.s(12), ccY + sm.s(11));
+      ctx.fillStyle = '#7C2D12';
+      ctx.font = `bold ${Math.max(9, Math.min(sm.font(11, 9), 11 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, this.settlementCause, ccX + sm.s(12), ccY + sm.s(27), ccW - sm.s(24));
+    }
+
     // Neighbour story card: carry the codex content into the receipt.
     if (sm.neighborCard) {
       const cardX = rx + sm.s(18);
       const cardW = rw - sm.s(36);
-      const cardY = ry + sm.s(168);
+      const cardY = ry + sm.s(168) + causeOffset;
       const cardH = sm.s(50);
       ResourceManager.drawCreamPanel(ctx, cardX, cardY, cardW, cardH, sm.s(10));
       const avR = sm.s(13);
@@ -14726,7 +14819,7 @@ export class GameCore {
       this.newlyUnlockedNames.length > 0 ||
       (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode);
     const nbOffset = sm.neighborCard ? 50 : 0;
-    const rowsTop = ry + sm.s(190 + nbOffset);
+    const rowsTop = ry + sm.s(190 + nbOffset) + causeOffset;
     const rowSpacing = sm.s(30);
     const rowFont = Math.max(8, Math.min(sm.font(13, 9), rowSpacing * 0.78));
     const rowPadX = Math.max(sm.s(18), rw * 0.08);
@@ -14744,7 +14837,7 @@ export class GameCore {
 
     if (this.newlyUnlockedNames.length > 0) {
       const badgeH = Math.max(18, 30 * ky);
-      const badgeY = ry + sm.s(190 + rows.length * 30 + nbOffset + 8);
+      const badgeY = ry + sm.s(190 + rows.length * 30 + nbOffset + 8) + causeOffset;
       ctx.fillStyle = '#DCFCE7';
       ctx.strokeStyle = '#16A34A';
       ctx.lineWidth = sm.lw(1.5);
@@ -14763,7 +14856,7 @@ export class GameCore {
       );
     } else if (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode) {
       const badgeH = Math.max(18, 30 * ky);
-      const badgeY = ry + sm.s(190 + rows.length * 30 + nbOffset + 8);
+      const badgeY = ry + sm.s(190 + rows.length * 30 + nbOffset + 8) + causeOffset;
       ctx.fillStyle = '#FEF3C7';
       ctx.strokeStyle = '#D97706';
       ctx.lineWidth = sm.lw(1.5);

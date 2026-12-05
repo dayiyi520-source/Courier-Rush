@@ -83,6 +83,15 @@ public shareText(text: string): void {
 platform.shareText('这单真装不下了');
 ```
 
+## 5.1 游戏圈入口
+
+- 代码已接入微信原生 `wx.createGameClubButton`，仅在微信小游戏且基础库 ≥ 2.0.3 时创建；Web 端自动降级为无按钮。
+- 按钮只在游戏大厅显示，进入取件、装车、驾驶、结算和各子界面时自动隐藏，避免遮挡玩法操作。
+- 入口位置在右上角声音按钮下方，随安全区与视口缩放调整。
+- `GAME_CIRCLE_ENABLED` 控制开关；`GAME_CIRCLE_OPENLINK` 已填入 MP 后台“游戏圈首页链接 → 游戏内打开”的 openlink，但 `GAME_CIRCLE_USE_OPENLINK` 默认关闭。原因是微信客户端部分基础库/PC 调试环境会在带 openlink 跳转时报 `openPage:fail (-10000400)`；关闭后原生按钮直接打开默认游戏圈首页，兼容性最好。若后续真机验证 openlink 正常，可把该开关改为 `true`。
+- 微信后台需先在 **功能 → 游戏能力地图 → 游戏圈** 开通并配置圈子，按钮点击才会正常跳转。
+- 点击事件通过 `wx.reportAnalytics('game_club_tap')` 上报（失败不影响跳转）。
+
 ## 6. 已知限制
 
 - 当前是**单机竖屏**小游戏：没有开放数据域、好友排行榜、分享卡片、广告位、分包加载；

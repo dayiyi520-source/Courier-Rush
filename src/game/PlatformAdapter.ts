@@ -73,6 +73,13 @@ export class PlatformAdapter {
   private humTimer: number = 0;
   private isPointerDown: boolean = false;
 
+  private gameClubButton: any = null;
+  private gameClubTapListener: (() => void) | null = null;
+  private gameClubWantedVisible: boolean = false;
+  private gameClubOpenlink: string = '';
+  private gameClubRect = { left: -9999, top: -9999, width: 40, height: 40 };
+  private gameClubRectApplied = { left: -9999, top: -9999, width: 40, height: 40 };
+
   private hideListeners: (() => void)[] = [];
   private showListeners: (() => void)[] = [];
 
@@ -179,11 +186,13 @@ export class PlatformAdapter {
       WX.onHide?.(() => {
         this.isAppHidden = true;
         this.isPointerDown = false;
+        this.gameClubButton?.hide?.();
         this.keyListeners.blur.forEach((cb) => cb());
         this.hideListeners.forEach((cb) => cb());
       });
       WX.onShow?.(() => {
         this.isAppHidden = false;
+        if (this.gameClubWantedVisible) this.gameClubButton?.show?.();
         this.showListeners.forEach((cb) => cb());
       });
       return;
@@ -1355,6 +1364,86 @@ export class PlatformAdapter {
     this.keyListeners.blur.push(cb);
   }
 
+  public isGameClubSupported(): boolean {
+    return this.isWxGame && !!WX?.createGameClubButton;
+  }
+
+  private ensureGameClubButton(openlink: string = ''): any {
+    if (!this.isGameClubSupported()) return null;
+    if (this.gameClubButton && this.gameClubOpenlink === openlink) return this.gameClubButton;
+
+    this.destroyGameClubButton();
+    try {
+      const options: any = {
+        type: 'image',
+        icon: 'light',
+        style: { ...this.gameClubRect },
+      };
+      if (openlink) {
+        options.openlink = openlink;
+        options.hasRedDot = false;
+      }
+      this.gameClubButton = WX.createGameClubButton(options);
+      this.gameClubOpenlink = openlink;
+      this.gameClubTapListener = () => {
+        try {
+          WX.reportAnalytics?.('game_club_tap', {});
+        } catch {
+          // Analytics is best-effort and must never block the Game Circle jump.
+        }
+      };
+      this.gameClubButton?.onTap?.(this.gameClubTapListener);
+      this.gameClubButton?.hide?.();
+    } catch {
+      this.gameClubButton = null;
+      this.gameClubOpenlink = '';
+    }
+    return this.gameClubButton;
+  }
+
+  /**
+   * Native Game Circle button is an overlay view, not a Canvas button.
+   * Keep it visible only on the lobby so it never blocks gameplay controls.
+   */
+  public setGameClubButtonVisible(
+    visible: boolean,
+    rect?: { left: number; top: number; width: number; height: number },
+    openlink: string = ''
+  ): void {
+    this.gameClubWantedVisible = visible;
+    if (!visible) {
+      this.gameClubButton?.hide?.();
+      return;
+    }
+    const rectChanged = !!rect && (rect.left !== this.gameClubRectApplied.left || rect.top !== this.gameClubRectApplied.top || rect.width !== this.gameClubRectApplied.width || rect.height !== this.gameClubRectApplied.height);
+    if (rect) this.gameClubRect = { ...rect };
+    const button = this.ensureGameClubButton(openlink);
+    if (!button) return;
+    try {
+      if (rectChanged) {
+        button.style = { ...(button.style || {}), ...this.gameClubRect };
+        this.gameClubRectApplied = { ...this.gameClubRect };
+      }
+      if (!this.isAppHidden) button.show?.();
+    } catch {
+      // Different base libraries may reject style mutation; keep the button hidden.
+      button.hide?.();
+    }
+  }
+
+  private destroyGameClubButton(): void {
+    try {
+      if (this.gameClubTapListener) this.gameClubButton?.offTap?.(this.gameClubTapListener);
+      this.gameClubButton?.destroy?.();
+    } catch {
+      // Ignore cleanup errors from older base libraries.
+    }
+    this.gameClubButton = null;
+    this.gameClubTapListener = null;
+    this.gameClubOpenlink = '';
+    this.gameClubRectApplied = { left: -9999, top: -9999, width: 40, height: 40 };
+  }
+
   public onHide(cb: () => void): void {
     this.hideListeners.push(cb);
   }
@@ -1364,6 +1453,8 @@ export class PlatformAdapter {
   }
 
   public cleanup(): void {
+    this.destroyGameClubButton();
+    this.gameClubWantedVisible = false;
     this.cleanupFns.forEach((fn) => fn());
     this.cleanupFns = [];
     this.pointerListeners = { start: [], move: [], end: [] };

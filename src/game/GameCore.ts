@@ -14830,11 +14830,11 @@ export class GameCore {
     ctx.setLineDash([]);
 
     const silScale = Math.max(0.55, Math.min(sm.sf, ky * 1.08));
-    this.drawSummaryTowerSilhouette(ctx, rx + Math.max(sm.s(36), rw * 0.13), ry + sm.s(160), silScale);
+    this.drawSummaryTowerSilhouette(ctx, rx + Math.max(sm.s(36), rw * 0.13), ry + sm.s(163), silScale);
 
     ctx.fillStyle = '#D97706';
     ctx.font = `900 ${Math.max(18, Math.min(sm.font(34, 22), 34 * ky))}px sans-serif`;
-    ResourceManager.drawText(ctx, `+¥${this.getRunTotal()}`, sm.cx + sm.s(8), ry + sm.s(118));
+    ResourceManager.drawText(ctx, `+¥${this.getRunTotal()}`, sm.cx + sm.s(8), ry + sm.s(124));
 
     const starR = Math.max(4.5, Math.min(sm.s(8), 8 * ky));
     const starStep = starR * 3.1;
@@ -14851,7 +14851,7 @@ export class GameCore {
         this.lastCoinReward > 0 ? ` · 金币 +${this.lastCoinReward}` : ''
       }`,
       sm.cx,
-      ry + sm.s(144),
+      ry + sm.s(148),
       rw - sm.s(24)
     );
 
@@ -14859,7 +14859,7 @@ export class GameCore {
     if (this.settlementCause) {
       const ccX = rx + sm.s(18);
       const ccW = rw - sm.s(36);
-      const ccY = ry + sm.s(180);
+      const ccY = ry + sm.s(184);
       const ccH = sm.s(38);
       ResourceManager.drawCreamPanel(ctx, ccX, ccY, ccW, ccH, sm.s(9));
       // Gold spine ties the cause card to the neighbour story card.
@@ -14884,7 +14884,7 @@ export class GameCore {
     if (sm.neighborCard) {
       const cardX = rx + sm.s(18);
       const cardW = rw - sm.s(36);
-      const cardY = ry + sm.s(182) + causeOffset;
+      const cardY = ry + sm.s(186) + causeOffset;
       const cardH = sm.s(50);
       ResourceManager.drawCreamPanel(ctx, cardX, cardY, cardW, cardH, sm.s(10));
       const avR = sm.s(13);
@@ -14997,7 +14997,7 @@ export class GameCore {
 
     ctx.save();
     const stampR = Math.max(14, Math.min(sm.s(25), 25 * ky));
-    ctx.translate(rx + rw - sm.s(44), ry + 124 * ky);
+    ctx.translate(rx + rw - sm.s(44), ry + 130 * ky);
     ctx.rotate(-0.22);
     const profitLabel = this.runProfitGrade === 3 ? 'S' : this.runProfitGrade === 2 ? 'A' : 'B';
     const profitColor =

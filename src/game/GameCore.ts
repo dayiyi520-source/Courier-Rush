@@ -14836,8 +14836,8 @@ export class GameCore {
     ctx.strokeStyle = '#D6C2A3';
     ctx.lineWidth = sm.lw(1.5);
     ctx.beginPath();
-    ctx.moveTo(rx + sm.s(18), ry + sm.s(70));
-    ctx.lineTo(rx + rw - sm.s(18), ry + sm.s(70));
+    ctx.moveTo(rx + sm.s(18), ry + sm.s(88));
+    ctx.lineTo(rx + rw - sm.s(18), ry + sm.s(88));
     ctx.stroke();
     ctx.setLineDash([]);
 
@@ -14851,7 +14851,7 @@ export class GameCore {
     const starR = Math.max(4.5, Math.min(sm.s(8), 8 * ky));
     const starStep = starR * 3.1;
     for (let i = 0; i < 3; i++) {
-      this.drawRatingStar(ctx, sm.cx + sm.s(8) + (i - 1) * starStep, ry + sm.s(128), starR, i < this.runRating);
+      this.drawRatingStar(ctx, sm.cx + (i - 1) * starStep, ry + sm.s(73), starR, i < this.runRating);
     }
 
     ctx.fillStyle = '#6B4226';

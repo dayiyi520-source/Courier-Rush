@@ -1437,6 +1437,8 @@ export interface LevelConfig {
     packing: string;
     driving: string;
   };
+  /** One-sentence new-strategy hint shown when a 5-level focus band starts. */
+  focusTip?: string;
 }
 
 const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
@@ -1611,6 +1613,112 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
   },
 };
 
+interface LevelFocus {
+  title: string;
+  tip: string;
+  mix: ParcelType[];
+  awkward: number;
+  blocked: number;
+  urgency?: { priority: number; express: number };
+  weights?: Partial<Record<ObstacleHazardKind, number>>;
+  mechanics?: Partial<LevelMechanics>;
+}
+
+/** Every 5 levels after the four teaching levels introduces one new packing idea. */
+const LEVEL_FOCUS: LevelFocus[] = [
+  {
+    title: '易碎优先',
+    tip: '易碎别压，放在塔顶',
+    mix: ['fragile', 'normal', 'fresh'],
+    awkward: 0.5,
+    blocked: 1,
+    weights: { speed_bump: 0.3 },
+  },
+  {
+    title: '冰鲜时效',
+    tip: '冰鲜先送，别绕路',
+    mix: ['fresh', 'fresh', 'normal', 'long'],
+    awkward: 0.45,
+    blocked: 2,
+    urgency: { priority: 0.35, express: 0.05 },
+    weights: { puddle: 0.22 },
+  },
+  {
+    title: '长件占位',
+    tip: '长件竖放，先算高度',
+    mix: ['long', 'long', 'normal', 'fan'],
+    awkward: 0.55,
+    blocked: 2,
+    weights: { cone: 0.2 },
+  },
+  {
+    title: '重心与急刹',
+    tip: '重的放低，急刹才稳',
+    mix: ['fan', 'long', 'fragile', 'normal'],
+    awkward: 0.5,
+    blocked: 2,
+    weights: { speed_bump: 0.32, puddle: 0.2 },
+  },
+  {
+    title: '双门抉择',
+    tip: '两扇门，先送急的',
+    mix: ['normal', 'fragile', 'fresh'],
+    awkward: 0.45,
+    blocked: 2,
+    urgency: { priority: 0.4, express: 0.15 },
+    mechanics: { gateMode: 'pair' },
+  },
+  {
+    title: '雨路控速',
+    tip: '路滑，过弯减速',
+    mix: ['fresh', 'fragile', 'normal'],
+    awkward: 0.5,
+    blocked: 2,
+    weights: { puddle: 0.3, cone: 0.25 },
+    mechanics: { weather: true },
+  },
+  {
+    title: '车流穿插',
+    tip: '车流里别贪快',
+    mix: ['normal', 'long', 'fresh'],
+    awkward: 0.5,
+    blocked: 2,
+    weights: { slow_cart: 0.3, pedestrian: 0.3 },
+  },
+  {
+    title: '窄架限高',
+    tip: '空间不够，先放大的',
+    mix: ['long', 'fan', 'fragile'],
+    awkward: 0.55,
+    blocked: 3,
+    weights: { cone: 0.2, speed_bump: 0.22 },
+  },
+  {
+    title: '复合街区',
+    tip: '货多路杂，先保急单',
+    mix: ['fragile', 'fresh', 'long', 'fan'],
+    awkward: 0.6,
+    blocked: 3,
+    urgency: { priority: 0.45, express: 0.2 },
+    weights: { puddle: 0.2, speed_bump: 0.25, slow_cart: 0.15 },
+  },
+  {
+    title: '终极综合',
+    tip: '最后一程，全都要算',
+    mix: ['fragile', 'fresh', 'long', 'fan'],
+    awkward: 0.65,
+    blocked: 3,
+    urgency: { priority: 0.5, express: 0.25 },
+    weights: { puddle: 0.2, speed_bump: 0.25, slow_cart: 0.2, pedestrian: 0.15 },
+    mechanics: { weather: true },
+  },
+];
+
+export function getLevelFocus(level: number): LevelFocus | null {
+  if (level < 5) return null;
+  return LEVEL_FOCUS[Math.min(LEVEL_FOCUS.length - 1, Math.floor((level - 5) / 5))];
+}
+
 export function getLevelConfig(level: number): LevelConfig {
   const lv = Math.max(1, Math.floor(level));
   if (lv <= 3 && TUTORIAL_LEVELS[lv]) {
@@ -1641,7 +1749,7 @@ export function getLevelConfig(level: number): LevelConfig {
   const compositeChance = Math.min(0.65, 0.2 + tier * 0.05);
   const pickupIntervalSec = Math.max(5.8, 9.5 - tier * 0.4);
 
-  const weights: Record<ObstacleHazardKind, number> =
+  const districtWeights: Record<ObstacleHazardKind, number> =
     district === 'cyber_city'
       ? { pedestrian: 0.1, dog: 0.1, speed_bump: 0.18, puddle: 0.18, slow_cart: 0.22, cone: 0.22, gull: 0, fish_cart: 0, luggage_cart: 0, train: 0, dock_worker: 0, station_crowd: 0 }
       : district === 'river_dock'
@@ -1657,17 +1765,44 @@ export function getLevelConfig(level: number): LevelConfig {
   const goalDeliveries =
     lv <= 6 ? 2 : lv <= 11 ? 3 : lv <= 16 ? 4 : lv <= 21 ? 5 : 6;
   const districtNames = DISTRICT_THEMES[district].name;
+  const focus = getLevelFocus(lv);
+  const weights = focus?.weights
+    ? { ...districtWeights, ...focus.weights }
+    : districtWeights;
+  const baseMechanics: LevelMechanics = {
+    towerPhysics: true,
+    strap: true,
+    urgency: lv >= 4,
+    weather: lv >= 5,
+    suddenEvent: lv >= 5,
+    pedals: lv >= 5,
+    horn: lv >= 5,
+    gateMode: 'pair',
+    lifoTower: true,
+  };
+  const mechanics: LevelMechanics = { ...baseMechanics, ...(focus?.mechanics ?? {}) };
 
   return {
     level: lv,
-    name: `第 ${lv} 关 · ${districtNames}挑战`,
-    subtitle: `${DISTRICT_THEMES[district].badgeText} · 目标 ${goalDeliveries} 单`,
+    name:
+      lv === 4
+        ? '第 4 关 · 头重脚轻'
+        : focus
+          ? `第 ${lv} 关 · ${focus.title}`
+          : `第 ${lv} 关 · ${districtNames}挑战`,
+    subtitle:
+      lv === 4
+        ? '装车重心 · 急刹会晃'
+        : focus
+          ? `${DISTRICT_THEMES[district].badgeText} · 目标 ${goalDeliveries} 单 · ${focus.tip}`
+          : `${DISTRICT_THEMES[district].badgeText} · 目标 ${goalDeliveries} 单`,
     isTutorial: lv <= 3,
     district,
     goalDeliveries,
-    blockedCellCount,
-    awkwardParcelRate,
-    forcedUrgencyOdds: { priority: priorityOdds, express: expressOdds },
+    blockedCellCount: focus?.blocked ?? blockedCellCount,
+    shelfMix: focus?.mix,
+    awkwardParcelRate: focus?.awkward ?? awkwardParcelRate,
+    forcedUrgencyOdds: focus?.urgency ?? { priority: priorityOdds, express: expressOdds },
     traffic: {
       spacingMult,
       compositeChance,
@@ -1683,17 +1818,8 @@ export function getLevelConfig(level: number): LevelConfig {
       baseReward: 40 + lv * 5,
       allowedKinds: ['dropped_box', 'darting_pet', 'temp_control'],
     },
-    mechanics: {
-      towerPhysics: true,
-      strap: true,
-      urgency: lv >= 4,
-      weather: lv >= 5,
-      suddenEvent: lv >= 5,
-      pedals: lv >= 5,
-      horn: lv >= 5,
-      gateMode: 'pair',
-      lifoTower: true,
-    },
+    mechanics,
+    focusTip: focus?.tip,
   };
 }
 

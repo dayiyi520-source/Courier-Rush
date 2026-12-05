@@ -4349,6 +4349,17 @@ export class GameCore {
     platform.playSound('upgrade');
   }
 
+  private getDailySpecialQuota(): number {
+    const today = todayKey();
+    let first = platform.loadData<string>('firstLaunchDay', '');
+    if (!first) {
+      first = today;
+      platform.saveData('firstLaunchDay', first);
+    }
+    const days = Math.floor((Date.parse(today) - Date.parse(first)) / 86400000);
+    return days >= 0 && days < 7 ? 3 : 2;
+  }
+
   private getFiveHeartTier(): number {
     const count = this.getFiveHeartCount();
     return count >= 15 ? 3 : count >= 10 ? 2 : count >= 5 ? 1 : 0;
@@ -4400,8 +4411,8 @@ export class GameCore {
     const today = todayKey();
     const dayKey = platform.loadData<string>('specialOrderDay', '');
     const todayCount = dayKey === today ? platform.loadData<number>('specialOrderCount', 0) : 0;
-    // Plan A: the first two shelves of the day are guaranteed special orders.
-    const guaranteed = todayCount < 2;
+    // Plan A: first week gives 3 guaranteed shelves/day, then 2.
+    const guaranteed = todayCount < this.getDailySpecialQuota();
     if (!guaranteed && Math.random() > 0.3) return;
 
     const eligible = this.neighbors.filter(
@@ -6270,6 +6281,16 @@ export class GameCore {
     const acc = this.getCurrentAccessory();
     const rank = getRiderRank(this.totalDeliveries).current;
     const levelCfg = this.getActiveLevelConfig();
+    const bandStart = levelCfg.level >= 5 && (levelCfg.level - 5) % 5 === 0;
+    if (
+      bandStart &&
+      levelCfg.focusTip &&
+      !platform.loadData<boolean>(`focusIntro_${levelCfg.level}`, false)
+    ) {
+      platform.saveData(`focusIntro_${levelCfg.level}`, true);
+      this.showNotice(`新装车策略：${levelCfg.focusTip}`);
+      track('focus_intro', { level: levelCfg.level, tip: levelCfg.focusTip });
+    }
     this.runDestinationPool = this.getDestinationPool(levelCfg);
     this.pickup.init(
       acc.freshBonusSec,
@@ -10437,7 +10458,10 @@ export class GameCore {
     const boxH = boxW * 0.42;
     ['#C2410C', '#F472B6', '#38BDF8', '#16A34A', '#FBBF24'].forEach((color, i) => {
       const bx = stackCx - boxW / 2 + (i % 2 === 0 ? -3 : 3);
-      const by = stackBase - i * (boxH - 2) - boxH;
+      const bob =
+        Math.sin(this.animTime * 2.1) * vm.s(3) +
+        Math.sin(this.animTime * 2.7 + i * 0.45) * vm.s(1.4);
+      const by = stackBase - i * (boxH - 2) - boxH + bob;
       ctx.save();
       ctx.translate(bx + boxW / 2, by + boxH / 2);
       ctx.rotate((i % 2 === 0 ? -1 : 1) * 0.03);
@@ -10601,16 +10625,6 @@ export class GameCore {
       mr.x + mr.w * 0.5,
       mr.y + mr.h * 0.5,
       ll.s(8.5)
-    );
-
-    // Main game title: a compact shipping label instead of floating word-art.
-    this.drawTitleTicket(
-      ctx,
-      cx,
-      titleY + ll.s(20),
-      Math.min(ll.s(238), ll.stageWidth - ll.s(110)),
-      ll.s(38),
-      false
     );
 
     // Festival + challenge are always visible from the first launch.

@@ -14820,50 +14820,38 @@ export class GameCore {
       rw - sm.s(24)
     );
 
-    ctx.fillStyle = this.levelPassed ? '#15803D' : '#B91C1C';
-    ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11, 9), 11 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const worstTag = this.settlementCause ? '' : this.getWorstDecisionTag();
-    ResourceManager.drawText(ctx, 
-      `送达 ${this.runDeliveries}/${levelCfg.goalDeliveries} 单 · ${this.levelPassed ? '任务完成' : '任务未完成'}${
-        worstTag ? ` · ${worstTag}` : ''
-      }`,
-      sm.cx,
-      ry + sm.s(54),
-      rw - sm.s(28)
-    );
-
     ctx.setLineDash([sm.s(5), sm.s(5)]);
-    ctx.strokeStyle = '#D6C2A3';
-    ctx.lineWidth = sm.lw(1.5);
+    ctx.strokeStyle = '#B59E7A';
+    ctx.lineWidth = sm.lw(2);
     ctx.beginPath();
-    ctx.moveTo(rx + sm.s(18), ry + sm.s(88));
-    ctx.lineTo(rx + rw - sm.s(18), ry + sm.s(88));
+    ctx.moveTo(rx + sm.s(18), ry + sm.s(80));
+    ctx.lineTo(rx + rw - sm.s(18), ry + sm.s(80));
     ctx.stroke();
     ctx.setLineDash([]);
 
     const silScale = Math.max(0.55, Math.min(sm.sf, ky * 1.08));
-    this.drawSummaryTowerSilhouette(ctx, rx + Math.max(sm.s(36), rw * 0.13), ry + sm.s(128), silScale);
+    this.drawSummaryTowerSilhouette(ctx, rx + Math.max(sm.s(36), rw * 0.13), ry + sm.s(152), silScale);
 
     ctx.fillStyle = '#D97706';
     ctx.font = `900 ${Math.max(18, Math.min(sm.font(34, 22), 34 * ky))}px sans-serif`;
-    ResourceManager.drawText(ctx, `+¥${this.getRunTotal()}`, sm.cx + sm.s(8), ry + sm.s(102));
+    ResourceManager.drawText(ctx, `+¥${this.getRunTotal()}`, sm.cx + sm.s(8), ry + sm.s(108));
 
     const starR = Math.max(4.5, Math.min(sm.s(8), 8 * ky));
     const starStep = starR * 3.1;
     for (let i = 0; i < 3; i++) {
-      this.drawRatingStar(ctx, sm.cx + (i - 1) * starStep, ry + sm.s(73), starR, i < this.runRating);
+      this.drawRatingStar(ctx, sm.cx + (i - 1) * starStep, ry + sm.s(60), starR, i < this.runRating);
     }
 
     ctx.fillStyle = '#6B4226';
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
     const catchTxt = this.towerCatchCount > 0 ? ` · 扑救 ${this.towerCatchCount}次` : '';
-    const pickupTxt = this.runTempDelivered > 0 ? ` · 临时单送达 ${this.runTempDelivered}` : '';
+    const pickupTxt = this.runTempDelivered > 0 ? ` · 临时单 ${this.runTempDelivered}` : '';
     ResourceManager.drawText(ctx, 
-      `送达 ${this.runDeliveredUnits} 格 · 连击 ${this.maxCombo}${catchTxt}${
+      `送达 ${this.runDeliveries}/${levelCfg.goalDeliveries} 单 · 货塔 ${this.runTowerUnits} 格${catchTxt}${pickupTxt}${
         this.lastCoinReward > 0 ? ` · 金币 +${this.lastCoinReward}` : ''
       }`,
       sm.cx,
-      ry + sm.s(156),
+      ry + sm.s(134),
       rw - sm.s(24)
     );
 
@@ -14871,7 +14859,7 @@ export class GameCore {
     if (this.settlementCause) {
       const ccX = rx + sm.s(18);
       const ccW = rw - sm.s(36);
-      const ccY = ry + sm.s(166);
+      const ccY = ry + sm.s(168);
       const ccH = sm.s(38);
       ResourceManager.drawCreamPanel(ctx, ccX, ccY, ccW, ccH, sm.s(9));
       // Gold spine ties the cause card to the neighbour story card.
@@ -14896,7 +14884,7 @@ export class GameCore {
     if (sm.neighborCard) {
       const cardX = rx + sm.s(18);
       const cardW = rw - sm.s(36);
-      const cardY = ry + sm.s(168) + causeOffset;
+      const cardY = ry + sm.s(170) + causeOffset;
       const cardH = sm.s(50);
       ResourceManager.drawCreamPanel(ctx, cardX, cardY, cardW, cardH, sm.s(10));
       const avR = sm.s(13);
@@ -15009,7 +14997,7 @@ export class GameCore {
 
     ctx.save();
     const stampR = Math.max(14, Math.min(sm.s(25), 25 * ky));
-    ctx.translate(rx + rw - sm.s(44), ry + 96 * ky);
+    ctx.translate(rx + rw - sm.s(44), ry + 112 * ky);
     ctx.rotate(-0.22);
     const profitLabel = this.runProfitGrade === 3 ? 'S' : this.runProfitGrade === 2 ? 'A' : 'B';
     const profitColor =

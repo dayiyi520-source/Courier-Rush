@@ -4732,6 +4732,26 @@ export class GameCore {
     return BOX_UPGRADES.find((b) => b.id === this.currentBoxId) || BOX_UPGRADES[0];
   }
 
+  /** Teaching levels use a small rack that visibly expands; L5 returns the owned box. */
+  private getRunBox() {
+    const lv = this.getActiveLevelConfig().level;
+    if (lv <= 4) {
+      const rows = lv <= 2 ? 3 : lv === 3 ? 4 : 5;
+      return {
+        id: 'tutorial_box',
+        name: '教学货架',
+        cols: 2,
+        rows,
+        towerWidth: 2,
+        towerHeight: rows,
+        sideSlots: 0,
+        price: 0,
+        desc: '教学货架',
+      };
+    }
+    return this.getCurrentBox();
+  }
+
   private getCurrentVehicle() {
     const base = VEHICLE_UPGRADES.find((v) => v.id === this.currentVehicleId) || VEHICLE_UPGRADES[0];
     const skin = SCOOTER_SKINS.find((s) => s.id === this.currentSkinId);
@@ -5138,7 +5158,7 @@ export class GameCore {
   /** Mount slots unlocked by the current vehicle + rack. */
   private getMountSlots(): { id: string; kind: MountSlotId }[] {
     // Tutorial levels stay clean: no mount slots until the player has a real upgrade.
-    if (this.currentLevel <= 3) return [];
+    if (this.currentLevel <= 4) return [];
     const veh = this.getCurrentVehicle();
     const box = this.getCurrentBox();
     const slots: { id: string; kind: MountSlotId }[] = [];
@@ -6394,7 +6414,7 @@ export class GameCore {
   /** Commits the picked parcels into the cargo box and opens the packing grid. */
   public startPacking(): void {
     this.syncPhaseWithLevel();
-    const box = this.getCurrentBox();
+    const box = this.getRunBox();
     const chosen = this.pickup.getSelected();
     if (chosen.length < this.pickup.minSelect) {
       const pLayout = this.getPickupLayout();
@@ -7676,7 +7696,7 @@ export class GameCore {
       true,
       {
         left: surface.width - rightPad - size,
-        top: surface.safeTop + viewportAdapter.s(58),
+        top: surface.safeTop + viewportAdapter.s(96),
         width: size,
         height: size,
       },
@@ -8254,7 +8274,7 @@ export class GameCore {
               parcelId: newParcelId,
               parcelName: pickName,
               parcelType: 'normal',
-              routeColor: 'yellow',
+              routeColor: 'green',
               isTemp: true,
               fee: 75,
               tip: 25,
@@ -8842,6 +8862,9 @@ export class GameCore {
     this.levelPassed =
       this.runDeliveries >= levelCfg.goalDeliveries &&
       (!levelCfg.requiredRoadPickups || this.runTempDelivered >= levelCfg.requiredRoadPickups);
+    if (levelCfg.level === 4 && this.levelPassed) {
+      this.showNotice('货架可扩容：去车库升级货架');
+    }
     const isChallenge = this.challengeMode !== null;
     const firstClear =
       !this.isFestivalChallenge &&
@@ -11421,7 +11444,7 @@ export class GameCore {
     ResourceManager.drawBackButton(ctx, pl.backRect.x, pl.backRect.y, pl.backRect.w);
 
     // Header ticket
-    const box = this.getCurrentBox();
+    const box = this.getRunBox();
     const levelCfg = this.getActiveLevelConfig();
     const district = this.getActiveDistrict();
     const tk = pl.ticketRect;
@@ -13370,7 +13393,7 @@ export class GameCore {
     const mapX = px + dl.s(14);
     const mapY = py + dl.s(30);
     const mapW = pw - dl.s(28);
-    const mapH = Math.max(dl.s(80), ph - dl.s(64));
+    const mapH = Math.max(dl.s(70), ph - dl.s(80));
     ctx.fillStyle = '#F5EBDC';
     ctx.strokeStyle = '#D6C2A3';
     ctx.lineWidth = dl.lw(1.6);
@@ -13399,6 +13422,27 @@ export class GameCore {
 
     // Plot each packed order onto its approximate wave (前段 / 中段 / 后段) and side (左 / 右)
     const waveLabels = ['前段 · 约120m', '中段 · 约260m', '后段 · 约400m', '末段 · 约520m'];
+    // Legend: the player should never have to guess what a color means.
+    const legend = [
+      { color: '#DC2626', text: '加急' },
+      { color: '#2563EB', text: '优先' },
+      { color: '#15803D', text: '普通/临时送达' },
+      { color: '#F59E0B', text: '临时揽件' },
+    ];
+    let legendX = px + dl.s(14);
+    const legendY = py + ph - dl.s(10);
+    ctx.font = `bold ${dl.font(7.5, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (const item of legend) {
+      ctx.fillStyle = item.color;
+      ctx.beginPath();
+      ctx.arc(legendX + dl.s(3), legendY, dl.s(3), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#6B4226';
+      ResourceManager.drawText(ctx, item.text, legendX + dl.s(9), legendY);
+      legendX += dl.s(9) + ctx.measureText(item.text).width + dl.s(11);
+    }
     const waveCount = Math.max(1, Math.min(4, Math.ceil(this.activeDeliveryOrders.length / 2)));
     const rowH = (mapH - dl.s(24)) / waveCount;
 
@@ -13426,19 +13470,20 @@ export class GameCore {
       const cardH = Math.min(dl.s(38), Math.max(dl.s(20), rowH - dl.s(15)));
       const cx = isLeft ? mapX + dl.s(8) : mapX + mapW - cardW - dl.s(8);
       const cy = mapY + dl.s(22) + wIdx * rowH + dl.s(13);
-      const colInfo = ROUTE_COLOR_NAMES[order.routeColor];
       const urg = order.urgency ?? 'normal';
+      const semantic =
+        urg === 'express' ? '#DC2626' : urg === 'priority' ? '#2563EB' : '#15803D';
 
-      ctx.fillStyle = urg === 'express' ? '#FEF2F2' : urg === 'priority' ? '#FFFBEB' : '#FFFDF5';
-      ctx.strokeStyle = urg === 'express' ? '#DC2626' : urg === 'priority' ? '#D97706' : isLeft ? '#0284C7' : '#D97706';
+      ctx.fillStyle = urg === 'express' ? '#FEF2F2' : urg === 'priority' ? '#EFF6FF' : '#F0FDF4';
+      ctx.strokeStyle = semantic;
       ctx.lineWidth = dl.lw(urg !== 'normal' ? 2.1 : 1.6);
       ctx.beginPath();
       ctx.roundRect(cx, cy, cardW, cardH, dl.s(8));
       ctx.fill();
       ctx.stroke();
 
-      // Route color dot
-      ctx.fillStyle = urg === 'express' ? '#DC2626' : colInfo.primary;
+      // Semantic color dot
+      ctx.fillStyle = semantic;
       ctx.beginPath();
       ctx.arc(cx + dl.s(9), cy + cardH * 0.5, dl.s(3.8), 0, Math.PI * 2);
       ctx.fill();

@@ -127,7 +127,7 @@ export class PickupSystem {
       urgencies[idx] = allowExpress && rank.expressChance >= 0.14 && rng() < 0.5 ? 'express' : 'priority';
     }
 
-    const colors: RouteColor[] = ['red', 'blue', 'yellow'];
+    // Semantic route colors: red express, blue priority, green normal.
     const destUsage = new Map<NeighborId, number>();
     const level = levelCfg?.level ?? 1;
     const allDestinations =
@@ -156,7 +156,8 @@ export class PickupSystem {
         id: `pick_${idx}_${rng().toString(36).slice(2, 6)}`,
         type,
         name: tpl.name,
-        colorCategory: colors[(idx + Math.floor(rng() * 2)) % colors.length],
+        colorCategory:
+          urgency === 'express' ? 'red' : urgency === 'priority' ? 'blue' : 'green',
         w: tpl.w,
         h: tpl.h,
         baseFee: tpl.baseFee,

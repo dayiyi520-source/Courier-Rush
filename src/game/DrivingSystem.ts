@@ -1123,10 +1123,10 @@ export class DrivingSystem {
           routeBadge = '[⚡加急送达]';
           routeTitleColor = '#DC2626';
         } else if (ent.urgency === 'priority') {
-          routeBorder = '#F59E0B';
-          routeGlow = `rgba(245, 158, 11, ${0.42 * glowPulse})`;
+          routeBorder = '#3B82F6';
+          routeGlow = `rgba(59, 130, 246, ${0.42 * glowPulse})`;
           routeBadge = '[★优先送达]';
-          routeTitleColor = '#D97706';
+          routeTitleColor = '#2563EB';
         } else if (ent.targetRouteColor === 'red') {
           routeBorder = '#F87171';
           routeGlow = `rgba(239, 68, 68, ${0.35 * glowPulse})`;
@@ -1137,10 +1137,15 @@ export class DrivingSystem {
           routeGlow = `rgba(56, 189, 248, ${0.35 * glowPulse})`;
           routeBadge = '[送达·蓝线]';
           routeTitleColor = '#0284C7';
+        } else if (ent.targetRouteColor === 'green') {
+          routeBorder = '#4ADE80';
+          routeGlow = `rgba(74, 222, 128, ${0.35 * glowPulse})`;
+          routeBadge = '[送达·绿线]';
+          routeTitleColor = '#15803D';
         } else {
           routeBorder = '#FACC15';
           routeGlow = `rgba(250, 204, 21, ${0.35 * glowPulse})`;
-          routeBadge = '[送达·黄线]';
+          routeBadge = '[临时揽件]';
           routeTitleColor = '#D97706';
         }
       }

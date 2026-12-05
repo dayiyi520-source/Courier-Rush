@@ -1376,7 +1376,7 @@ export class PlatformAdapter {
     try {
       const options: any = {
         type: 'image',
-        icon: 'light',
+        image: 'game-club-button.png',
         style: { ...this.gameClubRect },
       };
       if (openlink) {

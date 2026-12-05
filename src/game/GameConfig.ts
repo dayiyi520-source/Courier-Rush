@@ -5,7 +5,7 @@
 
 export type ParcelType = 'normal' | 'fresh' | 'fragile' | 'long' | 'fan';
 export type ParcelUrgency = 'normal' | 'priority' | 'express';
-export type RouteColor = 'red' | 'blue' | 'yellow';
+export type RouteColor = 'red' | 'blue' | 'green' | 'yellow';
 export type DistrictPhase = 'phase1' | 'phase2';
 export type WeatherType = 'sunny' | 'dusk' | 'rainy' | 'gale' | 'sandstorm' | 'rush_hour';
 
@@ -78,7 +78,8 @@ export const PARCEL_TEMPLATES: Record<ParcelType, ParcelTemplate> = {
 export const ROUTE_COLOR_NAMES: Record<RouteColor, { label: string; primary: string; light: string; border: string }> = {
   red: { label: '红线急送', primary: '#E86A7A', light: '#FDE2E6', border: '#9E3342' },
   blue: { label: '蓝线冷链', primary: '#5DAEE8', light: '#DFF2FE', border: '#25618E' },
-  yellow: { label: '黄线老街', primary: '#F3C14B', light: '#FEF4CE', border: '#9A6C15' },
+  green: { label: '绿线普通', primary: '#4ADE80', light: '#DCFCE7', border: '#15803D' },
+  yellow: { label: '黄线临时', primary: '#F3C14B', light: '#FEF4CE', border: '#9A6C15' },
 };
 
 export interface BoxUpgrade {

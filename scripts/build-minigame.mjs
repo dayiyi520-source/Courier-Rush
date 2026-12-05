@@ -35,6 +35,9 @@ for (const file of ['game.json', 'project.config.json', 'project.private.config.
   fs.copyFileSync(path.join(shellDir, file), path.join(outDir, file));
 }
 
+// Native Game Circle button artwork must live in the mini-game package.
+fs.copyFileSync(path.join(root, 'public', 'game-club-button.png'), path.join(outDir, 'game-club-button.png'));
+
 const size = fs.statSync(path.join(outDir, 'game.js')).size;
 console.log(`[minigame] game.js ${(size / 1024).toFixed(1)} KB`);
 console.log(`[minigame] import folder: ${outDir}`);

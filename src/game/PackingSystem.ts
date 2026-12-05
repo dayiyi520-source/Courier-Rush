@@ -106,7 +106,7 @@ export class PackingSystem {
     this.selectedPlacedIndex = null;
     this.lastSynergyFlash = 0;
 
-    const colors: RouteColor[] = ['red', 'blue', 'yellow'];
+    const colors: RouteColor[] = ['red', 'blue', 'green'];
     const totalCells = cols * rows;
 
     // Build an engaging, solvable mix of orders that creates real spatial trade-offs

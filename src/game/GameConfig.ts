@@ -1711,6 +1711,8 @@ const LEVEL_FOCUS: LevelFocus[] = [
     mix: ['fragile', 'normal', 'fresh'],
     awkward: 0.5,
     blocked: 1,
+    // L5-L9 are about fragile packing, not an urgency flood.
+    urgency: { priority: 0.18, express: 0.04 },
     weights: { speed_bump: 0.3 },
   },
   {

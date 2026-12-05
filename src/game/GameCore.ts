@@ -14930,9 +14930,6 @@ export class GameCore {
 
     const rows = this.getSummaryRows();
 
-    const hasBadge =
-      this.newlyUnlockedNames.length > 0 ||
-      (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode);
     const rowsTop = lowerTop;
     const rowSpacing = sm.s(30);
     const rowFont = Math.max(8, Math.min(sm.font(13, 9), rowSpacing * 0.78));
@@ -14949,9 +14946,27 @@ export class GameCore {
       ResourceManager.drawText(ctx, val, rx + rw - rowPadX, y, rw * 0.42);
     });
 
+    // Keep the receipt barcode. Badges sit above it, never on top of it.
+    const barMargin = Math.min(rw * 0.22, sm.s(65));
+    const barStep = Math.max(3, sm.s(6));
+    const barH = Math.max(8, 22 * ky);
+    const barY = ry + sm.rh - sm.s(46);
+    ctx.fillStyle = INK;
+    for (let bx = rx + barMargin; bx < rx + rw - barMargin; bx += barStep) {
+      ctx.fillRect(
+        bx,
+        barY,
+        Math.round(bx) % 2 === 0 ? sm.s(3) : sm.s(1.5),
+        barH
+      );
+    }
+
+    const badgeMaxW = rw - sm.s(46);
     if (this.newlyUnlockedNames.length > 0) {
-      const badgeH = Math.max(18, 30 * ky);
-      const badgeY = rowsTop + rows.length * 30 + 10;
+      const names = this.newlyUnlockedNames;
+      const twoLine = names.length > 1;
+      const badgeH = twoLine ? Math.max(30, sm.s(42)) : Math.max(18, 30 * ky);
+      const badgeY = barY - badgeH - sm.s(10);
       ctx.fillStyle = '#DCFCE7';
       ctx.strokeStyle = '#16A34A';
       ctx.lineWidth = sm.lw(1.5);
@@ -14960,17 +14975,26 @@ export class GameCore {
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#15803D';
-      ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(12, 9), 12 * ky))}px sans-serif`;
       ctx.textAlign = 'center';
-      ResourceManager.drawText(ctx, 
-        `🎉 解锁街坊图鉴：${this.newlyUnlockedNames.join('、')}`,
-        sm.cx,
-        badgeY + badgeH * 0.64,
-        rw - sm.s(46)
-      );
+      if (!twoLine) {
+        ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(12, 9), 12 * ky))}px sans-serif`;
+        ResourceManager.drawText(ctx, `🎉 解锁街坊图鉴：${names[0]}`, sm.cx, badgeY + badgeH * 0.62, badgeMaxW);
+      } else {
+        ctx.font = `bold ${Math.max(8, Math.min(sm.font(11, 8.5), 11 * ky))}px sans-serif`;
+        ResourceManager.drawText(ctx, `🎉 解锁 ${names.length} 位新街坊`, sm.cx, badgeY + badgeH * 0.34, badgeMaxW);
+        let namesLine = names.slice(0, 3).join('、');
+        if (ctx.measureText(namesLine).width > badgeMaxW) {
+          namesLine = `${names.slice(0, 2).join('、')} 等 ${names.length} 位`;
+        }
+        if (ctx.measureText(namesLine).width > badgeMaxW) {
+          namesLine = `${names[0]} 等 ${names.length} 位`;
+        }
+        ctx.font = `${Math.max(8, Math.min(sm.font(10, 8), 10 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, namesLine, sm.cx, badgeY + badgeH * 0.72, badgeMaxW);
+      }
     } else if (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode) {
       const badgeH = Math.max(18, 30 * ky);
-      const badgeY = rowsTop + rows.length * 30 + 10;
+      const badgeY = barY - badgeH - sm.s(10);
       ctx.fillStyle = '#FEF3C7';
       ctx.strokeStyle = '#D97706';
       ctx.lineWidth = sm.lw(1.5);
@@ -14985,24 +15009,8 @@ export class GameCore {
         `🔓 已解锁第 ${levelCfg.level + 1} 关 · 难度升级`,
         sm.cx,
         badgeY + badgeH * 0.64,
-        rw - sm.s(46)
+        badgeMaxW
       );
-    }
-
-    if (!hasBadge) {
-      const barMargin = Math.min(rw * 0.22, sm.s(65));
-      const barStep = Math.max(3, sm.s(6));
-      const barH = Math.max(8, 22 * ky);
-      const barY = ry + sm.rh - sm.s(46);
-      ctx.fillStyle = INK;
-      for (let bx = rx + barMargin; bx < rx + rw - barMargin; bx += barStep) {
-        ctx.fillRect(
-          bx,
-          barY,
-          Math.round(bx) % 2 === 0 ? sm.s(3) : sm.s(1.5),
-          barH
-        );
-      }
     }
 
     ctx.save();

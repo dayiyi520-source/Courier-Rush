@@ -586,11 +586,13 @@ export class DrivingSystem {
    * Receives interpolated continuous lane position (0..2) and velocity from GameCore
    * to position the 2.5D scooter and compute turn lean angle.
    */
-  public syncPlayerLane(targetLaneIndex: number, interpolatedLaneIndex: number, laneVelocity: number): void {
+  public syncPlayerLane(targetLaneIndex: number, interpolatedLaneIndex: number, laneVelocity: number, dt: number = 0.016): void {
     this.targetLane = Math.max(0, Math.min(2, targetLaneIndex));
     this.renderLaneX = this.getLaneCenterX(interpolatedLaneIndex, this.playerY);
-    const targetLean = Math.max(-0.26, Math.min(0.26, laneVelocity * 0.042));
-    this.leanAngle = targetLean;
+    const targetLean = Math.max(-0.28, Math.min(0.28, laneVelocity * 0.045));
+    // Damped smoothing prevents visual snapping when transition ends, giving natural motorcycle lean inertia
+    const lerpSpeed = Math.min(1.0, dt * 14);
+    this.leanAngle += (targetLean - this.leanAngle) * lerpSpeed;
   }
 
   public syncCargoSway(offset: number, velocity: number): void {
@@ -789,6 +791,8 @@ export class DrivingSystem {
     const weatherDrag =
       weather === 'sandstorm'
         ? 0.84 - gustPulse * 0.04
+        : weather === 'snowy'
+        ? 0.87 - gustPulse * 0.02
         : weather === 'gale'
         ? 0.89 - gustPulse * 0.025
         : weather === 'rainy'
@@ -799,13 +803,23 @@ export class DrivingSystem {
     const boostDrag =
       weather === 'sandstorm'
         ? 0.90
+        : weather === 'snowy'
+        ? 0.93
         : weather === 'gale'
         ? 0.94
         : weather === 'rainy'
         ? 0.96
         : 1.0;
     const brakeDrag =
-      weather === 'sandstorm' ? 0.92 : weather === 'gale' ? 0.95 : 1.0;
+      weather === 'rainy'
+        ? 1.12
+        : weather === 'snowy'
+        ? 1.06
+        : weather === 'sandstorm'
+        ? 0.92
+        : weather === 'gale'
+        ? 0.95
+        : 1.0;
 
     let targetSpeed = cfg.cruiseSpeed * districtSpeedScale * vehicleSpeedMult * fullMult * weatherDrag;
     if (this.isAccelerating) {
@@ -816,7 +830,9 @@ export class DrivingSystem {
 
     const traction = WEATHER_MODIFIERS[weather].traction;
     const gripFactor = 0.35 + 0.65 * traction;
-    this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 8 * gripFactor);
+    const effectiveGrip =
+      this.isBraking && (weather === 'rainy' || weather === 'snowy') ? gripFactor * 0.56 : gripFactor;
+    this.speed += (targetSpeed - this.speed) * Math.min(1, dt * 8 * effectiveGrip);
     this.trackScrollY += this.speed * dt * 1.45;
 
     // Spawn a route-choice gate pair (two doors, or one when only one order is left).
@@ -1152,10 +1168,10 @@ export class DrivingSystem {
           routeBadge = '[送达·绿线]';
           routeTitleColor = '#15803D';
         } else {
-          routeBorder = '#FACC15';
-          routeGlow = `rgba(250, 204, 21, ${0.35 * glowPulse})`;
-          routeBadge = '[临时揽件]';
-          routeTitleColor = '#D97706';
+          routeBorder = '#4ADE80';
+          routeGlow = `rgba(74, 222, 128, ${0.35 * glowPulse})`;
+          routeBadge = '[送达·顺路]';
+          routeTitleColor = '#15803D';
         }
       }
 
@@ -1296,17 +1312,52 @@ export class DrivingSystem {
         ctx.arc(0, 8, 2, 0, Math.PI * 2);
         ctx.fill();
       } else if (pType === 'fresh' || pName.includes('冷链') || pName.includes('生鲜')) {
-        // Ice cooler container
-        ctx.fillStyle = '#38BDF8';
+        // Ice cooler container with vector frost crystal
+        ctx.fillStyle = '#5DAEE8';
         ctx.strokeStyle = '#3A2111';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.roundRect(-14, -10, 28, 20, 4);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#E0F2FE';
-        ctx.font = 'bold 9px sans-serif';
-        ResourceManager.drawText(ctx, '❄', 0, 4);
+        ctx.fillStyle = '#BFE4FA';
+        ctx.fillRect(-12, -8, 24, 5);
+        ctx.strokeStyle = '#FFFDF5';
+        ctx.lineWidth = 1.8;
+        for (let k = 0; k < 3; k++) {
+          const ang = (k * Math.PI) / 3;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ang) * -5, 2 + Math.sin(ang) * -5);
+          ctx.lineTo(Math.cos(ang) * 5, 2 + Math.sin(ang) * 5);
+          ctx.stroke();
+        }
+      } else if (pType === 'fan' || pName.includes('风扇') || pName.includes('炸锅') || pName.includes('家电')) {
+        // Cel-shaded Floor Fan appliance carton
+        ctx.fillStyle = '#CBD5E1';
+        ctx.strokeStyle = '#3A2111';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-13, -11, 26, 22, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(-11, -9, 22, 4);
+        ctx.fillStyle = '#BAE6FD';
+        ctx.beginPath();
+        ctx.arc(0, 2, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0284C7';
+        for (let b = 0; b < 3; b++) {
+          const a = (b * Math.PI * 2) / 3;
+          ctx.beginPath();
+          ctx.ellipse(Math.cos(a) * 2.8, 2 + Math.sin(a) * 2.8, 2.5, 1.2, a, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#F97316';
+        ctx.beginPath();
+        ctx.arc(0, 2, 1.8, 0, Math.PI * 2);
+        ctx.fill();
       } else if (pType === 'long' || pName.includes('吉他')) {
         // Guitar case
         ctx.fillStyle = '#854D0E';
@@ -1352,7 +1403,7 @@ export class DrivingSystem {
         this.drawNeighborLandmark25D(ctx, sideDir * 78, ent.customerId, ent.door);
       }
       if (transient) {
-        ResourceManager.drawTransientCharacter(ctx, sideX, -2, transient, 0.95);
+        ResourceManager.drawTransientCharacter(ctx, sideX, -2, transient, 0.95, this.elapsedTime);
       } else {
         ResourceManager.drawNeighborCharacter(
           ctx,

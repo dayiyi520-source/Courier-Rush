@@ -41,6 +41,7 @@ import {
   RouteColor,
   PICKUP_MAX_SELECT,
   PARCEL_TEMPLATES,
+  PARCEL_VARIANTS,
   SPECIAL_ORDERS,
   FAMILIARITY_HEARTS,
   FIFTH_CHAPTERS,
@@ -54,6 +55,7 @@ import {
   TOWER_PHYSICS,
   URGENCY_PROFILES,
   VEHICLE_UPGRADES,
+  VehicleClass,
   VehicleUpgrade,
   MountSlotId,
   MOUNT_SLOT_DEFS,
@@ -78,6 +80,7 @@ import { BoundingBox, DrivingSystem, HazardType } from './DrivingSystem';
 import { spriteManager } from './SpriteManager';
 import { GameParticleSystem } from './GameParticleSystem';
 import { viewportAdapter } from './ViewportAdapter';
+import { parcelPhysics, ParcelPhysicsSystem } from './ParcelPhysicsSystem';
 
 export type CoreGameState = 'LOBBY' | 'GARAGE' | 'PICKUP' | 'PACKING' | 'DRIVING' | 'GAMEOVER';
 
@@ -270,7 +273,7 @@ export class RoadRenderer {
 
     this.drawSkyAndArchway(ctx, width, bounds.horizonY, phase, weather, animTime);
     this.drawSidewalks(ctx, width, height, bounds, phase, weather);
-    this.drawRoadSurface(ctx, width, height, bounds, scrollY, phase);
+    this.drawRoadSurface(ctx, width, height, bounds, scrollY, phase, weather);
     this.drawCurbEdges(ctx, height, bounds, scrollY, phase);
     this.drawYellowSideBoundaries(ctx, height, bounds, phase);
     this.drawWhiteDashedLaneMarkings(ctx, height, bounds, scrollY, phase);
@@ -300,6 +303,16 @@ export class RoadRenderer {
         skyGrad.addColorStop(0, '#334155');
         skyGrad.addColorStop(0.55, '#64748B');
         skyGrad.addColorStop(1, '#CBD5E1');
+      }
+    } else if (weather === 'snowy') {
+      if (isNight) {
+        skyGrad.addColorStop(0, '#1E293B');
+        skyGrad.addColorStop(0.55, '#475569');
+        skyGrad.addColorStop(1, '#94A3B8');
+      } else {
+        skyGrad.addColorStop(0, '#64748B');
+        skyGrad.addColorStop(0.5, '#94A3B8');
+        skyGrad.addColorStop(1, '#E2E8F0');
       }
     } else if (weather === 'dusk') {
       if (isNight) {
@@ -371,6 +384,22 @@ export class RoadRenderer {
         ctx.ellipse(cx, cy, 52 * ws, 16 * ws, 0, 0, Math.PI * 2);
         ctx.fill();
       }
+    } else if (weather === 'snowy') {
+      // Veiled pale winter sun + thick drifting snow clouds
+      ctx.fillStyle = isNight ? 'rgba(226, 232, 240, 0.25)' : 'rgba(248, 250, 252, 0.52)';
+      ctx.beginPath();
+      ctx.arc(width * 0.5, horizonY - 42 * ws, 23 * ws, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = isNight ? 'rgba(51, 65, 85, 0.5)' : 'rgba(241, 245, 249, 0.62)';
+      const wrapW = width + 140 * ws;
+      for (let c = 0; c < 5; c++) {
+        const cx = ((c * 102 * ws + animTime * 22 * ws) % wrapW) - 70 * ws;
+        const cy = 24 * ws + (c % 2) * 18 * ws;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 56 * ws, 17 * ws, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (weather === 'sandstorm') {
       // Veiled hazy sun disc + fast-drifting ochre dust banks
       ctx.fillStyle = isNight ? 'rgba(253, 230, 138, 0.28)' : 'rgba(254, 243, 199, 0.48)';
@@ -427,6 +456,8 @@ export class RoadRenderer {
         ? '#FDE68A'
         : weather === 'dusk'
         ? '#FDBA74'
+        : weather === 'snowy'
+        ? '#E2E8F0'
         : isNight
         ? '#F6A56B'
         : '#FFF4CC';
@@ -434,7 +465,9 @@ export class RoadRenderer {
     ctx.strokeRect(archCx - 16.5 * ws, horizonY - 32 * ws, 33 * ws, 32 * ws);
 
     ctx.fillStyle =
-      weather === 'rainy'
+      weather === 'snowy'
+        ? '#CBD5E1'
+        : weather === 'rainy'
         ? '#94A3B8'
         : weather === 'sandstorm'
         ? '#D97706'
@@ -450,6 +483,20 @@ export class RoadRenderer {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    if (weather === 'snowy') {
+      // Fresh snow cap resting on the Paifang eaves
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.moveTo(archCx - 44.5 * ws, horizonY - 43 * ws);
+      ctx.lineTo(archCx, horizonY - 67.5 * ws);
+      ctx.lineTo(archCx + 44.5 * ws, horizonY - 43 * ws);
+      ctx.lineTo(archCx + 38 * ws, horizonY - 41 * ws);
+      ctx.lineTo(archCx, horizonY - 61 * ws);
+      ctx.lineTo(archCx - 38 * ws, horizonY - 41 * ws);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   private drawSidewalks(
@@ -465,7 +512,11 @@ export class RoadRenderer {
     const padX = 48 * viewportAdapter.worldScale;
 
     ctx.fillStyle =
-      weather === 'rainy'
+      weather === 'snowy'
+        ? isNight
+          ? '#4B556B'
+          : '#E2E8F0'
+        : weather === 'rainy'
         ? isNight
           ? '#434663'
           : '#A8ABB0'
@@ -503,7 +554,8 @@ export class RoadRenderer {
     height: number,
     bounds: RoadPerspectiveBounds,
     scrollY: number,
-    phase: DistrictPhase
+    phase: DistrictPhase,
+    weather: WeatherType = 'sunny'
   ): void {
     const isNight = phase === 'phase2';
     const { horizonY, roadTopLeft, roadTopRight, roadBotLeft, roadBotRight } = bounds;
@@ -526,6 +578,14 @@ export class RoadRenderer {
       : '#9C968F';
     ctx.fill();
     ctx.clip();
+
+    if (weather === 'rainy') {
+      ctx.fillStyle = isNight ? 'rgba(15, 23, 42, 0.22)' : 'rgba(30, 41, 59, 0.14)';
+      ctx.fillRect(roadBotLeft, horizonY, roadBotRight - roadBotLeft, height - horizonY);
+    } else if (weather === 'snowy') {
+      ctx.fillStyle = isNight ? 'rgba(148, 163, 184, 0.14)' : 'rgba(226, 232, 240, 0.18)';
+      ctx.fillRect(roadBotLeft, horizonY, roadBotRight - roadBotLeft, height - horizonY);
+    }
 
     const ws = viewportAdapter.worldScale;
     // Tile cached offscreen asphalt grain
@@ -824,6 +884,8 @@ export interface DrivingHUDData {
   phase: DistrictPhase;
   weather: WeatherType;
   roadTraction: number;
+  activePerks?: string[];
+  synergyDashTimer?: number;
   width?: number;
   topPad?: number;
 }
@@ -1085,6 +1147,8 @@ export class HUDManager {
     const weatherIcon =
       data.weather === 'rainy'
         ? '🌧'
+        : data.weather === 'snowy'
+        ? '❄'
         : data.weather === 'gale'
         ? '🌬'
         : data.weather === 'sandstorm'
@@ -1098,6 +1162,8 @@ export class HUDManager {
       ? '#FEE2E2'
       : data.weather === 'rainy'
       ? '#DBEAFE'
+      : data.weather === 'snowy'
+      ? '#E0F2FE'
       : data.weather === 'gale'
       ? '#CCFBF1'
       : data.weather === 'sandstorm'
@@ -1118,6 +1184,8 @@ export class HUDManager {
       ? '#DC2626'
       : data.weather === 'rainy'
       ? '#0369A1'
+      : data.weather === 'snowy'
+      ? '#0284C7'
       : data.weather === 'gale'
       ? '#0F766E'
       : data.weather === 'sandstorm'
@@ -1192,6 +1260,49 @@ export class HUDManager {
         ctx.font = `bold ${vp.font(10, 8.5)}px sans-serif`;
         ctx.textAlign = 'center';
         ResourceManager.drawText(ctx, `🧋 保鲜 ${data.freshTimer.toFixed(0)}s`, stickerX + stickerW * 0.5, sy + stickerH * 0.52);
+        sy += vp.s(25);
+      }
+      if (data.synergyDashTimer && data.synergyDashTimer > 0) {
+        this.drawLogisticsTicket(ctx, stickerX, sy, stickerW, stickerH, '#BAE6FD', 0);
+        ctx.fillStyle = '#0284C7';
+        ctx.font = `900 ${vp.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ResourceManager.drawText(ctx, `⚡ 氮气 ${data.synergyDashTimer.toFixed(1)}s`, stickerX + stickerW * 0.5, sy + stickerH * 0.52);
+        sy += vp.s(24);
+      }
+      if (data.activePerks && data.activePerks.length > 0) {
+        const shownPerks = data.activePerks.slice(0, 3);
+        for (const perk of shownPerks) {
+          this.drawLogisticsTicket(ctx, stickerX, sy, stickerW, vp.s(19), '#FEF9C3', 0);
+          ctx.fillStyle = '#854D0E';
+          ctx.font = `bold ${vp.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.textAlign = 'center';
+          ResourceManager.drawText(ctx, perk, stickerX + stickerW * 0.5, sy + vp.s(9.8), stickerW - vp.s(8));
+          sy += vp.s(22);
+        }
+      }
+    } else if ((data.synergyDashTimer && data.synergyDashTimer > 0) || (data.activePerks && data.activePerks.length > 0)) {
+      let sy = topPad + vp.s(95);
+      const stickerW = vp.s(96);
+      const stickerX = vp.stageRight - vp.s(10) - stickerW;
+      if (data.synergyDashTimer && data.synergyDashTimer > 0) {
+        this.drawLogisticsTicket(ctx, stickerX, sy, stickerW, vp.s(21), '#BAE6FD', 0);
+        ctx.fillStyle = '#0284C7';
+        ctx.font = `900 ${vp.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ResourceManager.drawText(ctx, `⚡ 氮气 ${data.synergyDashTimer.toFixed(1)}s`, stickerX + stickerW * 0.5, sy + vp.s(10.8));
+        sy += vp.s(24);
+      }
+      if (data.activePerks && data.activePerks.length > 0) {
+        const shownPerks = data.activePerks.slice(0, 3);
+        for (const perk of shownPerks) {
+          this.drawLogisticsTicket(ctx, stickerX, sy, stickerW, vp.s(19), '#FEF9C3', 0);
+          ctx.fillStyle = '#854D0E';
+          ctx.font = `bold ${vp.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.textAlign = 'center';
+          ResourceManager.drawText(ctx, perk, stickerX + stickerW * 0.5, sy + vp.s(9.8), stickerW - vp.s(8));
+          sy += vp.s(22);
+        }
       }
     }
 
@@ -1400,6 +1511,8 @@ export class ObstacleManager {
         ? 0.88
         : weather === 'rainy'
         ? 0.9
+        : weather === 'snowy'
+        ? 0.92
         : weather === 'sandstorm'
         ? 0.9
         : weather === 'gale'
@@ -1490,7 +1603,7 @@ export class ObstacleManager {
     };
   }
 
-  private pickFairLane(protectedLane?: LanePosition | null): LanePosition {
+  private pickFairLane(protectedLane?: LanePosition | null, reservedLanes?: LanePosition[]): LanePosition {
     const ws = viewportAdapter.worldScale;
     const blockedNearHorizon = new Set<LanePosition>();
     this.pool.forEachActive((obs) => {
@@ -1500,6 +1613,11 @@ export class ObstacleManager {
     });
     if (protectedLane !== undefined && protectedLane !== null) {
       blockedNearHorizon.add(protectedLane);
+    }
+    if (reservedLanes && reservedLanes.length > 0) {
+      for (const rl of reservedLanes) {
+        blockedNearHorizon.add(rl);
+      }
     }
     const allLanes: LanePosition[] = [-1, 0, 1];
     const available = allLanes.filter((l) => !blockedNearHorizon.has(l));
@@ -1518,16 +1636,24 @@ export class ObstacleManager {
   ): ObstacleKind {
     if (traffic) {
       const w = { ...traffic.weights };
-      if (weather === 'rainy') w.puddle *= 1.65;
-      else if (weather === 'sandstorm') w.cone *= 1.35;
+      // Ensure basic road obstacles have healthy minimum weights if missing
+      if (w.cone === undefined || w.cone === 0) w.cone = 0.18;
+      if (w.speed_bump === undefined || w.speed_bump === 0) w.speed_bump = 0.22;
+      if (w.puddle === undefined || w.puddle === 0) w.puddle = 0.16;
+
+      if (weather === 'rainy') w.puddle *= 1.9;
+      else if (weather === 'snowy') {
+        w.speed_bump *= 1.3;
+        w.puddle *= 1.25;
+      } else if (weather === 'sandstorm') w.cone *= 1.35;
       else if (weather === 'dusk') w.pedestrian *= 1.3;
 
-      const entries = (Object.keys(w) as ObstacleKind[]).filter((k) => w[k] > 0);
-      const total = entries.reduce((sum, k) => sum + w[k], 0);
+      const entries = (Object.keys(w) as ObstacleKind[]).filter((k) => (w[k] ?? 0) > 0);
+      const total = entries.reduce((sum, k) => sum + (w[k] ?? 0), 0);
       if (total > 0) {
         let roll = this.rng() * total;
         for (const k of entries) {
-          roll -= w[k];
+          roll -= w[k] ?? 0;
           if (roll <= 0) return k;
         }
         return entries[entries.length - 1];
@@ -1536,26 +1662,38 @@ export class ObstacleManager {
 
     const r = this.rng();
     if (weather === 'rainy') {
-      if (r < 0.2) return 'pedestrian';
+      if (r < 0.16) return 'pedestrian';
+      if (r < 0.30) return 'dog';
+      if (r < 0.46) return 'speed_bump';
+      if (r < 0.62) return 'cone';
+      return 'puddle';
+    }
+    if (weather === 'snowy') {
+      if (r < 0.22) return 'pedestrian';
       if (r < 0.38) return 'dog';
-      if (r < 0.58) return 'speed_bump';
+      if (r < 0.60) return 'speed_bump';
+      if (r < 0.80) return 'cone';
       return 'puddle';
     }
     if (weather === 'sandstorm') {
-      if (r < 0.26) return 'pedestrian';
-      if (r < 0.5) return 'dog';
-      if (r < 0.88) return 'speed_bump';
+      if (r < 0.22) return 'pedestrian';
+      if (r < 0.42) return 'dog';
+      if (r < 0.68) return 'cone';
+      if (r < 0.84) return 'speed_bump';
       return 'puddle';
     }
     if (weather === 'dusk') {
-      if (r < 0.36) return 'pedestrian';
-      if (r < 0.66) return 'dog';
-      if (r < 0.86) return 'speed_bump';
+      if (r < 0.28) return 'pedestrian';
+      if (r < 0.48) return 'dog';
+      if (r < 0.66) return 'speed_bump';
+      if (r < 0.82) return 'slow_cart';
       return 'puddle';
     }
-    if (r < 0.28) return 'pedestrian';
-    if (r < 0.54) return 'dog';
-    if (r < 0.77) return 'speed_bump';
+    if (r < 0.22) return 'pedestrian';
+    if (r < 0.42) return 'cone';
+    if (r < 0.58) return 'dog';
+    if (r < 0.74) return 'speed_bump';
+    if (r < 0.88) return 'slow_cart';
     return 'puddle';
   }
 
@@ -1565,10 +1703,11 @@ export class ObstacleManager {
     forceLane?: LanePosition,
     weather: WeatherType = 'sunny',
     traffic?: LevelTrafficProfile,
-    protectedLane?: LanePosition | null
+    protectedLane?: LanePosition | null,
+    reservedLanes?: LanePosition[]
   ): ObstacleInstance {
     const obs = this.pool.acquire();
-    const lane = forceLane !== undefined ? forceLane : this.pickFairLane(protectedLane);
+    const lane = forceLane !== undefined ? forceLane : this.pickFairLane(protectedLane, reservedLanes);
     const type: ObstacleKind = forceType ?? this.pickWeightedType(weather, traffic);
 
     obs.type = type;
@@ -1614,7 +1753,8 @@ export class ObstacleManager {
     phase: DistrictPhase,
     weather: WeatherType,
     traffic?: LevelTrafficProfile,
-    protectedLane?: LanePosition | null
+    protectedLane?: LanePosition | null,
+    reservedLanes?: LanePosition[]
   ): void {
     this.elapsedTime += dt;
 
@@ -1627,10 +1767,11 @@ export class ObstacleManager {
       this.spawnTimer -= dt;
       if (this.spawnTimer <= 0) {
         const jitter = 0.85 + this.rng() * 0.34;
-        const first = this.spawnObstacle(this.horizonY + 8 * ws, undefined, undefined, weather, traffic, protectedLane);
+        const first = this.spawnObstacle(this.horizonY + 8 * ws, undefined, undefined, weather, traffic, protectedLane, reservedLanes);
 
-        // Composite road formation (Lv4+): pair two hazards across separate lanes while always leaving >=1 free lane!
-        if (traffic && traffic.compositeChance > 0 && this.rng() < traffic.compositeChance) {
+        // Composite road formation: pair two hazards across separate lanes while strictly leaving >=1 free passable escape lane!
+        const compositeOdds = traffic?.compositeChance ?? 0.12;
+        if (compositeOdds > 0 && this.rng() < compositeOdds) {
           const allLanes: LanePosition[] = [-1, 0, 1];
           const nearLanes = new Set<LanePosition>([first.lane]);
           this.pool.forEachActive((o) => {
@@ -1638,6 +1779,9 @@ export class ObstacleManager {
           });
           if (protectedLane !== undefined && protectedLane !== null) {
             nearLanes.add(protectedLane);
+          }
+          if (reservedLanes && reservedLanes.length > 0) {
+            for (const rl of reservedLanes) nearLanes.add(rl);
           }
           // Only add a 2nd lane hazard if at least 1 of the 3 lanes remains completely free!
           if (nearLanes.size < 2) {
@@ -1654,14 +1798,14 @@ export class ObstacleManager {
                     ? 'slow_cart'
                     : 'puddle'
                   : 'cone';
-              const allowCompanion = (traffic.weights[companionType] ?? 0) > 0;
               this.spawnObstacle(
                 this.horizonY + 18 * ws,
-                allowCompanion ? companionType : undefined,
+                companionType,
                 secondLane,
                 weather,
                 traffic,
-                protectedLane
+                protectedLane,
+                reservedLanes
               );
             }
           }
@@ -2883,9 +3027,21 @@ interface WeatherSandCloud {
   phase: number;
 }
 
+interface WeatherSnowflake {
+  x: number;
+  y: number;
+  r: number;
+  vx: number;
+  vy: number;
+  phase: number;
+  alpha: number;
+  depth: number;
+}
+
 /**
  * Dynamic Atmospheric WeatherEffectLayer for Old Street & Night Market / CBD runs.
  * Renders rain overlays + screen-space splatter ripples + optical mist blur + thunder,
+ * snowstorm blizzard fog curtain + visibility vignette + layered falling snowflakes,
  * sandstorm billowing dust-curtains + grit streaks + visibility blur masks,
  * gale crosswind ribbons + tumbling leaves, dusk sunbeams, and crosswind/traction physics.
  */
@@ -2898,6 +3054,7 @@ export class WeatherEffectLayer {
   private readonly lensDrops: WeatherLensDrop[] = [];
   private readonly screenSplatters: WeatherScreenSplatter[] = [];
   private readonly sandClouds: WeatherSandCloud[] = [];
+  private readonly snowflakes: WeatherSnowflake[] = [];
   private elapsedTime: number = 0;
   private splashTimer: number = 0;
   private splatterTimer: number = 0;
@@ -2915,6 +3072,18 @@ export class WeatherEffectLayer {
         len: 13 + (i % 4) * 5,
         speed: 480 + (i % 5) * 65,
         depth: i % 2 === 0 ? 1.0 : 0.65,
+      });
+    }
+    for (let i = 0; i < 68; i++) {
+      this.snowflakes.push({
+        x: (i * 53) % 410,
+        y: (i * 79) % 690,
+        r: 1.8 + (i % 4) * 0.95,
+        vx: -14 + (i % 5) * 7,
+        vy: 82 + (i % 5) * 24,
+        phase: i * 0.63,
+        alpha: 0.45 + (i % 4) * 0.14,
+        depth: i % 3 === 0 ? 1.15 : i % 3 === 1 ? 0.85 : 0.58,
       });
     }
     for (let i = 0; i < 18; i++) {
@@ -3029,9 +3198,12 @@ export class WeatherEffectLayer {
     const duskColors = ['#FDE047', '#FB923C', '#FDBA74', '#FEF08A'];
     const nightColors = ['#FDE047', '#FB923C', '#38BDF8', '#E879F9'];
     const sandColors = ['#FDE68A', '#F59E0B', '#D97706', '#FEF3C7'];
+    const snowColors = ['#FFFFFF', '#E0F2FE', '#BAE6FD', '#F1F5F9'];
     const dayColors = ['#FFF8DC', '#FDE68A', '#FDBA74'];
     const palette =
-      weather === 'sandstorm'
+      weather === 'snowy'
+        ? snowColors
+        : weather === 'sandstorm'
         ? sandColors
         : weather === 'dusk'
         ? duskColors
@@ -3046,12 +3218,16 @@ export class WeatherEffectLayer {
           ? -115 - (i % 4) * 24
           : weather === 'gale'
           ? -72 - (i % 4) * 18
+          : weather === 'snowy'
+          ? -24 - (i % 4) * 10
           : weather === 'rush_hour'
           ? -38 - (i % 4) * 14
           : -14 - (i % 3) * 8;
       m.vy =
         weather === 'rainy'
           ? 40 + (i % 3) * 15
+          : weather === 'snowy'
+          ? 34 + (i % 3) * 12
           : weather === 'sandstorm'
           ? 28 + (i % 3) * 14
           : 16 + (i % 3) * 10;
@@ -3069,6 +3245,9 @@ export class WeatherEffectLayer {
     }
     if (weather === 'rush_hour') {
       return this.windGust * 32 * canyonMult * blend;
+    }
+    if (weather === 'snowy') {
+      return this.windGust * 28 * canyonMult * blend;
     }
     if (weather === 'rainy') {
       return this.windGust * 24 * canyonMult * blend;
@@ -3091,13 +3270,13 @@ export class WeatherEffectLayer {
 
   public getRoadTraction(phase: DistrictPhase, weather: WeatherType, wetSlipTimer: number): number {
     let traction = WEATHER_MODIFIERS[weather].traction;
-    if (phase === 'phase2' && (weather === 'rainy' || weather === 'sandstorm')) {
+    if (phase === 'phase2' && (weather === 'rainy' || weather === 'snowy' || weather === 'sandstorm')) {
       traction -= 0.04;
     }
     if (wetSlipTimer > 0) {
-      traction -= 0.22 * Math.min(1, wetSlipTimer);
+      traction -= 0.24 * Math.min(1, wetSlipTimer);
     }
-    return Math.max(0.36, Math.min(1.0, traction));
+    return Math.max(0.32, Math.min(1.0, traction));
   }
 
   public update(
@@ -3120,6 +3299,8 @@ export class WeatherEffectLayer {
         ? 1.38
         : weather === 'rush_hour'
         ? 1.15
+        : weather === 'snowy'
+        ? 0.95
         : weather === 'rainy'
         ? 0.9
         : weather === 'dusk'
@@ -3222,6 +3403,20 @@ export class WeatherEffectLayer {
         if (s.life <= 0 || s.y > height + 8 * ws) {
           s.active = false;
         }
+      }
+    }
+
+    if (weather === 'snowy') {
+      for (const sf of this.snowflakes) {
+        const flutter = Math.sin(this.elapsedTime * 2.6 + sf.phase) * 26 * sf.depth;
+        sf.x += (sf.vx + lateralWind * 1.75 * sf.depth + flutter) * dt;
+        sf.y += (sf.vy * sf.depth * (0.72 + speedRatio * 0.42)) * dt;
+        if (sf.y > height + 16 * ws) {
+          sf.y = -12 * ws - Math.random() * 24 * ws;
+          sf.x = Math.random() * (width + 40 * ws) - 20 * ws;
+        }
+        if (sf.x < -28 * ws) sf.x += width + 48 * ws;
+        else if (sf.x > width + 28 * ws) sf.x -= width + 48 * ws;
       }
     }
 
@@ -3345,6 +3540,8 @@ export class WeatherEffectLayer {
         0,
         weather === 'rainy'
           ? 'rgba(56, 189, 248, 0.24)'
+          : weather === 'snowy'
+          ? 'rgba(186, 230, 253, 0.22)'
           : weather === 'sandstorm'
           ? 'rgba(217, 119, 6, 0.22)'
           : 'rgba(251, 146, 60, 0.16)'
@@ -3460,6 +3657,48 @@ export class WeatherEffectLayer {
         ctx.ellipse(s.x, s.y, r, r * 0.38, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
+    } else if (weather === 'snowy') {
+      // Frosted icy sheen + snow-dusted road shoulders & wheel tracks
+      const frostGrad = ctx.createLinearGradient(0, horizonY, 0, height);
+      frostGrad.addColorStop(0, isNight ? 'rgba(226, 232, 240, 0.36)' : 'rgba(248, 250, 252, 0.42)');
+      frostGrad.addColorStop(0.55, isNight ? 'rgba(148, 163, 184, 0.18)' : 'rgba(226, 232, 240, 0.22)');
+      frostGrad.addColorStop(1, isNight ? 'rgba(100, 116, 139, 0.10)' : 'rgba(241, 245, 249, 0.12)');
+      ctx.fillStyle = frostGrad;
+      ctx.fillRect(0, horizonY, width, height - horizonY);
+
+      // Snowbanks clinging along left & right curb shoulders
+      ctx.fillStyle = isNight ? 'rgba(226, 232, 240, 0.45)' : 'rgba(255, 255, 255, 0.72)';
+      ctx.beginPath();
+      ctx.moveTo(roadTopLeft, horizonY);
+      ctx.lineTo(roadTopLeft + 8 * ws, horizonY);
+      ctx.lineTo(roadBotLeft + 26 * ws, height);
+      ctx.lineTo(roadBotLeft, height);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(roadTopRight, horizonY);
+      ctx.lineTo(roadTopRight - 8 * ws, horizonY);
+      ctx.lineTo(roadBotRight - 26 * ws, height);
+      ctx.lineTo(roadBotRight, height);
+      ctx.closePath();
+      ctx.fill();
+
+      // Scrolling frost patches across lanes
+      const loopLen = height - horizonY + 60 * ws;
+      ctx.fillStyle = isNight ? 'rgba(226, 232, 240, 0.16)' : 'rgba(255, 255, 255, 0.26)';
+      for (let i = 0; i < 10; i++) {
+        const rawY = ((i * 68 * ws + scrollY * 0.95) % loopLen) + horizonY - 20 * ws;
+        const t = Math.max(0, Math.min(1, (rawY - horizonY) / Math.max(1, height - horizonY)));
+        const halfW = rb.topHalf + (rb.botHalf - rb.topHalf) * t;
+        const laneBias = ((i % 3) - 1) * 0.62;
+        const sx = width * 0.5 + laneBias * halfW;
+        const sw = (12 + (i % 3) * 6) * (0.4 + 0.7 * t) * ws;
+        const sh = (18 + (i % 2) * 10) * (0.4 + 0.7 * t) * ws;
+        ctx.beginPath();
+        ctx.ellipse(sx, rawY, sw, sh, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     ctx.restore();
@@ -3496,11 +3735,20 @@ export class WeatherEffectLayer {
         0,
         weather === 'rainy'
           ? 'rgba(30, 41, 82, 0.24)'
+          : weather === 'snowy'
+          ? 'rgba(148, 163, 184, 0.26)'
           : weather === 'sandstorm'
           ? 'rgba(120, 53, 15, 0.24)'
           : 'rgba(88, 28, 135, 0.14)'
       );
-      haze.addColorStop(0.5, weather === 'rainy' ? 'rgba(56, 189, 248, 0.08)' : 'rgba(251, 146, 60, 0.10)');
+      haze.addColorStop(
+        0.5,
+        weather === 'rainy'
+          ? 'rgba(56, 189, 248, 0.08)'
+          : weather === 'snowy'
+          ? 'rgba(226, 232, 240, 0.14)'
+          : 'rgba(251, 146, 60, 0.10)'
+      );
       haze.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = haze;
       ctx.fillRect(0, horizonY - 24 * ws, width, hazeH);
@@ -3660,6 +3908,98 @@ export class WeatherEffectLayer {
       }
     }
 
+    if (weather === 'snowy') {
+      // 1. Crisp winter blizzard atmospheric tint
+      ctx.fillStyle = isNight ? `rgba(30, 41, 59, ${0.2 * blend})` : `rgba(226, 232, 240, ${0.18 * blend})`;
+      ctx.fillRect(0, 0, width, height);
+
+      // 2. Dense Blizzard Horizon Fog Curtain (explicitly restricts distant visibility)
+      const fogDepth = 290 * ws;
+      const blizzardPulse = 0.9 + 0.1 * Math.sin(this.elapsedTime * 1.45);
+      const snowFog = ctx.createLinearGradient(0, horizonY - 40 * ws, 0, horizonY + fogDepth);
+      snowFog.addColorStop(
+        0,
+        isNight
+          ? `rgba(203, 213, 225, ${0.72 * blizzardPulse * blend})`
+          : `rgba(248, 250, 252, ${0.84 * blizzardPulse * blend})`
+      );
+      snowFog.addColorStop(
+        0.38,
+        isNight
+          ? `rgba(148, 163, 184, ${0.46 * blizzardPulse * blend})`
+          : `rgba(241, 245, 249, ${0.56 * blizzardPulse * blend})`
+      );
+      snowFog.addColorStop(
+        0.72,
+        isNight
+          ? `rgba(148, 163, 184, ${0.18 * blend})`
+          : `rgba(226, 232, 240, ${0.22 * blend})`
+      );
+      snowFog.addColorStop(1, 'rgba(241, 245, 249, 0)');
+      ctx.fillStyle = snowFog;
+      ctx.fillRect(0, horizonY - 40 * ws, width, fogDepth + 40 * ws);
+
+      // 3. Peripheral Frost & Snow-Blindness Vignette narrowing rider sightline
+      const vigSpan = Math.max(width, height);
+      const snowVig = ctx.createRadialGradient(
+        width * 0.5,
+        height * 0.62,
+        vigSpan * 0.125,
+        width * 0.5,
+        height * 0.58,
+        vigSpan * 0.42
+      );
+      snowVig.addColorStop(0, 'rgba(241, 245, 249, 0)');
+      snowVig.addColorStop(
+        0.62,
+        isNight ? `rgba(148, 163, 184, ${0.20 * blend})` : `rgba(226, 232, 240, ${0.26 * blend})`
+      );
+      snowVig.addColorStop(
+        1,
+        isNight ? `rgba(203, 213, 225, ${0.46 * blend})` : `rgba(248, 250, 252, ${0.56 * blend})`
+      );
+      ctx.fillStyle = snowVig;
+      ctx.fillRect(0, 0, width, height);
+
+      // 4. Layered tumbling snowflakes
+      for (const sf of this.snowflakes) {
+        const a = sf.alpha * blend;
+        const r = sf.r * ws * (0.85 + sf.depth * 0.2);
+        ctx.fillStyle = `rgba(255, 255, 255, ${a})`;
+        ctx.beginPath();
+        ctx.arc(sf.x, sf.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        if (sf.depth > 1.0) {
+          ctx.fillStyle = `rgba(224, 242, 254, ${a * 0.7})`;
+          ctx.beginPath();
+          ctx.arc(sf.x, sf.y, r * 1.45, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 5. Subtle low-visibility warning cue along screen edge
+      const cueAlpha = (0.72 + 0.24 * Math.sin(this.elapsedTime * 3.4)) * blend;
+      ctx.save();
+      ctx.globalAlpha = cueAlpha;
+      const bw = vp.s(112);
+      const bh = vp.s(22);
+      const bx = vp.stageRight - vp.s(14) - bw;
+      const by = Math.round(height * 0.42);
+      ctx.fillStyle = 'rgba(2, 132, 199, 0.84)';
+      ctx.strokeStyle = '#F8FAFC';
+      ctx.lineWidth = vp.lw(1.5);
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, bh * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `bold ${vp.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '❄ 风雪遮目 · 视野受限', bx + bw * 0.5, by + bh * 0.5, bw - vp.s(10));
+      ctx.restore();
+    }
+
     if (weather === 'sandstorm') {
       // 1. Ochre sandstorm atmospheric blur wash + thick horizon dust wall
       const dustHaze = ctx.createLinearGradient(0, 0, 0, height);
@@ -3728,6 +4068,7 @@ export class WeatherEffectLayer {
       weather === 'sandstorm' ||
       weather === 'rush_hour' ||
       weather === 'rainy' ||
+      weather === 'snowy' ||
       isAccelerating ||
       speed > 210;
     if (showWindLines) {
@@ -3738,6 +4079,8 @@ export class WeatherEffectLayer {
           ? 1.15 * blend
           : weather === 'rush_hour'
           ? 1.0 * blend
+          : weather === 'snowy'
+          ? 0.72 * blend
           : weather === 'rainy'
           ? 0.65 * blend
           : isAccelerating
@@ -3752,6 +4095,8 @@ export class WeatherEffectLayer {
         ctx.strokeStyle =
           weather === 'sandstorm'
             ? `rgba(253, 230, 138, ${a})`
+            : weather === 'snowy'
+            ? `rgba(224, 242, 254, ${a})`
             : weather === 'gale'
             ? `rgba(153, 246, 228, ${a})`
             : weather === 'rush_hour' && isNight
@@ -3817,8 +4162,8 @@ export class WeatherEffectLayer {
       }
     }
 
-    // Floating dusk motes, night-market embers, & swirling sand particles
-    if (isNight || weather === 'dusk' || weather === 'rush_hour' || weather === 'sandstorm') {
+    // Floating dusk motes, night-market embers, & swirling sand/snow particles
+    if (isNight || weather === 'dusk' || weather === 'rush_hour' || weather === 'sandstorm' || weather === 'snowy') {
       for (const m of this.motes) {
         const flicker = 0.4 + 0.4 * Math.sin(this.elapsedTime * 3.5 + m.phase);
         ctx.globalAlpha = flicker * (weather === 'rainy' ? 0.45 : weather === 'sandstorm' ? 0.88 : 0.78) * blend;
@@ -3831,7 +4176,7 @@ export class WeatherEffectLayer {
     }
 
     if (traction < 0.6) {
-      const slipAlpha = Math.min(0.28, (0.6 - traction) * 1.35);
+      const slipAlpha = Math.min(0.32, (0.6 - traction) * 1.38);
       const vigSpan = Math.max(width, height);
       const edgeGrad = ctx.createRadialGradient(
         width * 0.5,
@@ -3980,8 +4325,12 @@ export class GameCore {
 
   // Persistent Player Progression
   public coins: number = 280;
+  /** Cumulative coins earned across the player's career (never reduced by spending). */
+  public totalEarnedCoins: number = 0;
   /** Coins credited by the last run (fare total x RUN_COIN_RATE). */
   private lastCoinReward: number = 0;
+  /** Previous rank level when a run triggers a courier rank-up. */
+  private runRankUpFrom: number | null = null;
   public totalDeliveries: number = 0;
   public bestReward: number = 0;
   public currentLevel: number = 1;
@@ -4010,6 +4359,7 @@ export class GameCore {
   public catHijackCount: number = 1;
   public leaderboardTab: 'earnings' | 'tower' | 'single' | 'clean' | 'intact' = 'earnings';
   public showReceiptPoster: boolean = false;
+  public summaryAnimTime: number = 0;
 
   // Subsystems
   public packing: PackingSystem = new PackingSystem();
@@ -4018,6 +4368,7 @@ export class GameCore {
   public obstacleManager: ObstacleManager = new ObstacleManager();
   public suddenEventManager: SuddenEventManager = new SuddenEventManager();
   public hudManager: HUDManager = new HUDManager();
+  public parcelPhysics: ParcelPhysicsSystem = parcelPhysics;
   // 2D Cargo Grid System [row][col]: stores placed parcel ID, '__BLOCKED__', or null when empty
   public cargoGrid: (string | null)[][] = [];
   private currentBlockedCells: { gx: number; gy: number }[] = [];
@@ -4060,6 +4411,8 @@ export class GameCore {
   private lastCollisionHint: number = -99;
   private repairAdUsed: boolean = false;
   private repairOfferTimer: number = 0;
+  private reviveOfferActive: boolean = false;
+  private reviveCountdown: number = 0;
   private adShowing: boolean = false;
 
   // Collision Penalty State (triggered on obstacle bounding-box overlap)
@@ -4101,7 +4454,35 @@ export class GameCore {
     fullLoadBonus: 0,
     totalEstimate: 0,
     hasLongParcel: false,
+    crushedFragileCount: 0,
+    stabilityTier: 'steady',
+    stabilityBonus: 0,
+    heavyLowBonus: false,
+    topHeavy: false,
   };
+  private packingPopups: {
+    text: string;
+    x: number;
+    y: number;
+    color: string;
+    timer: number;
+    maxTimer: number;
+  }[] = [];
+  private bayShakeTimer: number = 0;
+  private bayShakeMax: number = 0.2;
+  private bayShakeMag: number = 0;
+  private bayShakeMode: 'enter' | 'place' | 'error' = 'enter';
+  private parcelPlaceAnims: Map<string, number> = new Map();
+  private runTowerHeavyLow: boolean = false;
+  private runTowerTopHeavy: boolean = false;
+  private runSynergyParcelIds: Set<string> = new Set();
+  private runCantileverParcelIds: Set<string> = new Set();
+  private runCantileverCount: number = 0;
+  private runCrushedFragileIds: Set<string> = new Set();
+  private comTurnAlertCooldown: number = 0;
+  private runFragileShieldCharges: number = 0;
+  private runUrgentTopBonus: boolean = false;
+  private synergyDashTimer: number = 0;
   private runFreightEarned: number = 0;
   private runTipEarned: number = 0;
   private runComboBonus: number = 0;
@@ -4125,6 +4506,7 @@ export class GameCore {
   private newlyUnlockedNames: string[] = [];
   private adBonusClaimed: boolean = false;
   private adPending: boolean = false;
+  public runAdDoubleBonus: number = 0;
 
   // Bullet-time pickup modal during driving
   private pendingPickup: { active: boolean; timer: number; reward: number } = {
@@ -4135,20 +4517,47 @@ export class GameCore {
 
   // Cargo-tower prototype: straps, stability meter, braking pitch, slipping parcel & lost-cargo bookkeeping
   private strapBound: boolean = false;
-  private strapsRemaining: number = 1;
-  private strapsMax: number = 1;
+  private strapsRemaining: number = 2;
+  private strapsMax: number = 2;
+  private strapDailyDate: string = '';
+  private strapBraceTimer: number = 0;
+  private strapSuggestTimer: number = 0;
+  private strapAdModal: {
+    active: boolean;
+    source: 'packing' | 'driving';
+    timer: number;
+    duration: number;
+    cancelRect: { x: number; y: number; w: number; h: number };
+    claimRect: { x: number; y: number; w: number; h: number };
+  } = {
+    active: false,
+    source: 'packing',
+    timer: 0,
+    duration: 5.0,
+    cancelRect: { x: 0, y: 0, w: 0, h: 0 },
+    claimRect: { x: 0, y: 0, w: 0, h: 0 },
+  };
   private towerRisk: number = 0;
   private towerSway: number = 0;
   private towerPitch: number = 0;
   private towerOverPrev: boolean = false;
   private towerBurstCooldown: number = 0;
   private towerDrop: {
-    parcel: ParcelInstance;
-    orderId?: string;
+    items: { parcel: ParcelInstance; orderId?: string }[];
+    totalCount: number;
+    caughtCount: number;
     timer: number;
     caught: boolean;
     side: -1 | 1;
   } | null = null;
+  private counterLeanChallenge: {
+    active: boolean;
+    kind: 'gust' | 'curve';
+    leanDir: -1 | 1;
+    timer: number;
+    maxTimer: number;
+  } = { active: false, kind: 'gust', leanDir: 1, timer: 0, maxTimer: 1.5 };
+  private counterLeanCooldown: number = 0;
   private towerLostCount: number = 0;
   private towerLostPenalty: number = 0;
   private towerCatchCount: number = 0;
@@ -4260,6 +4669,12 @@ export class GameCore {
   private l2BalanceShown: boolean = false;
   /** Short screen flash used by the three-level feedback language. */
   private feedbackFlash = { rgb: '255, 255, 255', timer: 0, max: 0.2 };
+  /** 0.25s bullet-time slow-mo & edge flash when a parcel starts slipping off the tower. */
+  private dropBulletTimer: number = 0;
+  private dropRedEdgeFlash: number = 0;
+  /** Exaggerated top-tower tilt & spring bounce window on turns and speed bumps. */
+  private physicalExaggerateTimer: number = 0;
+  private skidSoundCooldown: number = 0;
   /** Brief hit-stop for the catch recovery animation. */
   private hitStop: number = 0;
   /** True once the player actively taps a tray parcel; gates the mount eligibility hint. */
@@ -4326,13 +4741,44 @@ export class GameCore {
     platform.saveData('weeklyGiftClaimedWeek', '');
   }
 
+  private getActiveGreetingNeighbor(): NeighborProfile | null {
+    const greetingId = platform.loadData<string>('greetingNeighbor', '');
+    const greetingSeen = platform.loadData<boolean>('greetingSeen', true);
+    if (!greetingId || greetingSeen) return null;
+    const gNb = this.neighbors.find((n) => n.id === greetingId);
+    if (!gNb || !this.isNeighborUnlocked(gNb)) return null;
+    return gNb;
+  }
+
   private ensureDailyGreeting(): void {
     const today = todayKey();
-    if (platform.loadData<string>('greetingDay', '') === today) return;
-    const unlocked = this.neighbors.filter(
-      (n) => this.maxUnlockedLevel >= (NEIGHBOR_UNLOCK_LEVEL[n.id] ?? 1)
-    );
-    if (!unlocked.length) return;
+    const savedDay = platform.loadData<string>('greetingDay', '');
+    const savedId = platform.loadData<string>('greetingNeighbor', '');
+    const savedSeen = platform.loadData<boolean>('greetingSeen', true);
+    const unlocked = this.neighbors.filter((n) => this.isNeighborUnlocked(n));
+
+    if (savedDay === today) {
+      if (savedId) {
+        const savedNb = this.neighbors.find((n) => n.id === savedId);
+        if (!savedNb || !this.isNeighborUnlocked(savedNb)) {
+          platform.saveData('greetingDay', '');
+          platform.saveData('greetingNeighbor', '');
+          if (!savedSeen) platform.saveData('greetingSeen', true);
+        } else {
+          return;
+        }
+      } else {
+        return;
+      }
+    }
+
+    if (!unlocked.length) {
+      if (savedId) platform.saveData('greetingNeighbor', '');
+      if (!savedSeen) platform.saveData('greetingSeen', true);
+      if (savedDay) platform.saveData('greetingDay', '');
+      return;
+    }
+
     const pick = unlocked[Math.floor(Math.random() * unlocked.length)];
     platform.saveData('greetingDay', today);
     platform.saveData('greetingNeighbor', pick.id);
@@ -4358,7 +4804,7 @@ export class GameCore {
   }
 
   private hasAnyCodexNotif(): boolean {
-    const greetingUnseen = !platform.loadData<boolean>('greetingSeen', true);
+    const greetingUnseen = this.getActiveGreetingNeighbor() !== null;
     return greetingUnseen || this.neighbors.some((n) => this.neighborGiftClaimable(n));
   }
 
@@ -4381,7 +4827,7 @@ export class GameCore {
     }
     if (coins <= 0) return;
     nb.claimedGifts = [...claimed, ...gifts];
-    this.coins += coins;
+    this.addEarnedCoins(coins);
     this.saveProgress();
     track('neighbor_gift', { neighbor: nb.id, coins, gifts });
     this.showNotice(`收到 ${nb.name} 的礼物 +${coins} 金币`);
@@ -4484,21 +4930,33 @@ export class GameCore {
     if (!spec) return;
     const tpl = PARCEL_TEMPLATES[spec.type];
     const uProf = URGENCY_PROFILES[spec.urgency];
+    const matchedVar =
+      PARCEL_VARIANTS[spec.type].find((v) => v.name === target.favParcel) ??
+      PARCEL_VARIANTS[spec.type][0];
     const cand = candidates[Math.floor(Math.random() * candidates.length)];
     cand.type = spec.type;
     cand.name = tpl.name;
+    cand.colorCategory =
+      spec.urgency === 'express' ? 'red' : spec.urgency === 'priority' ? 'blue' : 'green';
     cand.w = tpl.w;
     cand.h = tpl.h;
     cand.baseFee = tpl.baseFee;
     cand.tip = Math.round(tpl.tip * uProf.tipMult) + uProf.tipFlatBonus;
     cand.urgency = spec.urgency;
     cand.timeoutPenalty = uProf.timeoutPenalty;
+    cand.customPatience = Math.max(
+      9,
+      Math.round(PARCEL_PATIENCE[spec.type] * (matchedVar.patienceMult ?? 1) * uProf.patienceMult)
+    );
     cand.freshTimer = tpl.freshTimer;
     cand.maxFreshTimer = tpl.freshTimer;
     cand.durability = tpl.durability;
     cand.maxDurability = tpl.durability;
     cand.widthPenalty = tpl.widthPenalty;
     cand.weight = tpl.weight ?? 1;
+    cand.variantId = matchedVar.id;
+    cand.variantEmoji = matchedVar.emoji;
+    cand.variantAccent = matchedVar.accent;
     cand.destId = target.id;
     cand.isSpecial = true;
     cand.specialNeighborId = target.id;
@@ -4633,12 +5091,16 @@ export class GameCore {
     this.todayMaxTower = 0;
     this.todayBestTowerUnits = 0;
     this.todayRuns = 0;
+    this.strapDailyDate = todayStr;
+    this.strapsRemaining = Math.max(2, this.strapsRemaining);
     platform.saveData('todayDate', todayStr);
     platform.saveData('todayEarnings', 0);
     platform.saveData('todayDeliveries', 0);
     platform.saveData('todayMaxTower', 0);
     platform.saveData('todayBestTowerUnits', 0);
     platform.saveData('todayRuns', 0);
+    platform.saveData('strapDailyDate', todayStr);
+    platform.saveData('strapsRemaining', this.strapsRemaining);
   }
 
   private loadSave(): void {
@@ -4647,6 +5109,11 @@ export class GameCore {
     this.splashTimer = this.splashDuration;
     this.coins = platform.loadData('coins', 280);
     this.totalDeliveries = platform.loadData('totalDeliveries', 0);
+    const savedEarnedCoins = platform.loadData<number>('totalEarnedCoins', -1);
+    this.totalEarnedCoins =
+      savedEarnedCoins >= 0
+        ? savedEarnedCoins
+        : Math.max(Math.max(0, this.coins - 280), this.totalDeliveries * 18);
     this.bestReward = platform.loadData('bestReward', 0);
     this.currentLevel = Math.max(1, platform.loadData('currentLevel', 1));
     this.maxUnlockedLevel = Math.max(this.currentLevel, platform.loadData('maxUnlockedLevel', 1));
@@ -4699,6 +5166,19 @@ export class GameCore {
       this.todayRuns = platform.loadData('todayRuns', 0);
     }
 
+    // Daily free straps: 2 granted per calendar day; extra earned via rewarded ads persist within the day
+    const savedStrapDate = platform.loadData('strapDailyDate', '');
+    const savedStraps = platform.loadData('strapsRemaining', -1);
+    if (savedStrapDate !== todayStr) {
+      this.strapDailyDate = todayStr;
+      this.strapsRemaining = Math.max(2, typeof savedStraps === 'number' && savedStraps > 0 ? savedStraps : 0);
+      platform.saveData('strapDailyDate', todayStr);
+      platform.saveData('strapsRemaining', this.strapsRemaining);
+    } else {
+      this.strapDailyDate = todayStr;
+      this.strapsRemaining = Math.max(0, typeof savedStraps === 'number' && savedStraps >= 0 ? savedStraps : 2);
+    }
+
     const savedNeighbors = platform.loadData<NeighborProfile[] | null>('neighbors', null);
     if (savedNeighbors && Array.isArray(savedNeighbors)) {
       this.neighbors = INITIAL_NEIGHBORS.map((def) => {
@@ -4724,6 +5204,7 @@ export class GameCore {
   private saveProgress(): void {
     platform.saveData('splashSeen', this.splashSeen);
     platform.saveData('coins', this.coins);
+    platform.saveData('totalEarnedCoins', this.totalEarnedCoins);
     platform.saveData('totalDeliveries', this.totalDeliveries);
     platform.saveData('bestReward', this.bestReward);
     platform.saveData('currentLevel', this.currentLevel);
@@ -4752,6 +5233,8 @@ export class GameCore {
     platform.saveData('tutorialSkipLevels', this.tutorialSkipLevels);
     platform.saveData('failStreak', this.failStreak);
     platform.saveData('failStreakLevel', this.failStreakLevel);
+    platform.saveData('strapDailyDate', this.strapDailyDate || todayKey());
+    platform.saveData('strapsRemaining', this.strapsRemaining);
   }
 
   private getCurrentBox() {
@@ -4819,8 +5302,28 @@ export class GameCore {
     return ACCESSORY_UPGRADES.find((a) => a.id === this.currentAccessoryId) || ACCESSORY_UPGRADES[0];
   }
 
+  private addEarnedCoins(amount: number): void {
+    const delta = Math.max(0, Math.round(amount));
+    if (delta <= 0) return;
+    const prevRank = getRiderRank(this.totalEarnedCoins).current;
+    this.coins += delta;
+    this.totalEarnedCoins += delta;
+    const nextRank = getRiderRank(this.totalEarnedCoins).current;
+    if (nextRank.level > prevRank.level) {
+      if (this.runRankUpFrom === null) {
+        this.runRankUpFrom = prevRank.level;
+      }
+      track('rider_rank_up', {
+        from: prevRank.level,
+        to: nextRank.level,
+        title: nextRank.title,
+        totalEarnedCoins: this.totalEarnedCoins,
+      });
+    }
+  }
+
   private getPlayerShareName(): string {
-    const rank = getRiderRank(this.totalDeliveries).current;
+    const rank = getRiderRank(this.totalEarnedCoins).current;
     return `你·Lv.${rank.level}${rank.title}`;
   }
 
@@ -4975,8 +5478,8 @@ export class GameCore {
     const padX = vm.s(14);
     const muteW = vm.s(36);
     const muteRect = { x: vm.stageRight - padX - muteW, y: topBarY, w: muteW, h: topBarH };
-    const rankNow = getRiderRank(this.totalDeliveries).current;
-    const rankText = `★ Lv.${rankNow.level} ${rankNow.title} · ${this.totalDeliveries}单`;
+    const rankNow = getRiderRank(this.totalEarnedCoins).current;
+    const rankText = `★ Lv.${rankNow.level} ${rankNow.title} · ${this.totalEarnedCoins}币`;
     const estimatedTextW = [...rankText].reduce(
       (sum, ch) => sum + (/[\u4e00-\u9fa5]/.test(ch) ? 11.8 : 6),
       0
@@ -5120,13 +5623,14 @@ export class GameCore {
     };
     const btnH = vm.s(48);
     const btnY = vm.h - vm.botPad - btnH - vm.s(16);
+    const actGap = vm.s(10);
     const rotateW = vm.s(98);
-    const rotateRect = { x: vm.stageLeft + vm.s(20), y: btnY, w: rotateW, h: btnH };
-    const departX = rotateRect.x + rotateW + vm.s(12);
+    const rotateRect = { x: vm.stageLeft + vm.s(14), y: btnY, w: rotateW, h: btnH };
+    const departX = rotateRect.x + rotateW + actGap;
     const departRect = {
       x: departX,
       y: btnY - vm.s(2),
-      w: vm.stageRight - vm.s(20) - departX,
+      w: vm.stageRight - vm.s(14) - departX,
       h: btnH + vm.s(2),
     };
     const trayPanelH = vm.s(70);
@@ -5157,7 +5661,7 @@ export class GameCore {
     }));
     // Dedicated loading-bay card that separates the cargo stage from the street backdrop.
     const stageBottom = (mountH > 0 ? mountY : trayPanelY) - vm.s(12);
-    const baseY = stageBottom - vm.s(24);
+    const baseY = stageBottom - vm.s(30);
     const stageTop = summaryY + summaryH + vm.s(8);
     const availH = Math.max(90, baseY - stageTop - vm.s(30));
     const maxUnitW = Math.floor((vm.stageWidth - vm.s(72)) / Math.max(2, this.packing.towerWidth));
@@ -5215,14 +5719,24 @@ export class GameCore {
     return slots;
   }
 
-  /** Small rear-view window: watch your own tower sway while driving. */
+  /** Extra pickup capacity unlocked by vehicle mounts and larger racks (Lv.5+ only). */
+  private getPickupUpgradeBonus(): number {
+    if (this.currentLevel <= 4) return 0;
+    const veh = this.getCurrentVehicle();
+    const box = this.getCurrentBox();
+    const mountSlots = Math.min(2, veh.frontSlots) + Math.min(2, box.sideSlots) + veh.bedCapacity;
+    const rackBonus = box.id === 'b3' ? 2 : box.id === 'b2' || box.id === 'b1' ? 1 : 0;
+    return mountSlots + rackBonus;
+  }
+
+  /** Small rear-view window: watch your own tower sway, mounts, and live balance gauge while driving. */
   private renderCargoWindow(ctx: CanvasRenderingContext2D): void {
     const dl = this.getDrivingControlsLayout();
     const stack = this.getTowerStack();
-    const w = dl.s(68);
-    const h = dl.s(98);
+    const w = dl.s(72);
+    const h = dl.s(106);
     const x = dl.stageLeft + dl.s(8);
-    const y = dl.topPad + dl.s(250);
+    const y = dl.topPad + dl.s(244);
     const risk = Math.min(1, this.towerRisk);
     const riskColor = risk > 0.7 ? '#DC2626' : risk > 0.4 ? '#D97706' : '#16A34A';
 
@@ -5243,23 +5757,49 @@ export class GameCore {
         ctx.font = `900 ${dl.font(10, 8.5)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, '!', x + w - dl.s(10), y + dl.s(9));
+        ResourceManager.drawText(ctx, this.towerDrop.items.length >= 2 ? '!!' : '!', x + w - dl.s(10), y + dl.s(9));
       }
     }
 
     ctx.fillStyle = '#7C4A21';
-    ctx.font = `900 ${dl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `900 ${dl.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const tempCount = this.hookParcels.length + this.sideParcels.length + this.bedParcels.length;
-    ResourceManager.drawText(ctx, tempCount > 0 ? `货塔+${tempCount}` : '货塔', x + dl.s(7), y + dl.s(9));
+    ResourceManager.drawText(ctx, tempCount > 0 ? `货塔+${tempCount}` : '货塔', x + dl.s(6), y + dl.s(9));
     ctx.fillStyle = riskColor;
     ctx.textAlign = 'right';
-    ResourceManager.drawText(ctx, risk > 0.7 ? '危' : risk > 0.4 ? '晃' : '稳', x + w - dl.s(7), y + dl.s(9));
+    ResourceManager.drawText(ctx, risk > 0.7 ? '危' : risk > 0.4 ? '晃' : '稳', x + w - dl.s(6), y + dl.s(9));
+
+    // Mini spirit-level balance gauge inside rear-view window
+    const liveComNorm = this.getLiveComNorm();
+    const sway = Math.max(-1, Math.min(1, this.towerSway / 12));
+    const bubbleNorm = Math.max(-1, Math.min(1, liveComNorm * 0.75 + sway * 0.45));
+    const lvlW = w - dl.s(14);
+    const lvlH = dl.s(6);
+    const lvlX = x + dl.s(7);
+    const lvlY = y + dl.s(17);
+    ctx.fillStyle = 'rgba(74, 44, 24, 0.14)';
+    ctx.beginPath();
+    ctx.roundRect(lvlX, lvlY, lvlW, lvlH, lvlH * 0.5);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(22, 163, 74, 0.25)';
+    ctx.fillRect(lvlX + lvlW * 0.35, lvlY, lvlW * 0.3, lvlH);
+    const bubbleCol = Math.abs(bubbleNorm) > 0.6 ? '#DC2626' : Math.abs(bubbleNorm) > 0.32 ? '#D97706' : '#16A34A';
+    const bubbleX = lvlX + lvlW * 0.5 + bubbleNorm * (lvlW * 0.5 - dl.s(3.5));
+    ctx.fillStyle = bubbleCol;
+    ctx.beginPath();
+    ctx.arc(bubbleX, lvlY + lvlH * 0.5, dl.s(3.2), 0, Math.PI * 2);
+    ctx.fill();
+    if (Math.abs(liveComNorm) > 0.16 && stack.length > 0) {
+      ctx.fillStyle = Math.abs(liveComNorm) > 0.38 ? '#DC2626' : '#B45309';
+      ctx.font = `bold ${dl.font(7.2, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ResourceManager.drawText(ctx, liveComNorm < 0 ? '⬅偏左' : '偏右➡', x + w * 0.5, y + dl.s(29), w - dl.s(10));
+    }
 
     const baseX = x + w * 0.5;
-    const baseY = y + h - dl.s(13);
-    const sway = Math.max(-1, Math.min(1, this.towerSway / 12));
+    const baseY = y + h - dl.s(14);
     const shown = stack.slice(-6);
     let cursor = 0;
     shown.forEach((p, i) => {
@@ -5302,6 +5842,38 @@ export class GameCore {
       }
       cursor += bh + dl.s(1.4);
     });
+
+    // Mini mounted cargo visuals: side rails, bed boxes, front hook
+    this.sideParcels.slice(0, 2).forEach((sp, i) => {
+      const side = sp.mountKind === 'side_right' ? 1 : sp.mountKind === 'side_left' ? -1 : i % 2 === 0 ? -1 : 1;
+      ctx.fillStyle = '#F5D6A8';
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = dl.lw(1.1);
+      ctx.beginPath();
+      ctx.roundRect(baseX + side * dl.s(19) - dl.s(2.5), baseY - dl.s(22), dl.s(5), dl.s(17), 1.5);
+      ctx.fill();
+      ctx.stroke();
+    });
+    this.bedParcels.slice(0, 4).forEach((bp, i) => {
+      const side = i % 2 === 0 ? -1 : 1;
+      const row = Math.floor(i / 2);
+      ctx.fillStyle = bp.type === 'fragile' ? '#F9B6C4' : '#CBD5E1';
+      ctx.strokeStyle = '#3A2111';
+      ctx.lineWidth = dl.lw(1);
+      ctx.beginPath();
+      ctx.roundRect(baseX + side * dl.s(15) - dl.s(4), baseY - dl.s(7) - row * dl.s(7), dl.s(8), dl.s(6), 1.5);
+      ctx.fill();
+      ctx.stroke();
+    });
+    if (this.hookParcels.length > 0) {
+      ctx.fillStyle = '#CFFAFE';
+      ctx.strokeStyle = '#0891B2';
+      ctx.lineWidth = dl.lw(1.1);
+      ctx.beginPath();
+      ctx.roundRect(x + dl.s(6), baseY - dl.s(7), dl.s(7), dl.s(7), 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     if (shown.length === 0) {
       if (tempCount > 0) {
@@ -5407,14 +5979,34 @@ export class GameCore {
     const boostCx = vm.stageRight - vm.s(54);
     const boostCy = vm.h - vm.botPad - vm.s(142);
     const boostRect = { x: boostCx - boostR, y: boostCy - boostR, w: boostR * 2, h: boostR * 2 };
-    const cruiseY = vm.h - vm.botPad - vm.s(196);
-    const strapBtnX = vm.stageLeft + vm.s(14);
-    const strapBtnY = vm.h - vm.botPad - vm.s(165);
-    const strapRect = { x: strapBtnX, y: strapBtnY, w: vm.s(92), h: vm.s(28) };
-    const repairBtnW = vm.s(154);
-    const repairBtnX = vm.stageRight - vm.s(14) - repairBtnW;
-    const repairBtnY = vm.h - vm.botPad - vm.s(183);
-    const repairRect = { x: repairBtnX, y: repairBtnY, w: repairBtnW, h: vm.s(28) };
+    const cruiseY = vm.h - vm.botPad - vm.s(156);
+    const strapR = vm.s(30);
+    const strapCx = vm.stageLeft + vm.s(48);
+    const strapCy = vm.h - vm.botPad - vm.s(58);
+    const strapBtnX = strapCx - strapR;
+    const strapBtnY = strapCy - strapR;
+    const strapRect = { x: strapBtnX, y: strapBtnY, w: strapR * 2, h: strapR * 2 };
+    const repairBtnW = vm.s(158);
+    const repairBtnX = vm.stageLeft + vm.s(10);
+    const repairBtnY = strapBtnY - vm.s(40);
+    const repairRect = { x: repairBtnX, y: repairBtnY, w: repairBtnW, h: vm.s(32) };
+    const reviveW = Math.min(vm.stageWidth - vm.s(28), vm.s(315));
+    const reviveH = vm.s(210);
+    const reviveX = vm.cx - reviveW * 0.5;
+    const reviveY = Math.max(vm.topPad + vm.s(55), Math.round((vm.h - reviveH) * 0.46));
+    const reviveBtnW = reviveW - vm.s(32);
+    const reviveAcceptRect = {
+      x: reviveX + vm.s(16),
+      y: reviveY + vm.s(104),
+      w: reviveBtnW,
+      h: vm.s(46),
+    };
+    const reviveRejectRect = {
+      x: reviveX + vm.s(16),
+      y: reviveY + vm.s(156),
+      w: reviveBtnW,
+      h: vm.s(38),
+    };
     const pendingW = Math.min(vm.stageWidth - vm.s(28), vm.s(291));
     const pendingH = vm.s(174);
     const pendingX = vm.cx - pendingW * 0.5;
@@ -5434,23 +6026,38 @@ export class GameCore {
     };
     const countdownTop = vm.topPad + Math.min(vm.s(114), vm.safeHeight * 0.14);
     const countdownPanelW = Math.min(vm.stageWidth - vm.s(28), vm.s(315));
-    const countdownPanelH = Math.min(vm.safeHeight - vm.s(90), vm.s(264));
+    const countdownPanelH = Math.max(vm.s(160), Math.min(vm.safeHeight - vm.s(146), vm.s(254)));
     const countdownPanelX = vm.cx - countdownPanelW * 0.5;
-    const countdownPanelY = Math.max(
-      countdownTop + vm.s(64),
-      Math.round((vm.h - countdownPanelH - vm.s(56)) * 0.48)
+    const maxCountdownPanelY = Math.max(countdownTop + vm.s(54), vm.h - vm.botPad - countdownPanelH - vm.s(64));
+    const countdownPanelY = Math.min(
+      maxCountdownPanelY,
+      Math.max(
+        countdownTop + vm.s(60),
+        Math.round((vm.h - countdownPanelH - vm.s(56)) * 0.46)
+      )
     );
     const countdownSkipRect = {
       x: vm.cx - vm.s(89.5),
-      y: countdownPanelY + countdownPanelH + vm.s(10),
+      y: Math.min(countdownPanelY + countdownPanelH + vm.s(10), vm.h - vm.botPad - vm.s(54)),
       w: vm.s(179),
       h: vm.s(46),
     };
-    const targetW = Math.min(vm.stageWidth - vm.s(28), vm.s(327));
-    const targetH = vm.s(32);
+    const hasRightStickers =
+      this.fragileDurability > 0 ||
+      this.freshTimer > 0 ||
+      this.synergyDashTimer > 0 ||
+      this.runSynergyParcelIds.size > 0 ||
+      this.runFragileShieldCharges > 0 ||
+      this.runTowerHeavyLow ||
+      this.runCantileverCount > 0 ||
+      (this.runUrgentTopBonus && this.getActiveLevelConfig().level > 4);
+    const targetW = hasRightStickers
+      ? Math.max(vm.s(190), vm.stageWidth - vm.s(122))
+      : Math.min(vm.stageWidth - vm.s(28), vm.s(300));
+    const targetH = vm.s(27);
     const targetRect = {
-      x: vm.cx - targetW * 0.5,
-      y: vm.topPad + vm.s(204),
+      x: hasRightStickers ? vm.stageLeft + vm.s(10) : vm.cx - targetW * 0.5,
+      y: vm.topPad + vm.s(124),
       w: targetW,
       h: targetH,
     };
@@ -5474,10 +6081,19 @@ export class GameCore {
       cruiseY,
       strapBtnX,
       strapBtnY,
+      strapCx,
+      strapCy,
+      strapR,
       strapRect,
       repairBtnX,
       repairBtnY,
       repairRect,
+      reviveX,
+      reviveY,
+      reviveW,
+      reviveH,
+      reviveAcceptRect,
+      reviveRejectRect,
       pendingX,
       pendingY,
       pendingW,
@@ -5559,6 +6175,7 @@ export class GameCore {
       this.runFestivalReward +
       this.runRatingBonus;
     if (extraBonus > 0) rows.push(['额外奖励', `+¥${extraBonus}`]);
+    if (this.runAdDoubleBonus > 0) rows.push(['🎬 双倍收益', `+¥${this.runAdDoubleBonus}`]);
     if (
       this.runCargoLoss > 0 ||
       this.towerLostCount > 0 ||
@@ -5590,23 +6207,30 @@ export class GameCore {
 
   private getSummaryLayout() {
     const vm = this.getViewportMetrics();
-    const adEnabled = REWARDED_AD_UNIT_ID.length > 0 && !this.adBonusClaimed;
+    const adEnabled = !this.adBonusClaimed;
     const rw = Math.min(vm.stageWidth - vm.s(28), vm.s(315));
     const btnH = vm.s(42);
     const actionH = vm.s(50);
     const gap = vm.s(8);
     const bottomH = adEnabled ? btnH * 2 + actionH + gap * 2 : btnH + actionH + gap * 2;
     const maxRh = Math.max(
-      vm.s(180),
-      vm.safeHeight - vm.topPad - vm.botPad - bottomH - vm.s(24)
+      vm.s(220),
+      vm.safeHeight - vm.topPad - vm.botPad - bottomH - vm.s(22)
     );
     // Compact receipt: height follows the actual row count so there is no dead space.
-    const showBadge = this.levelPassed && !this.isFestivalChallenge && !this.challengeMode;
+    const showBadge =
+      this.newlyUnlockedNames.length > 0 ||
+      (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode);
     const rows = this.getSummaryRows();
     const neighborCard = this.getLastNeighborCard();
-    const neighborH = neighborCard ? vm.s(50) : 0;
-    const causeH = this.settlementCause ? vm.s(38) : 0;
-    const rh = Math.min(vm.s(190 + rows.length * 30 + neighborH + causeH + (showBadge ? 40 : 0) + 56), maxRh);
+    const neighborH = neighborCard ? vm.s(54) : 0;
+    const causeH = this.settlementCause ? vm.s(44) : 0;
+    const rankH = vm.s(44);
+    const badgeSpace = showBadge ? vm.s(this.newlyUnlockedNames.length > 1 ? 46 : 36) : 0;
+    const rh = Math.min(
+      vm.s(176 + rankH + rows.length * 25 + neighborH + causeH + badgeSpace + 48),
+      maxRh
+    );
     const rx = vm.cx - rw * 0.5;
     const ry = Math.max(
       vm.topPad + vm.s(12),
@@ -5651,29 +6275,36 @@ export class GameCore {
 
   private getReceiptPosterLayout() {
     const vm = this.getViewportMetrics();
-    const pw = Math.min(vm.stageWidth - vm.s(24), vm.s(327));
-    const ph = Math.min(vm.safeHeight - vm.s(24), vm.s(488));
-    const px = vm.cx - pw * 0.5;
-    const py = Math.max(
-      vm.topPad + vm.s(12),
-      Math.round((vm.h - vm.botPad - ph) * 0.46)
+    const topReserve = vm.s(38);
+    const btnH = vm.s(40);
+    const btnGapTop = vm.s(12);
+    const botReserve = btnH + btnGapTop + vm.s(10);
+    const availW = vm.stageWidth - vm.s(28);
+    const availH = vm.safeHeight - topReserve - botReserve - vm.s(10);
+    const maxPosterWByH = Math.floor(availH * 0.75);
+    const pw = Math.max(vm.s(216), Math.min(availW, maxPosterWByH, vm.s(336)));
+    const ph = Math.round((pw * 4) / 3);
+    const totalH = topReserve + ph + btnGapTop + btnH;
+    const startY = Math.max(
+      vm.topPad + vm.s(8),
+      Math.round(vm.topPad + (vm.safeHeight - totalH) * 0.5)
     );
+    const px = Math.round(vm.cx - pw * 0.5);
+    const py = startY + topReserve;
+    const closeSize = vm.s(28);
     const closeRect = {
-      x: px + pw - vm.s(36),
-      y: py + vm.s(10),
-      w: vm.s(26),
-      h: vm.s(26),
+      x: px + pw - closeSize,
+      y: py - closeSize - vm.s(8),
+      w: closeSize,
+      h: closeSize,
     };
-    const btnPad = vm.s(14);
-    const btnGap = vm.s(8);
-    const btnH = Math.min(vm.s(46), Math.max(vm.s(34), ph * 0.095));
-    const btnY = py + ph - btnH - vm.s(16);
-    const innerW = pw - btnPad * 2 - btnGap;
-    const shareW = Math.round(innerW * 0.635);
-    const saveW = innerW - shareW;
-    const shareBtnRect = { x: px + btnPad, y: btnY, w: shareW, h: btnH };
-    const saveBtnRect = { x: px + btnPad + shareW + btnGap, y: btnY, w: saveW, h: btnH };
-    const shareRect = { x: px + btnPad, y: btnY, w: pw - btnPad * 2, h: btnH };
+    const btnGap = vm.s(10);
+    const btnY = py + ph + btnGapTop;
+    const shareW = Math.round((pw - btnGap) * 0.56);
+    const saveW = pw - btnGap - shareW;
+    const shareBtnRect = { x: px, y: btnY, w: shareW, h: btnH };
+    const saveBtnRect = { x: px + shareW + btnGap, y: btnY, w: saveW, h: btnH };
+    const shareRect = { x: px, y: btnY, w: pw, h: btnH };
     return { ...vm, px, py, pw, ph, closeRect, shareRect, shareBtnRect, saveBtnRect };
   }
 
@@ -5921,7 +6552,7 @@ export class GameCore {
       }
       const bonus = dailySystem.claimSignInDouble();
       if (bonus > 0) {
-        this.coins += bonus;
+        this.addEarnedCoins(bonus);
         this.saveProgress();
         track('signin_double', { reward: bonus });
         this.showNotice(`签到双倍 +${bonus} 金币`);
@@ -6098,7 +6729,7 @@ export class GameCore {
         return { text: '挑 2 件 · 最上面那件先送', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
       }
       if (level === 3) {
-        return { text: '风扇重、文件轻 · 两件都选上', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
+        return { text: '电扇重、信件轻 · 两件都选上', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
       }
       if (level === 4) {
         return { text: '挑 2 件 · 双门 2 选 1 + 送达 1 个临时单', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
@@ -6132,7 +6763,9 @@ export class GameCore {
         return { text: '② 点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
       }
       if (level === 2) {
-        if (!this.strapBound) return { text: '先点右上「绑带」稳住货塔', y: pk.coachY, target: strapTarget };
+        if (!this.strapBound && this.strapsRemaining > 0) {
+          return { text: '先点右上「绑带」稳住货塔', y: pk.coachY, target: strapTarget };
+        }
         if (this.packing.placed.length === 0) {
           return { text: '把包裹叠上货架', y: pk.stageTop + pk.s(84), target: trayTarget };
         }
@@ -6140,10 +6773,10 @@ export class GameCore {
       }
       if (level === 3) {
         if (this.packing.placed.length === 0) {
-          return { text: '先把风扇放底层', y: pk.stageTop + pk.s(84), target: trayTarget };
+          return { text: '先把电扇放底层', y: pk.stageTop + pk.s(84), target: trayTarget };
         }
         if (this.packing.placed.length < 2) {
-          return { text: '再把文件叠在上面', y: pk.stageTop + pk.s(84), target: trayTarget };
+          return { text: '再把信件叠在上面', y: pk.stageTop + pk.s(84), target: trayTarget };
         }
         return { text: '重的在底、轻的在顶 · 出发', y: pk.btnY - pk.s(38), target: departTarget };
       }
@@ -6392,8 +7025,9 @@ export class GameCore {
       this.failStreak = 0;
       this.failStreakLevel = this.currentLevel;
     }
+    this.runRankUpFrom = null;
     const acc = this.getCurrentAccessory();
-    const rank = getRiderRank(this.totalDeliveries).current;
+    const rank = getRiderRank(this.totalEarnedCoins).current;
     const levelCfg = this.getActiveLevelConfig();
     const bandStart = levelCfg.level >= 5 && (levelCfg.level - 5) % 5 === 0;
     this.focusTipBanner = null;
@@ -6416,14 +7050,20 @@ export class GameCore {
       levelCfg,
       levelCfg.mechanics.urgency,
       this.dailyRng ?? Math.random,
-      this.runDestinationPool.map((n) => n.id)
+      this.runDestinationPool.map((n) => n.id),
+      this.getPickupUpgradeBonus()
     );
     this.applySpecialOrder(levelCfg);
     const festivalDef = getFestivalById(festival);
     if (festivalDef?.parcelNames) {
       for (const parcel of this.pickup.candidates) {
         const themed = festivalDef.parcelNames[parcel.type];
-        if (themed) parcel.name = themed;
+        if (themed) {
+          parcel.name = themed;
+          const baseVar = PARCEL_VARIANTS[parcel.type][0];
+          parcel.variantId = themed === '新年贺卡' ? 'letter' : baseVar.id;
+          parcel.variantAccent = baseVar.accent;
+        }
       }
     }
     if (festival) {
@@ -6444,9 +7084,8 @@ export class GameCore {
       this.currentBoxId === 'b3' ||
       this.currentAccessoryId === 'a2' ||
       this.currentAccessoryId === 'a3'
-        ? 2
-        : 1;
-    this.strapsRemaining = this.strapsMax;
+        ? 3
+        : 2;
     this.state = 'PICKUP';
     platform.playSound('tap');
   }
@@ -6467,6 +7106,9 @@ export class GameCore {
     }
     // Option A: packing is a side-view tower, not a 2D grid.
     this.packing.loadTower(chosen, box.towerWidth, box.towerHeight);
+    this.packingPopups = [];
+    this.parcelPlaceAnims.clear();
+    this.triggerBayMicroShake('enter', 5.0);
     this.packingTrayTouched = false;
     this.currentBlockedCells = [];
     this.packingTime = this.challengeMode ? 30 : -1;
@@ -6478,24 +7120,76 @@ export class GameCore {
     platform.playSound('tap');
   }
 
-  /** Limited bungee straps (1-2 per run): prevents drops & calms sway at the cost of slight wind drag. */
+  /** Daily free bungee straps (2/day, refill +2 via rewarded ad): toggle pre-trip binding or open ad when empty. */
   private toggleStrap(): void {
     if (!this.getActiveLevelConfig().mechanics.strap) return;
     if (this.strapBound) {
-      this.showNotice('货塔已用弹力带绑紧，稳稳出发！');
+      this.strapBound = false;
+      this.strapsRemaining++;
+      this.saveProgress();
       platform.playSound('tap');
+      this.showNotice(`已解开绑带（留存${this.strapsRemaining}条路上急用）`);
       return;
     }
     if (this.strapsRemaining <= 0) {
-      this.showNotice('这一趟绑带已经用完啦');
-      platform.playSound('tap');
+      this.openStrapRewardedAd('packing');
       return;
     }
     this.strapBound = true;
     this.strapsRemaining--;
+    this.saveProgress();
     platform.playSound('tape');
     platform.playSound('seal');
-    this.showNotice(`绑带绑紧！（余${this.strapsRemaining}条备用）`);
+    this.showNotice(`绑带绑紧！可挡1次重撞保货（车速-7%，余${this.strapsRemaining}条备用）`);
+  }
+
+  /** Opens rewarded ad (native WX video when configured, or in-canvas pause modal) to earn +2 straps. */
+  private openStrapRewardedAd(source: 'packing' | 'driving'): void {
+    if (this.adShowing || this.strapAdModal.active) return;
+    this.holdBrakePointer = false;
+    this.holdAccelPointer = false;
+    this.pointerDown = false;
+    this.adShowing = true;
+    track('ad_request', { placement: `strap_${source}`, level: this.getActiveLevelConfig().level });
+    if (REWARDED_AD_UNIT_ID && platform.isMiniGame()) {
+      platform.showRewardedAd(REWARDED_AD_UNIT_ID, (ok) => {
+        this.adShowing = false;
+        track('ad_result', { placement: `strap_${source}`, ok });
+        if (!ok) {
+          this.showNotice('广告未完成，未获得绑带');
+          return;
+        }
+        this.grantStrapAdReward(source);
+      });
+      return;
+    }
+    this.strapAdModal.active = true;
+    this.strapAdModal.source = source;
+    this.strapAdModal.duration = 5.0;
+    this.strapAdModal.timer = 5.0;
+    platform.playSound('tap');
+  }
+
+  private grantStrapAdReward(source: 'packing' | 'driving'): void {
+    this.strapsRemaining += 2;
+    this.saveProgress();
+    platform.playSound('upgrade');
+    platform.vibrateShort();
+    if (source === 'driving' && this.state === 'DRIVING' && !this.strapBound && this.getActiveLevelConfig().mechanics.strap) {
+      this.bindSpareStrapInRun();
+      return;
+    }
+    this.showNotice(`🎁 观看完成！获得绑带 ×2（当前共${this.strapsRemaining}条）`);
+  }
+
+  private triggerDrivingStrapAction(): void {
+    if (this.adShowing || this.strapAdModal.active) return;
+    if (!this.getActiveLevelConfig().mechanics.strap || this.strapBound) return;
+    if (this.strapsRemaining > 0) {
+      this.bindSpareStrapInRun();
+    } else {
+      this.openStrapRewardedAd('driving');
+    }
   }
 
   /**
@@ -6709,7 +7403,7 @@ export class GameCore {
     }
     if (this.tutorialActive()) {
       const lv = this.getActiveLevelConfig().level;
-      if (lv === 2 && !this.strapBound) {
+      if (lv === 2 && !this.strapBound && this.strapsRemaining > 0) {
         this.showNotice('第2关先点右上「绑带」稳住货塔');
         return;
       }
@@ -6741,7 +7435,7 @@ export class GameCore {
       this.weatherSchedule = templates[Math.floor(Math.random() * templates.length)];
       this.weatherStageIdx = 0;
       this.weather = this.weatherSchedule[0];
-      this.weatherCycleTimer = 13.5;
+      this.weatherCycleTimer = 10.5;
       this.rainWakeTimer = 0;
       this.weatherAlert = this.buildWeatherAlert(this.weather);
     } else {
@@ -6827,9 +7521,15 @@ export class GameCore {
     this.runCargoLoss = 0;
     this.repairAdUsed = false;
     this.repairOfferTimer = 0;
+    this.reviveOfferActive = false;
+    this.reviveCountdown = 0;
+    this.runAdDoubleBonus = 0;
     this.adShowing = false;
+    this.strapAdModal.active = false;
 
     // Cargo-tower prototype run state
+    this.strapBraceTimer = 0;
+    this.strapSuggestTimer = 0;
     this.towerRisk = 0;
     this.towerSway = 0;
     this.towerPitch = 0;
@@ -6839,6 +7539,9 @@ export class GameCore {
     this.towerLostCount = 0;
     this.towerLostPenalty = 0;
     this.towerCatchCount = 0;
+    this.comTurnAlertCooldown = 0;
+    this.counterLeanChallenge = { active: false, kind: 'gust', leanDir: 1, timer: 0, maxTimer: 1.5 };
+    this.counterLeanCooldown = 4.5;
     this.fastDepartBonus = this.challengeMode && this.packingTime >= 15 ? 0.1 : 0;
     this.firstDeliverySlowmo = 0;
     this.firstDeliveryBanner = 0;
@@ -6849,6 +7552,10 @@ export class GameCore {
     this.dangerSlowmo = 0;
     this.dangerCooldown = 0;
     this.feedbackFlash.timer = 0;
+    this.dropBulletTimer = 0;
+    this.dropRedEdgeFlash = 0;
+    this.physicalExaggerateTimer = 0;
+    this.skidSoundCooldown = 0;
     this.hitStop = 0;
     const lifo = !!this.getActiveLevelConfig().mechanics.lifoTower;
     const placedBottomUp = [...this.packing.placed].sort(
@@ -6864,7 +7571,7 @@ export class GameCore {
     this.hookRisk = 0;
     this.hookSwing = 0;
     for (const m of this.packing.mounts) {
-      const copy = { ...m.parcel };
+      const copy: ParcelInstance = { ...m.parcel, mountKind: m.kind };
       if (m.kind === 'front_hook') this.hookParcels.push(copy);
       else if (m.kind === 'bed') this.bedParcels.push(copy);
       else this.sideParcels.push(copy);
@@ -6872,6 +7579,17 @@ export class GameCore {
     this.doorstep = null;
 
     // Fragile & Fresh tracking across packed items
+    const packStrategy = this.packing.getTowerStrategyAnalysis();
+    this.runTowerHeavyLow = packStrategy.heavyLowBonus;
+    this.runTowerTopHeavy = packStrategy.topHeavy;
+    this.runSynergyParcelIds = new Set(packStrategy.synergyParcelIds);
+    this.runCantileverParcelIds = new Set(packStrategy.cantileverParcelIds);
+    this.runCantileverCount = packStrategy.cantileverCount;
+    this.runCrushedFragileIds = new Set(packStrategy.crushedFragileIds);
+    this.runFragileShieldCharges =
+      packStrategy.protectedFragileCount > 0 && packStrategy.crushedFragileCount === 0 ? 1 : 0;
+    this.runUrgentTopBonus = packStrategy.urgentTopBonus;
+    this.synergyDashTimer = 0;
     this.fragileDurability = 0;
     this.fragileIntact = true;
     this.freshTimer = 0;
@@ -6884,6 +7602,10 @@ export class GameCore {
         this.freshTimer = Math.max(this.freshTimer, item.parcel.freshTimer);
         this.freshMaxTimer = Math.max(this.freshMaxTimer, item.parcel.freshTimer);
       }
+    }
+    if (this.fragileDurability > 0 && packStrategy.crushedFragileCount > 0) {
+      // Crushed fragile items start with reduced shock tolerance
+      this.fragileDurability = Math.max(1, this.fragileDurability - packStrategy.crushedFragileCount);
     }
 
     // Map packed parcels to concrete customer delivery orders & tracking stack
@@ -6920,10 +7642,14 @@ export class GameCore {
       usedDestinations.add(nb.id);
       const urgency = item.parcel.urgency ?? 'normal';
       const isOldRegular = this.isCrossDistrictNeighbor(nb);
-      const patienceVal =
+      const basePatience =
         levelCfg.level <= 4
           ? 9999
           : item.parcel.customPatience ?? PARCEL_PATIENCE[item.parcel.type];
+      const patienceVal =
+        levelCfg.level > 4 && this.runUrgentTopBonus && (urgency === 'express' || urgency === 'priority')
+          ? basePatience + 3
+          : basePatience;
       const orderId = `order_${idx}_${Date.now()}`;
       orderSidePref.set(orderId, nb.preferredSide);
       // 78% of normal handoffs are a proxy; special heart-orders stay in person.
@@ -7082,6 +7808,7 @@ export class GameCore {
     });
     this.driving.speed = 0;
     this.obstacleManager.init(this.phase);
+    this.parcelPhysics.reset();
     this.suddenEventManager.init(levelCfg);
     this.driving.syncPlayerLane(this.playerPos.x + 1, this.playerPos.interpolatedX + 1, 0);
     this.driving.syncCargoSway(0, 0);
@@ -7118,6 +7845,21 @@ export class GameCore {
       platform.playSound('deliver');
       this.driving.spawnText('出发! 前1秒路况畅通', cx, playerY - 110 * ws, '#4ADE80', 1.1);
     }
+    const launchPerks: string[] = [];
+    if (this.runSynergyParcelIds.size > 0) launchPerks.push('⚡顺路氮气');
+    if (this.runFragileShieldCharges > 0) launchPerks.push('🛡️护顶气囊');
+    if (this.runTowerHeavyLow) launchPerks.push('⚓重锚稳塔');
+    if (this.runCantileverCount > 0) launchPerks.push('🎪半格×1.5');
+    if (this.runUrgentTopBonus && this.getActiveLevelConfig().level > 4) launchPerks.push('🚀急件+3s');
+    if (launchPerks.length > 0) {
+      this.driving.spawnText(
+        `构型特技激活: ${launchPerks.slice(0, 3).join(' · ')}`,
+        cx,
+        playerY - 134 * ws,
+        '#38BDF8',
+        0.98
+      );
+    }
   }
 
   private resetPlayerLaneState(): void {
@@ -7148,7 +7890,9 @@ export class GameCore {
   private buildWeatherAlert(weather: WeatherType): { text: string; color: string; timer: number } | null {
     switch (weather) {
       case 'rainy':
-        return { text: '🌧 突发暴雨！雨幕模糊视线，积水湿滑增阻', color: '#0369A1', timer: 3.3 };
+        return { text: '🌧 突发暴雨！路面湿滑易甩尾，注意控速过弯', color: '#0369A1', timer: 3.4 };
+      case 'snowy':
+        return { text: '❄ 大雪纷飞！风雪限制视野，路面结冰注意慢行', color: '#0284C7', timer: 3.4 };
       case 'gale':
         return { text: '🌬 强侧风来袭！逆风变道变慢，注意稳住货塔', color: '#0F766E', timer: 3.2 };
       case 'sandstorm':
@@ -7166,7 +7910,7 @@ export class GameCore {
    * Switches target player lane across the 3 lanes (x: -1, 0, 1)
    * and triggers Ease-out interpolation + initial inertial impulse on cargo spring.
    */
-  public switchPlayerLane(dir: -1 | 1): boolean {
+  public switchPlayerLane(dir: -1 | 1, suppressComWhip: boolean = false): boolean {
     if (this.crashTimer > 0 || this.adShowing) return false;
     const nextX = Math.max(-1, Math.min(1, this.playerPos.x + dir)) as LanePosition;
     if (nextX === this.playerPos.x) return false;
@@ -7195,15 +7939,81 @@ export class GameCore {
         : 0.85;
     }
 
+    // Center-of-mass steering coupling: leaning INTO the heavy side is crisp & planted;
+    // snapping AWAY from the heavy side violently whips the cargo tower outward.
+    const comNorm = this.getLiveComNorm();
+    const absCom = Math.abs(comNorm);
+    let comTurnMult = 1.0;
+    let comDurMult = 1.0;
+    let whippedAway = false;
+    if (!suppressComWhip && absCom > 0.14 && this.remainingParcels.length >= 2) {
+      const turningIntoHeavy = Math.sign(dir) === Math.sign(comNorm);
+      if (turningIntoHeavy) {
+        comTurnMult = Math.max(0.48, 0.72 - absCom * 0.24);
+        comDurMult = 0.9;
+        if (this.state === 'DRIVING' && this.departCountdown <= 0 && absCom > 0.26 && this.comTurnAlertCooldown <= 0) {
+          this.comTurnAlertCooldown = 2.6;
+          const ws = viewportAdapter.worldScale;
+          this.driving.spawnText(
+            '🎯 顺重心压弯稳!',
+            this.driving.renderLaneX,
+            this.driving.getPlayerScreenY() - 78 * ws,
+            '#86EFAC',
+            0.96
+          );
+        }
+      } else {
+        comTurnMult = 1.62 + Math.min(0.45, absCom * 0.58);
+        comDurMult = 1.09;
+        whippedAway = true;
+      }
+    }
+
+    const boostResponsiveness = this.driving.isAccelerating ? 0.85 : this.driving.isBraking ? 1.15 : 1.0;
     this.playerPos.transitionDuration =
-      ((0.21 * (0.55 + 0.45 * Math.min(1.6, dist))) / tractionGrip) *
+      ((0.20 * (0.55 + 0.45 * Math.min(1.6, dist))) / tractionGrip) *
       windFactor *
+      comDurMult *
+      boostResponsiveness *
       this.getCurrentVehicle().turnRadiusMult;
 
-    // Lower road traction amplifies lateral slide impulse on the rear cargo box stack
-    this.cargoSpring.velocity += -dir * (125 + (1 - this.roadTraction) * 85);
+    // Lower road traction + off-center CoM whip amplifies lateral slide impulse on the rear cargo box stack
+    const slipBoost = this.weather === 'rainy' || this.wetSlipTimer > 0 ? 1.24 : this.weather === 'snowy' ? 1.12 : 1.0;
+    if (!suppressComWhip) {
+      this.cargoSpring.velocity += -dir * (125 + (1 - this.roadTraction) * 105) * slipBoost * comTurnMult;
+    }
+    this.physicalExaggerateTimer = whippedAway ? 0.75 : 0.55;
+    if (whippedAway && this.state === 'DRIVING' && this.departCountdown <= 0) {
+      if (this.getActiveLevelConfig().mechanics.towerPhysics && this.strapBraceTimer <= 0) {
+        const riskJolt = Math.min(0.18, (0.06 + absCom * 0.12) * (this.strapBound ? 0.45 : 1));
+        this.towerRisk = Math.min(0.98, this.towerRisk + riskJolt);
+      }
+      if (this.comTurnAlertCooldown <= 0) {
+        this.comTurnAlertCooldown = 2.3;
+        const ws = viewportAdapter.worldScale;
+        this.driving.spawnText(
+          comNorm < 0 ? '⬅️ 货塔偏左·往右猛甩!' : '➡️ 货塔偏右·往左猛甩!',
+          this.driving.renderLaneX,
+          this.driving.getPlayerScreenY() - 92 * ws,
+          '#FCA5A5',
+          1.08
+        );
+      }
+    }
+    if (this.state === 'DRIVING' && this.departCountdown <= 0 && this.skidSoundCooldown <= 0) {
+      if (this.driving.speed > 80 || whippedAway) {
+        platform.playSound('skid');
+      }
+      if (this.remainingParcels.length >= 2) {
+        platform.playSound('spring');
+      }
+      this.skidSoundCooldown = 0.22;
+    }
     if (this.weather === 'rainy' || this.wetSlipTimer > 0) {
-      this.driving.spawnBurst(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 28, '#BAE6FD', 5);
+      this.particleSystem.emitWaterSpray(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 28, 6);
+      this.driving.spawnBurst(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 28, '#BAE6FD', 6);
+    } else if (this.weather === 'snowy') {
+      this.driving.spawnBurst(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 28, '#E0F2FE', 5);
     } else if (this.weather === 'sandstorm') {
       this.driving.spawnBurst(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 28, '#D97706', 5);
     }
@@ -7259,16 +8069,25 @@ export class GameCore {
       const dur = Math.max(0.05, this.playerPos.transitionDuration);
       this.playerPos.transitionProgress = Math.min(1, this.playerPos.transitionProgress + dt / dur);
       const eased = this.easeOutCubic(this.playerPos.transitionProgress);
-      // Subtle wet/gravel-surface lateral slip arc that settles smoothly as transition finishes
+      // Wet/icy-surface lateral hydroplane arc that widens slide during rain/snow before settling
       const dirSign = Math.sign(this.playerPos.x - this.playerPos.fromX);
+      const slipAmp =
+        this.wetSlipTimer > 0
+          ? 0.28
+          : this.weather === 'rainy'
+          ? 0.24
+          : this.weather === 'snowy'
+          ? 0.19
+          : 0.14;
       const slipArc =
         dirSign *
         Math.sin(this.playerPos.transitionProgress * Math.PI) *
         lowGrip *
-        (this.weather === 'rainy' ? 0.18 : 0.14);
+        slipAmp;
+      const maxLateral = this.weather === 'rainy' || this.wetSlipTimer > 0 ? 1.12 : 1.08;
       const nextX = Math.max(
-        -1.08,
-        Math.min(1.08, this.playerPos.fromX + (this.playerPos.x - this.playerPos.fromX) * eased + slipArc)
+        -maxLateral,
+        Math.min(maxLateral, this.playerPos.fromX + (this.playerPos.x - this.playerPos.fromX) * eased + slipArc)
       );
       this.playerPos.interpolatedX = nextX;
       this.playerPos.velocityX = dt > 0 ? (nextX - prevX) / dt : 0;
@@ -7282,7 +8101,7 @@ export class GameCore {
     this.updateCargoSpringPhysics(dt, lateralAccel, windForce);
 
     // Sync logical lane index (0..2), eased lane index, and spring sway to DrivingSystem
-    this.driving.syncPlayerLane(this.playerPos.x + 1, this.playerPos.interpolatedX + 1, this.playerPos.velocityX);
+    this.driving.syncPlayerLane(this.playerPos.x + 1, this.playerPos.interpolatedX + 1, this.playerPos.velocityX, dt);
     this.driving.syncCargoSway(this.cargoSpring.offset, this.cargoSpring.velocity);
   }
 
@@ -7315,6 +8134,55 @@ export class GameCore {
   /** Couriers stack heavy parcels at the bottom; the same rule keeps the tower readable & stable. */
   private parcelHeft(parcel: ParcelInstance): number {
     return (parcel.weight ?? 1) * Math.sqrt(Math.max(1, parcel.w * parcel.h));
+  }
+
+  private getLiveComNorm(): number {
+    if (this.remainingParcels.length === 0) return 0;
+    let weightSum = 0;
+    let moment = 0;
+    for (const p of this.remainingParcels) {
+      const w = Math.max(0.1, p.weight ?? 1);
+      weightSum += w;
+      moment += (p.towerX ?? 0) * w;
+    }
+    if (weightSum <= 0) return 0;
+    return Math.max(-1.2, Math.min(1.2, moment / weightSum / Math.max(0.5, this.packing.towerWidth / 2)));
+  }
+
+  private tryResolveCounterLeanByDir(dir: -1 | 1): boolean {
+    if (!this.counterLeanChallenge.active) return false;
+    const expectedCounterDir: -1 | 1 = this.counterLeanChallenge.leanDir < 0 ? 1 : -1;
+    if (dir !== expectedCounterDir) return false;
+    this.resolveCounterLeanSuccess();
+    return true;
+  }
+
+  private resolveCounterLeanSuccess(): void {
+    if (!this.counterLeanChallenge.active) return;
+    this.counterLeanChallenge.active = false;
+    this.counterLeanCooldown = 7.5;
+    this.cargoSpring.offset *= 0.14;
+    this.cargoSpring.velocity = 0;
+    this.towerRisk = Math.max(0, this.towerRisk - 0.34);
+    this.physicalExaggerateTimer = 0.25;
+    const bonus = 35;
+    this.runTipEarned += bonus;
+    this.combo++;
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+    platform.playSound('combo');
+    platform.playSound('tape');
+    platform.vibrateShort();
+    this.flashFeedback('34, 197, 94', 0.16);
+    const ws = viewportAdapter.worldScale;
+    const py = this.driving.getPlayerScreenY();
+    this.driving.spawnBurst(this.driving.renderLaneX, py - 38 * ws, '#4ADE80', 14);
+    this.driving.spawnText(
+      `🐶 稳如老狗！+¥${bonus} 压车回正`,
+      this.driving.renderLaneX,
+      py - 84 * ws,
+      '#4ADE80',
+      1.24
+    );
   }
 
   private getTowerStack(source?: ParcelInstance[]): ParcelInstance[] {
@@ -7389,25 +8257,88 @@ export class GameCore {
    *  - strapping the load raises the safe lean window and halves the sway feedback
    *  - when the meter fills, the top parcel slips and the player gets a short tap-to-catch window
    */
-  /** Full-load paradox + strap wind drag speed multiplier. */
+  /** Full-load paradox + strap wind drag speed multiplier (waived while freshly braced mid-run). */
   private getTowerDragMult(): number {
     const extraLayers = Math.max(0, this.remainingParcels.length - 2);
     const loadDrag = Math.max(0.84, 1 - extraLayers * TOWER_PHYSICS.loadSpeedPenaltyPerLayer);
-    const strapDrag = this.strapBound ? TOWER_PHYSICS.strapSpeedPenalty : 1.0;
+    const strapDrag = this.strapBound && this.strapBraceTimer <= 0 ? TOWER_PHYSICS.strapSpeedPenalty : 1.0;
     return loadDrag * strapDrag;
   }
 
+  /** Tactical mid-run emergency strap: rescues a slipping parcel, clears wobble, and grants a 4.5s shock-lock shield. */
   private bindSpareStrapInRun(): boolean {
     if (this.strapBound || this.strapsRemaining <= 0) return false;
+    let rescuedCount = 0;
+    if (this.towerDrop && !this.towerDrop.caught) {
+      for (const dropItem of this.towerDrop.items) {
+        const order = dropItem.orderId
+          ? this.activeDeliveryOrders.find((o) => o.orderId === dropItem.orderId)
+          : undefined;
+        if (order) order.atRisk = false;
+        this.remainingParcels.push(dropItem.parcel);
+        this.towerCatchCount++;
+        rescuedCount++;
+      }
+      this.towerDrop.caught = true;
+      this.towerDrop = null;
+    }
     this.strapBound = true;
     this.strapsRemaining--;
-    this.towerRisk = Math.max(0, this.towerRisk * 0.35);
+    this.saveProgress();
+    this.strapBraceTimer = TOWER_PHYSICS.strapBraceDuration;
+    this.strapSuggestTimer = 0;
+    this.towerRisk = 0;
+    this.cargoSpring.offset *= 0.25;
+    this.cargoSpring.velocity = 0;
     platform.playSound('tape');
+    platform.playSound('seal');
     platform.vibrateShort();
+    this.flashFeedback('34, 197, 94', 0.14);
     const ws = viewportAdapter.worldScale;
-    this.driving.spawnBurst(this.driving.renderLaneX, this.driving.getPlayerScreenY() - 24 * ws, '#4ADE80', 8);
-    this.driving.spawnText('🪢 路上绑紧！货塔稳了', this.driving.renderLaneX, this.driving.getPlayerScreenY() - 86 * ws, '#4ADE80', 1.02);
+    const py = this.driving.getPlayerScreenY();
+    this.driving.spawnBurst(this.driving.renderLaneX, py - 24 * ws, '#4ADE80', 10);
+    this.driving.spawnText(
+      rescuedCount >= 2
+        ? `🪢 急绑双连扑救！${TOWER_PHYSICS.strapBraceDuration.toFixed(1)}s 锁稳护货`
+        : rescuedCount === 1
+          ? `🪢 急绑扑救成功！${TOWER_PHYSICS.strapBraceDuration.toFixed(1)}s 锁稳护货`
+          : `🪢 急绑护货！${TOWER_PHYSICS.strapBraceDuration.toFixed(1)}s 锁稳免疫颠簸`,
+      this.driving.renderLaneX,
+      py - 88 * ws,
+      '#4ADE80',
+      1.05
+    );
     return true;
+  }
+
+  /** Bound strap absorbs medium/heavy impact by snapping loose and protecting cargo from damage/ejection. */
+  private tryAbsorbHitWithStrap(hitX: number, hitY: number): 'braced' | 'snapped' | 'none' {
+    if (!this.getActiveLevelConfig().mechanics.strap) return 'none';
+    const ws = viewportAdapter.worldScale;
+    const py = this.driving.getPlayerScreenY();
+    if (!this.strapBound) {
+      this.strapSuggestTimer = 5.0;
+      return 'none';
+    }
+    if (this.strapBraceTimer > 0) {
+      this.cargoSpring.velocity *= 0.25;
+      this.towerRisk = Math.max(0, this.towerRisk - 0.1);
+      this.driving.spawnBurst(hitX, hitY, '#4ADE80', 10);
+      this.driving.spawnText('🛡 急绑锁稳护住货物!', this.driving.renderLaneX, py - 68 * ws, '#4ADE80', 1.04);
+      return 'braced';
+    }
+    this.strapBound = false;
+    this.strapSuggestTimer = 5.5;
+    platform.playSound('tape');
+    this.driving.spawnBurst(hitX, hitY, '#FACC15', 10);
+    this.driving.spawnText(
+      this.strapsRemaining > 0 ? '💥 绑带绷断护住货塔！可左下补绑' : '💥 绑带绷断护住货塔！左下可领绑带',
+      this.driving.renderLaneX,
+      py - 68 * ws,
+      '#FACC15',
+      1.05
+    );
+    return 'snapped';
   }
 
   private updateTowerPhysics(dt: number): void {
@@ -7453,21 +8384,19 @@ export class GameCore {
     }
 
     // Taller towers amplify the same spring sway: this is the "塔" the player sees.
-    // Mounted side rails add sway; a loaded bed lowers the centre of mass and calms it.
+    // Mounted side rails add sway; a loaded bed & heavy-low packing calm it, while top-heavy increases wobble.
     const sideCount = this.sideParcels.length;
     const bedCount = this.bedParcels.length;
     const mountSway = 1 + sideCount * 0.12 - Math.min(0.18, bedCount * 0.05);
+    const strategySwayMult = this.runTowerHeavyLow ? 0.82 : this.runTowerTopHeavy ? 1.24 : 1.0;
+    const cantileverSwayMult = 1 + Math.min(0.28, this.runCantileverCount * 0.12);
     const swayAmp =
-      (1 + layers * TOWER_PHYSICS.swayPerLayer * (this.strapBound ? 0.55 : 1)) * mountSway;
+      (1 + layers * TOWER_PHYSICS.swayPerLayer * (this.strapBound ? 0.55 : 1)) *
+      mountSway *
+      strategySwayMult *
+      cantileverSwayMult;
     // Option A: the player's offsets are real; weight-averaged centre of mass adds a static lean.
-    let weightSum = 0;
-    let moment = 0;
-    for (const p of this.remainingParcels) {
-      const w = Math.max(0.1, p.weight ?? 1);
-      weightSum += w;
-      moment += (p.towerX ?? 0) * w;
-    }
-    const comNorm = weightSum > 0 ? moment / weightSum / Math.max(0.5, this.packing.towerWidth / 2) : 0;
+    const comNorm = this.getLiveComNorm();
     const comLean = comNorm * 6.5 * (this.strapBound ? 0.5 : 1);
     const veh = this.getCurrentVehicle();
     const slopeLean = this.getDistrictSlope() * (layers + 3) * 1.2 * veh.windVulnerability;
@@ -7481,6 +8410,13 @@ export class GameCore {
     const over = tilt > threshold;
 
     this.towerBurstCooldown = Math.max(0, this.towerBurstCooldown - dt);
+
+    if (this.strapBraceTimer > 0) {
+      this.cargoSpring.offset *= Math.max(0, 1 - dt * 4.5);
+      this.towerRisk = Math.max(0, this.towerRisk - dt * 0.85);
+      this.towerOverPrev = false;
+      return;
+    }
 
     if (over && !this.towerOverPrev && this.towerBurstCooldown <= 0 && speedFactor > 0.1) {
       // A hard turn at speed snaps the tower: one big wobble, not a slow timer.
@@ -7500,57 +8436,181 @@ export class GameCore {
     this.towerOverPrev = over;
 
     if (this.towerRisk >= 1) {
-      this.triggerTowerDrop();
+      if (this.strapBound) {
+        // Bound strap snaps to absorb an impending tower spill instead of dropping cargo immediately.
+        this.strapBound = false;
+        this.towerRisk = 0.28;
+        this.cargoSpring.velocity *= 0.2;
+        if (this.strapsRemaining > 0) this.strapSuggestTimer = 5.0;
+        platform.playSound('tape');
+        platform.vibrateShort();
+        const ws = viewportAdapter.worldScale;
+        this.driving.spawnText(
+          this.strapsRemaining > 0 ? '🪢 绑带绷断救下塔顶！可再补绑' : '🪢 绑带绷断救下塔顶！',
+          this.driving.renderLaneX,
+          this.driving.getPlayerScreenY() - 84 * ws,
+          '#FACC15',
+          1.05
+        );
+      } else {
+        this.triggerTowerDrop();
+      }
     }
   }
 
   private triggerTowerDrop(): void {
     if (this.towerDrop || this.remainingParcels.length === 0) return;
-    const parcel = this.getTopParcel();
-    if (!parcel) return;
-    const idx = this.remainingParcels.findIndex((p) => p.id === parcel.id);
-    if (idx < 0) return;
+    const stack = this.getTowerStack();
+    if (stack.length === 0) return;
 
-    this.remainingParcels.splice(idx, 1);
-    const atRiskOrder = this.activeDeliveryOrders.find((o) => o.parcelId === parcel.id && !o.delivered);
-    if (atRiskOrder) atRiskOrder.atRisk = true;
+    // Chain drop: if an upper-middle cantilever / crushed / damaged parcel slips out,
+    // it pulls the parcel stacked directly above it into a 2-parcel chain slip!
+    let chainTriggerIdx = -1;
+    if (stack.length >= 2) {
+      const minScan = Math.max(0, stack.length - 3);
+      for (let i = stack.length - 2; i >= minScan; i--) {
+        const candidate = stack[i];
+        const ord = this.activeDeliveryOrders.find((o) => o.parcelId === candidate.id && !o.delivered);
+        const unstable =
+          this.runCantileverParcelIds.has(candidate.id) ||
+          this.runCrushedFragileIds.has(candidate.id) ||
+          (ord?.damage ?? 0) > 0;
+        if (unstable) {
+          chainTriggerIdx = i;
+          break;
+        }
+      }
+    }
+
+    const dropParcels: ParcelInstance[] =
+      chainTriggerIdx >= 0
+        ? [stack[chainTriggerIdx], stack[chainTriggerIdx + 1]]
+        : [stack[stack.length - 1]];
+
+    const dropItems: { parcel: ParcelInstance; orderId?: string }[] = [];
+    for (const p of dropParcels) {
+      const idx = this.remainingParcels.findIndex((rp) => rp.id === p.id);
+      if (idx >= 0) this.remainingParcels.splice(idx, 1);
+      const atRiskOrder = this.activeDeliveryOrders.find((o) => o.parcelId === p.id && !o.delivered);
+      if (atRiskOrder) atRiskOrder.atRisk = true;
+      dropItems.push({ parcel: p, orderId: atRiskOrder ? atRiskOrder.orderId : undefined });
+    }
+    if (dropItems.length === 0) return;
+
+    const isChain = dropItems.length >= 2;
+    this.counterLeanChallenge.active = false;
     this.towerDrop = {
-      parcel,
-      orderId: atRiskOrder ? atRiskOrder.orderId : undefined,
+      items: dropItems,
+      totalCount: dropItems.length,
+      caughtCount: 0,
       timer: TOWER_PHYSICS.slipDuration,
       caught: false,
       side: Math.random() < 0.5 ? -1 : 1,
     };
     this.towerRisk = 0.12;
+    this.dropBulletTimer = isChain ? 0.42 : 0.25;
+    this.dropRedEdgeFlash = isChain ? 0.48 : 0.35;
     platform.playSound('brake');
+    if (isChain) {
+      platform.playSound('alert');
+      const ws = viewportAdapter.worldScale;
+      this.driving.spawnText(
+        '⚠️ 半格/受损件滑脱·连环掉落 ×2!',
+        this.driving.renderLaneX,
+        this.driving.getPlayerScreenY() - 94 * ws,
+        '#FACC15',
+        1.25
+      );
+    }
     platform.vibrateShort();
   }
 
-  /** Tap during the catch window: save the parcel (at the cost of a little speed). */
+  /** Tap during the catch window: save slipping parcels (double-tap rescues a chain drop!). */
   public catchFallingParcel(): void {
     if (!this.towerDrop || this.towerDrop.caught) return;
     const catchable = this.towerDrop.timer > TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow;
     if (!catchable) return;
 
-    const parcel = this.towerDrop.parcel;
-    const orderId = this.towerDrop.orderId;
-    const order = orderId ? this.activeDeliveryOrders.find((o) => o.orderId === orderId) : undefined;
+    const inBulletTime = this.dropBulletTimer > 0;
+    const caughtItem = this.towerDrop.items.pop();
+    if (!caughtItem) {
+      this.towerDrop = null;
+      return;
+    }
+
+    const order = caughtItem.orderId
+      ? this.activeDeliveryOrders.find((o) => o.orderId === caughtItem.orderId)
+      : undefined;
     if (order) order.atRisk = false;
+    this.remainingParcels.push(caughtItem.parcel);
+    this.towerCatchCount++;
+    this.towerDrop.caughtCount++;
+
+    const ws = viewportAdapter.worldScale;
+    const py = this.driving.getPlayerScreenY();
+
+    if (this.towerDrop.items.length > 0) {
+      // One parcel caught, second parcel still slipping: refresh bullet-time & catch window for the 2nd tap.
+      this.towerDrop.timer = Math.max(
+        this.towerDrop.timer,
+        TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow * 0.28
+      );
+      this.dropBulletTimer = Math.max(this.dropBulletTimer, 0.28);
+      this.dropRedEdgeFlash = Math.max(this.dropRedEdgeFlash, 0.24);
+      platform.playSound('tape');
+      platform.playSound('pickup');
+      platform.vibrateShort();
+      this.flashFeedback('250, 204, 21', 0.16);
+      this.driving.spawnBurst(this.driving.renderLaneX, py - 58 * ws, '#FACC15', 14);
+      this.driving.spawnText(
+        `⚡ 接住第1件！连点接 ${this.towerDrop.items[this.towerDrop.items.length - 1].parcel.name}!`,
+        this.driving.renderLaneX,
+        py - 88 * ws,
+        '#FDE047',
+        1.32
+      );
+      return;
+    }
+
+    const isDoubleSave = this.towerDrop.totalCount >= 2;
+    this.dropBulletTimer = 0;
+    this.dropRedEdgeFlash = 0;
     this.towerDrop.caught = true;
     this.towerDrop = null;
-    this.remainingParcels.push(parcel);
-    this.towerCatchCount++;
     this.towerRisk = 0;
+    this.cargoSpring.offset *= 0.35;
+    this.cargoSpring.velocity *= 0.2;
     this.driving.speed *= TOWER_PHYSICS.catchSpeedMult;
     platform.playSound('tape');
     platform.playSound('pickup');
-    platform.vibrateShort();
-    this.flashFeedback('34, 197, 94', 0.18);
-    this.hitStop = 0.22;
-    const ws = viewportAdapter.worldScale;
-    const py = this.driving.getPlayerScreenY();
-    this.driving.spawnBurst(this.driving.renderLaneX, py - 52 * ws, '#4ADE80', 12);
-    this.driving.spawnText('🖐 漂亮扑救！护住包裹', this.driving.renderLaneX, py - 77 * ws, '#4ADE80', 1.08);
+    platform.playSound('combo');
+    platform.vibrateMedium();
+    this.flashFeedback('250, 204, 21', isDoubleSave ? 0.32 : 0.22);
+    this.hitStop = isDoubleSave ? 0.30 : inBulletTime ? 0.26 : 0.22;
+
+    if (isDoubleSave) {
+      const tipBonus = 60;
+      this.runTipEarned += tipBonus;
+      this.combo++;
+      this.maxCombo = Math.max(this.maxCombo, this.combo);
+      this.driving.spawnBurst(this.driving.renderLaneX, py - 56 * ws, '#FACC15', 28);
+      this.driving.spawnText(
+        `⚡ 双重神之扑救！+¥${tipBonus}`,
+        this.driving.renderLaneX,
+        py - 92 * ws,
+        '#FACC15',
+        1.85
+      );
+    } else {
+      this.driving.spawnBurst(this.driving.renderLaneX, py - 52 * ws, '#FACC15', inBulletTime ? 22 : 16);
+      this.driving.spawnText(
+        '⚡ 神之扑救！',
+        this.driving.renderLaneX,
+        py - 84 * ws,
+        inBulletTime ? '#FACC15' : '#4ADE80',
+        inBulletTime ? 1.75 : 1.5
+      );
+    }
   }
 
   private resolveLostParcel(): void {
@@ -7558,29 +8618,53 @@ export class GameCore {
     if (!drop) return;
     this.towerDrop = null;
     this.towerRisk = 0;
-    this.towerLostCount++;
-    this.towerLostPenalty += TOWER_PHYSICS.lostParcelFine;
-
-    const orderIdx = this.activeDeliveryOrders.findIndex(
-      (o) => o.parcelId === drop.parcel.id && !o.delivered
-    );
-    if (orderIdx >= 0) {
-      this.activeDeliveryOrders.splice(orderIdx, 1);
-    }
-    if (this.packing.placed.some((p) => p.parcel.id === drop.parcel.id)) {
-      this.packing.placed = this.packing.placed.filter((p) => p.parcel.id !== drop.parcel.id);
-    }
 
     const ws = viewportAdapter.worldScale;
     const py = this.driving.getPlayerScreenY();
+    const px = this.driving.renderLaneX;
     platform.playSound('crash');
     platform.vibrateHeavy();
     this.flashFeedback('220, 38, 38', 0.26);
     this.driving.shakeMag = Math.max(this.driving.shakeMag, 10);
-    this.particleSystem.emitSparks(this.driving.renderLaneX, py - 12 * ws, 14);
+    this.particleSystem.emitSparks(px, py - 12 * ws, 14);
+
+    const lostNames: string[] = [];
+    drop.items.forEach((dropItem, i) => {
+      this.towerLostCount++;
+      this.towerLostPenalty += TOWER_PHYSICS.lostParcelFine;
+      lostNames.push(dropItem.parcel.name);
+
+      const orderIdx = this.activeDeliveryOrders.findIndex(
+        (o) => o.parcelId === dropItem.parcel.id && !o.delivered
+      );
+      if (orderIdx >= 0) {
+        this.activeDeliveryOrders.splice(orderIdx, 1);
+      }
+      if (this.packing.placed.some((p) => p.parcel.id === dropItem.parcel.id)) {
+        this.packing.placed = this.packing.placed.filter((p) => p.parcel.id !== dropItem.parcel.id);
+      }
+
+      // Natural 2.5D falling & bouncing parcel physics simulation
+      this.parcelPhysics.spawnDroppingParcel({
+        x: px + drop.side * (24 + i * 14) * ws,
+        y: py - (24 + i * 16) * ws,
+        z: (52 + i * 22) * ws,
+        vx: drop.side * (110 + i * 25 + Math.random() * 45) * ws,
+        vy: (25 + i * 15) * ws,
+        vz: (260 + i * 35) * ws,
+        vRot: drop.side * (10 + i * 3),
+        name: dropItem.parcel.name,
+        type: dropItem.parcel.type,
+        reason: 'tower_drop',
+      });
+    });
+
+    const totalFine = TOWER_PHYSICS.lostParcelFine * drop.items.length;
     this.driving.spawnText(
-      `丢件！${drop.parcel.name} 赔偿 ¥${TOWER_PHYSICS.lostParcelFine}`,
-      this.driving.renderLaneX,
+      drop.items.length >= 2
+        ? `连环丢件×${drop.items.length}！赔偿 ¥${totalFine}`
+        : `丢件！${lostNames[0] ?? '包裹'} 赔偿 ¥${totalFine}`,
+      px,
       py - 30 * ws,
       '#FCA5A5',
       1.06
@@ -7602,13 +8686,29 @@ export class GameCore {
 
     const ws = viewportAdapter.worldScale;
     const py = this.driving.getPlayerScreenY();
+    const px = this.driving.renderLaneX;
     platform.playSound('crash');
     platform.vibrateShort();
     this.driving.shakeMag = Math.max(this.driving.shakeMag, 6);
-    this.particleSystem.emitSparks(this.driving.renderLaneX, py - 20 * ws, 10);
+    this.particleSystem.emitSparks(px, py - 20 * ws, 10);
+
+    // Physical parcel ejection forward from handlebar hook
+    this.parcelPhysics.spawnDroppingParcel({
+      x: px,
+      y: py - 20 * ws,
+      z: 34 * ws,
+      vx: (Math.random() - 0.5) * 60 * ws,
+      vy: 110 * ws,
+      vz: 210 * ws,
+      vRot: (Math.random() - 0.5) * 8,
+      name: parcel.name,
+      type: parcel.type,
+      reason: 'miss_pickup',
+    });
+
     this.driving.spawnText(
       `急刹！车头的${parcel.name}甩飞了 -¥30`,
-      this.driving.renderLaneX,
+      px,
       py - 42 * ws,
       '#FCA5A5',
       1.05
@@ -7668,47 +8768,60 @@ export class GameCore {
     return 'boost';
   }
 
-  /** P2: optional rewarded video after a crash; repairs the scooter and one damaged order. */
-  private showRepairAd(): void {
+  /** P2: optional rewarded video after a crash or timeout; repairs the scooter, clears cargo damage and recovers time. */
+  private showRepairAd(isRevive: boolean = false): void {
     if (!REWARDED_AD_UNIT_ID || this.repairAdUsed || this.adShowing) return;
     this.adShowing = true;
     this.repairOfferTimer = 0;
-    track('ad_request', { placement: 'repair', level: this.getActiveLevelConfig().level });
+    const placement = isRevive ? 'accident_revive' : 'crash_repair';
+    track('ad_request', { placement, level: this.getActiveLevelConfig().level });
     platform.showRewardedAd(REWARDED_AD_UNIT_ID, (ok) => {
       this.adShowing = false;
-      track('ad_result', { placement: 'repair', ok });
+      track('ad_result', { placement, ok });
       if (!ok) {
-        this.repairOfferTimer = 3;
-        this.showNotice('广告未完成，未修车');
+        if (isRevive) {
+          this.reviveOfferActive = false;
+          this.finishDriving();
+          this.showNotice('救援未完成，放弃本次配送');
+        } else {
+          this.repairOfferTimer = 3;
+          this.showNotice('广告未完成，未修车');
+        }
         return;
       }
       this.repairAdUsed = true;
       this.crashTimer = 0;
-      this.crashInvulnTimer = 1.2;
+      this.crashInvulnTimer = isRevive ? 2.5 : 2.0;
       this.collisionPenalty.active = false;
       this.collisionPenalty.timer = 0;
       this.collisionPenalty.speedMultiplier = 1;
       this.towerRisk = 0;
-      this.drivingTime = Math.min(this.maxDrivingTime + 15, this.drivingTime + 2);
-      const damaged = this.activeDeliveryOrders.find(
-        (o) => !o.delivered && (o.broken || (o.damage ?? 0) > 0)
-      );
-      let repairedText = '修车 +2s';
-      if (damaged) {
-        damaged.damage = 0;
-        damaged.broken = false;
-        damaged.compensation = 0;
-        if (damaged.parcelType === 'fragile') {
-          this.fragileIntact = !this.activeDeliveryOrders.some(
-            (o) => o.parcelType === 'fragile' && !o.delivered && (o.broken ?? false)
-          );
+
+      // Full repair for all active undelivered parcels
+      for (const order of this.activeDeliveryOrders) {
+        if (!order.delivered) {
+          order.damage = 0;
+          order.broken = false;
+          order.compensation = 0;
         }
-        repairedText = `修车 + 保住「${damaged.parcelName}」`;
       }
+      this.fragileIntact = true;
+
       const { cx, playerY, ws } = this.getViewportMetrics();
-      this.driving.spawnText(`🔧 ${repairedText}`, cx, playerY - 92 * ws, '#4ADE80', 1.1);
-      platform.playSound('upgrade');
-      platform.vibrateShort();
+      if (isRevive) {
+        this.reviveOfferActive = false;
+        this.drivingTime = 15.0; // Emergency rescue revive: +15 seconds
+        this.driving.spawnText('🚑 紧急救援到位！满血复活 +15秒！', cx, playerY - 92 * ws, '#4ADE80', 1.3);
+        platform.playSound('upgrade');
+        platform.vibrateHeavy();
+        this.showNotice('🚑 紧急救援到位！时间 +15秒，货损已清零！');
+      } else {
+        this.drivingTime = Math.min(this.maxDrivingTime + 15, this.drivingTime + 10);
+        this.driving.spawnText('🔧 紧急救援！车辆修复，加急 +10s！', cx, playerY - 92 * ws, '#4ADE80', 1.25);
+        platform.playSound('upgrade');
+        platform.vibrateShort();
+        this.showNotice('🔧 车辆已满血修复，额外获得 +10秒！');
+      }
     });
   }
 
@@ -7796,10 +8909,13 @@ export class GameCore {
       this.focusTipTimer = Math.max(0, this.focusTipTimer - dt);
       if (this.focusTipTimer <= 0) this.focusTipBanner = null;
     }
+    if (this.strapAdModal.active && this.strapAdModal.timer > 0) {
+      this.strapAdModal.timer = Math.max(0, this.strapAdModal.timer - dt);
+    }
     this.syncGameClubButton();
 
     const bgmMode =
-      this.state === 'PAUSED'
+      this.state === 'PAUSED' || this.adShowing
         ? 'off'
         : this.state === 'DRIVING'
         ? 'driving'
@@ -7807,7 +8923,7 @@ export class GameCore {
     platform.tickBgm(dt, bgmMode);
     platform.tickScooterHum(
       dt,
-      this.state === 'DRIVING' && this.departCountdown <= 0 && !this.pendingPickup.active,
+      this.state === 'DRIVING' && this.departCountdown <= 0 && !this.pendingPickup.active && !this.adShowing,
       this.driving.speed,
       this.driving.isAccelerating
     );
@@ -7824,6 +8940,27 @@ export class GameCore {
   }
 
   private updatePackingState(dt: number): void {
+    if (this.adShowing) return;
+    if (this.bayShakeTimer > 0) {
+      this.bayShakeTimer = Math.max(0, this.bayShakeTimer - dt);
+    }
+    if (this.parcelPlaceAnims.size > 0) {
+      for (const [id, t] of this.parcelPlaceAnims.entries()) {
+        const next = t - dt;
+        if (next <= 0) this.parcelPlaceAnims.delete(id);
+        else this.parcelPlaceAnims.set(id, next);
+      }
+    }
+    if (this.packing.lastSynergyFlash > 0) {
+      this.packing.lastSynergyFlash = Math.max(0, this.packing.lastSynergyFlash - dt);
+    }
+    for (let i = this.packingPopups.length - 1; i >= 0; i--) {
+      this.packingPopups[i].timer -= dt;
+      this.packingPopups[i].y -= dt * 26;
+      if (this.packingPopups[i].timer <= 0) {
+        this.packingPopups.splice(i, 1);
+      }
+    }
     // Normal levels are untimed; daily/endless challenges keep a 30s packing clock.
     if (!this.challengeMode || this.packingTime < 0) return;
     this.packingTime = Math.max(0, this.packingTime - dt);
@@ -7879,6 +9016,9 @@ export class GameCore {
     if (this.loadStressCooldown > 0) {
       this.loadStressCooldown = Math.max(0, this.loadStressCooldown - dt);
     }
+    if (this.comTurnAlertCooldown > 0) {
+      this.comTurnAlertCooldown = Math.max(0, this.comTurnAlertCooldown - dt);
+    }
     if (this.feedbackFlash.timer > 0) {
       this.feedbackFlash.timer = Math.max(0, this.feedbackFlash.timer - dt);
     }
@@ -7888,6 +9028,26 @@ export class GameCore {
     }
     if (this.dangerCooldown > 0) {
       this.dangerCooldown = Math.max(0, this.dangerCooldown - dt);
+    }
+    if (this.reviveOfferActive) {
+      this.driving.speed = Math.max(0, this.driving.speed - dt * 300);
+      this.driving.isAccelerating = false;
+      this.driving.isBraking = true;
+      this.reviveCountdown -= dt;
+      if (this.reviveCountdown <= 0) {
+        this.reviveOfferActive = false;
+        this.finishDriving();
+      }
+      return;
+    }
+    if (this.physicalExaggerateTimer > 0) {
+      this.physicalExaggerateTimer = Math.max(0, this.physicalExaggerateTimer - dt);
+    }
+    if (this.skidSoundCooldown > 0) {
+      this.skidSoundCooldown = Math.max(0, this.skidSoundCooldown - dt);
+    }
+    if (this.dropRedEdgeFlash > 0) {
+      this.dropRedEdgeFlash = Math.max(0, this.dropRedEdgeFlash - dt);
     }
     if (this.dangerSlowmo > 0) {
       this.dangerSlowmo = Math.max(0, this.dangerSlowmo - dt);
@@ -7911,6 +9071,9 @@ export class GameCore {
         this.pendingPickup.active = false;
       }
       simDt = dt * 0.12;
+    } else if (this.dropBulletTimer > 0) {
+      this.dropBulletTimer = Math.max(0, this.dropBulletTimer - dt);
+      simDt = dt * 0.35;
     } else if (
       this.towerDrop &&
       this.towerDrop.timer > TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow
@@ -7922,6 +9085,15 @@ export class GameCore {
     this.contextBoostTimer = Math.max(0, this.contextBoostTimer - dt);
     this.contextBrakeTimer = Math.max(0, this.contextBrakeTimer - dt);
     this.contextCooldown = Math.max(0, this.contextCooldown - dt);
+    this.strapBraceTimer = Math.max(0, this.strapBraceTimer - simDt);
+    this.strapSuggestTimer = Math.max(0, this.strapSuggestTimer - dt);
+    if (
+      this.getActiveLevelConfig().mechanics.strap &&
+      !this.strapBound &&
+      this.towerRisk >= 0.48
+    ) {
+      this.strapSuggestTimer = Math.max(this.strapSuggestTimer, 1.5);
+    }
     this.crashTimer = Math.max(0, this.crashTimer - simDt);
     this.crashInvulnTimer = Math.max(0, this.crashInvulnTimer - simDt);
     if (this.repairOfferTimer > 0) this.repairOfferTimer = Math.max(0, this.repairOfferTimer - simDt);
@@ -7940,12 +9112,80 @@ export class GameCore {
     const gusty =
       this.weather === 'gale' ||
       this.weather === 'sandstorm' ||
+      this.weather === 'snowy' ||
       this.getActiveDistrict().specialMechanic === 'crosswind';
     if (gusty) {
       this.windStressTimer -= dt;
       if (this.windStressTimer <= 0) {
         this.windStressTimer = 7;
         this.maybeLoadStress('wind');
+      }
+    }
+
+    // Active 1.5s counter-lean challenge ("阵风 / 急弯压车回正")
+    this.counterLeanCooldown = Math.max(0, this.counterLeanCooldown - simDt);
+    const liveWindForce = this.weatherLayer.getWindForce(this.phase, this.weather) + this.getDistrictWindBonus();
+    if (this.counterLeanChallenge.active) {
+      this.counterLeanChallenge.timer -= dt;
+      this.cargoSpring.velocity += this.counterLeanChallenge.leanDir * 44 * simDt;
+      if (this.towerDrop) {
+        this.counterLeanChallenge.active = false;
+      } else if (this.counterLeanChallenge.timer <= 0) {
+        const failedDir = this.counterLeanChallenge.leanDir;
+        this.counterLeanChallenge.active = false;
+        this.cargoSpring.velocity += failedDir * 145;
+        this.towerRisk = Math.min(1, this.towerRisk + 0.18);
+        this.physicalExaggerateTimer = 0.65;
+        platform.vibrateShort();
+        const ws = viewportAdapter.worldScale;
+        this.driving.spawnText(
+          '💨 没压住车·货塔猛晃!',
+          this.driving.renderLaneX,
+          this.driving.getPlayerScreenY() - 78 * ws,
+          '#FCA5A5',
+          1.1
+        );
+      }
+    } else if (
+      this.getActiveLevelConfig().mechanics.towerPhysics &&
+      this.remainingParcels.length >= 2 &&
+      !this.towerDrop &&
+      !this.pendingPickup.active &&
+      !this.doorstep &&
+      this.strapBraceTimer <= 0 &&
+      this.obstacleManager.getSafeRemaining() <= 0 &&
+      this.counterLeanCooldown <= 0
+    ) {
+      const gustTrigger = (gusty || Math.abs(liveWindForce) > 14) && Math.random() < simDt * 0.24;
+      const curveTrigger =
+        this.driving.speed > 136 &&
+        Math.abs(this.towerSway) > 5.4 &&
+        this.towerRisk > 0.34 &&
+        Math.random() < simDt * 0.36;
+      if (gustTrigger || curveTrigger) {
+        const kind: 'gust' | 'curve' = gustTrigger ? 'gust' : 'curve';
+        const leanDir: -1 | 1 =
+          kind === 'gust'
+            ? liveWindForce !== 0
+              ? (liveWindForce > 0 ? 1 : -1)
+              : Math.random() < 0.5
+                ? -1
+                : 1
+            : this.towerSway >= 0
+              ? 1
+              : -1;
+        this.counterLeanChallenge = {
+          active: true,
+          kind,
+          leanDir,
+          timer: 1.5,
+          maxTimer: 1.5,
+        };
+        this.counterLeanCooldown = 7.5;
+        this.cargoSpring.velocity += leanDir * 85;
+        this.physicalExaggerateTimer = 0.5;
+        platform.playSound('alert');
+        platform.vibrateShort();
       }
     }
 
@@ -7971,6 +9211,19 @@ export class GameCore {
 
     if (this.drivingTime <= 0) {
       this.drivingTime = 0;
+      const levelCfg = this.getActiveLevelConfig();
+      const needsRevive =
+        !this.repairAdUsed &&
+        !this.reviveOfferActive &&
+        !this.isFestivalChallenge &&
+        (this.runDeliveries < levelCfg.goalDeliveries || this.challengeMode === 'endless');
+      if (needsRevive) {
+        this.reviveOfferActive = true;
+        this.reviveCountdown = 6.0;
+        platform.playSound('horn');
+        platform.vibrateHeavy();
+        return;
+      }
       this.finishDriving();
       return;
     }
@@ -7992,7 +9245,7 @@ export class GameCore {
     if (this.weatherCycleTimer <= 0 && this.weatherStageIdx < this.weatherSchedule.length - 1) {
       this.weatherStageIdx++;
       this.weather = this.weatherSchedule[this.weatherStageIdx];
-      this.weatherCycleTimer = 14.0;
+      this.weatherCycleTimer = 11.5;
       this.weatherLayer.onWeatherChange(this.phase, this.weather);
       this.weatherAlert = this.buildWeatherAlert(this.weather);
       platform.playSound('tap');
@@ -8010,20 +9263,25 @@ export class GameCore {
     }
     this.roadTraction = this.weatherLayer.getRoadTraction(this.phase, this.weather, this.wetSlipTimer);
     if (this.getActiveDistrict().specialMechanic === 'crosswind') {
-      this.roadTraction = Math.max(0.36, this.roadTraction - 0.08);
+      this.roadTraction = Math.max(0.32, this.roadTraction - 0.08);
     }
 
     // Smoothly interpolate player position across lanes (x: -1, 0, 1)
     this.updatePlayerLaneInterpolation(simDt);
 
+    if (this.synergyDashTimer > 0) {
+      this.synergyDashTimer = Math.max(0, this.synergyDashTimer - simDt);
+    }
     const veh = this.getCurrentVehicle();
     const levelCfg = this.getActiveLevelConfig();
     const district = this.getActiveDistrict();
     const slopeSpeed =
       this.getActiveDistrict().specialMechanic === 'slope' ? 1 + this.getDistrictSlope() * 0.6 : 1;
+    const synergyDashMult = this.synergyDashTimer > 0 ? 1.24 : 1.0;
     const effectiveSpeedMult =
       veh.speedMult *
       slopeSpeed *
+      synergyDashMult *
       this.getTowerDragMult() *
       (this.collisionPenalty.active ? this.collisionPenalty.speedMultiplier : 1.0);
 
@@ -8036,13 +9294,22 @@ export class GameCore {
       this.packingStats.hasLongParcel,
       district.speedScale
     );
+    if (this.synergyDashTimer > 0 && Math.random() < 0.55) {
+      this.particleSystem.emitSparks(
+        this.driving.renderLaneX + (Math.random() - 0.5) * 14,
+        this.driving.getPlayerScreenY() + 26,
+        2
+      );
+    }
 
     if (this.driving.isBraking && this.driving.speed > 80) {
       this.brakeParticleTimer -= simDt;
       if (this.brakeParticleTimer <= 0) {
         this.brakeParticleTimer = 0.08;
         if (this.weather === 'rainy') {
-          this.particleSystem.emitWaterSpray(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 30, 5);
+          this.particleSystem.emitWaterSpray(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 30, 6);
+        } else if (this.weather === 'snowy') {
+          this.particleSystem.emitWaterSpray(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 30, 4);
         } else {
           this.particleSystem.emitDust(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 32, 3);
         }
@@ -8053,6 +9320,13 @@ export class GameCore {
       if (this.rainWakeTimer <= 0) {
         this.rainWakeTimer = 0.075;
         this.particleSystem.emitWaterSpray(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 30, 2);
+      }
+    } else if (this.weather === 'snowy' && this.driving.speed > 130) {
+      // Crisp frosty snow spray kicked up by rear tire
+      this.rainWakeTimer -= simDt;
+      if (this.rainWakeTimer <= 0) {
+        this.rainWakeTimer = 0.095;
+        this.particleSystem.emitDust(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 32, 2);
       }
     } else if (this.weather === 'sandstorm' && this.driving.speed > 120) {
       // Continuous sandy tire dust wake during sandstorm
@@ -8113,13 +9387,22 @@ export class GameCore {
           },
         }
       );
+      // Collect approaching delivery gate lanes so hazards never block deliveries!
+      const gateLanes: LanePosition[] = [];
+      this.driving.entityPool.forEachActive((ent) => {
+        if (ent.gate && !ent.cleared && ent.y < this.driving.horizonY + 240) {
+          gateLanes.push((ent.lane - 1) as LanePosition);
+        }
+      });
+
       this.obstacleManager.update(
         simDt,
         this.driving.speed,
         this.phase,
         this.weather,
         levelCfg.traffic,
-        this.suddenEventManager.getProtectedLane()
+        this.suddenEventManager.getProtectedLane(),
+        gateLanes
       );
     }
     this.weatherLayer.update(simDt, this.driving.speed, this.phase, this.weather, vm.w, vm.h, vm.horizonY);
@@ -8129,6 +9412,20 @@ export class GameCore {
       platform.vibrateShort();
     }
     this.particleSystem.update(simDt);
+
+    // 2.5D natural physics simulation for dropped and bouncing parcels
+    this.parcelPhysics.update(
+      simDt,
+      this.driving.speed,
+      vm.horizonY,
+      vm.h,
+      (_p, hitX, hitY, hardImpact) => {
+        this.particleSystem.emitDust(hitX, hitY, hardImpact ? 5 : 2);
+        if (hardImpact) {
+          platform.playSound('tape');
+        }
+      }
+    );
 
     // Cargo-tower stability simulation + customer patience + doorstep performance timing
     this.updateTowerPhysics(simDt);
@@ -8216,8 +9513,8 @@ export class GameCore {
     return order ? Math.max(0, Math.ceil(order.patience)) : 0;
   }
 
-  private updateGameOverState(_dt: number): void {
-    // Round settlement / GAMEOVER screen idle tick
+  private updateGameOverState(dt: number): void {
+    this.summaryAnimTime += dt;
   }
 
   /**
@@ -8253,21 +9550,37 @@ export class GameCore {
 
       if (this.checkAABBOverlap(playerBox, obsBox)) {
         obs.cleared = true;
-        this.triggerCollisionPenalty(obs.type, pos.x, pos.y);
+        if (this.synergyDashTimer > 0 && this.collisionTier(obs.type) !== 'heavy') {
+          this.runTipEarned += 15;
+          platform.playSound('combo');
+          platform.vibrateShort();
+          this.particleSystem.emitSparks(pos.x, pos.y, 12);
+          this.driving.spawnText('⚡ 氮气破障 +¥15!', this.driving.renderLaneX, playerY - 62 * ws, '#38BDF8', 1.1);
+        } else if (this.synergyDashTimer > 0) {
+          this.synergyDashTimer = 0;
+          this.crashInvulnTimer = Math.max(this.crashInvulnTimer, 0.8);
+          platform.playSound('tape');
+          platform.vibrateMedium();
+          this.particleSystem.emitSparks(pos.x, pos.y, 16);
+          this.driving.spawnText('⚡ 氮气护体抵消重撞!', this.driving.renderLaneX, playerY - 62 * ws, '#38BDF8', 1.15);
+        } else {
+          this.triggerCollisionPenalty(obs.type, pos.x, pos.y);
+        }
       } else if (
         !obs.grazed &&
-        obs.y > playerY - 12 * ws &&
-        obs.y < playerY + 34 * ws &&
+        obs.y > playerY - 14 * ws &&
+        obs.y < playerY + 36 * ws &&
         this.checkAABBOverlap(nearMissBox, obsBox)
       ) {
         obs.grazed = true;
-        if (this.driving.isAccelerating || this.driving.speed > cfg.cruiseSpeed * 1.05) {
-          this.combo++;
-          this.maxCombo = Math.max(this.maxCombo, this.combo);
-          this.runTipEarned += 15;
-          platform.playSound('combo');
-          this.driving.spawnText('擦边 +1连击!', this.driving.renderLaneX, playerY - 58 * ws, '#FACC15', 1.0);
-        }
+        this.combo++;
+        this.maxCombo = Math.max(this.maxCombo, this.combo);
+        const speedBonus = this.driving.isAccelerating || this.driving.speed > cfg.cruiseSpeed * 1.05 ? 25 : 15;
+        this.runTipEarned += speedBonus;
+        platform.playSound('combo');
+        platform.vibrateShort();
+        this.driving.spawnBurst(this.driving.renderLaneX, playerY - 14 * ws, '#FACC15', 8);
+        this.driving.spawnText(`极限擦肩 +${this.combo}连击!`, this.driving.renderLaneX, playerY - 58 * ws, '#FACC15', 1.05);
       }
     });
 
@@ -8286,11 +9599,11 @@ export class GameCore {
     this.driving.entityPool.forEachActive((ent) => {
       if (ent.cleared) return;
 
-      // A gate that slipped past the rear wheel: the customer is missed, feedback is immediate.
+      // A gate or roadside pickup that slipped past the rear wheel:
       if (ent.kind === 'zone' && ent.y > playerY + 44 * ws) {
         ent.cleared = true;
+        const missPos = this.driving.getEntityScreenCenter(ent);
         if (ent.gate) {
-          const missPos = this.driving.getEntityScreenCenter(ent);
           this.driving.spawnText(
             `错过 ${ent.destLabel ?? '客户'} 的件`,
             missPos.x,
@@ -8298,6 +9611,21 @@ export class GameCore {
             '#FCA5A5',
             1.0
           );
+        } else if (ent.zoneType === 'pickup_point') {
+          // 接取失败: 路边临时件脱手掉落，触发自然下落与弹跳物理模拟！
+          this.parcelPhysics.spawnDroppingParcel({
+            x: missPos.x,
+            y: ent.y - 10 * ws,
+            z: 32 * ws,
+            vx: (ent.lane === 0 ? 1 : ent.lane === 2 ? -1 : (Math.random() < 0.5 ? -1 : 1)) * 65 * ws,
+            vy: 30 * ws,
+            vz: 180 * ws,
+            vRot: (Math.random() - 0.5) * 8,
+            name: ent.targetParcelName || '顺路急件',
+            type: ent.targetParcelType || 'normal',
+            reason: 'miss_pickup',
+          });
+          this.driving.spawnText('接取失败! 顺路件脱手', missPos.x, playerY - 80 * ws, '#FCA5A5', 1.05);
         }
         return;
       }
@@ -8352,7 +9680,7 @@ export class GameCore {
               customerId: tempContact.id,
               customerName: tempContact.name,
               destLabel: tempContact.role,
-              door: '临时件签收',
+              door: '顺路送达',
               recipientId: tempContact.id,
               recipientName: tempContact.name,
               recipientRole: tempContact.role,
@@ -8374,7 +9702,21 @@ export class GameCore {
 
       if (this.checkAABBOverlap(playerBox, entityBox)) {
         ent.cleared = true;
-        this.triggerCollisionPenalty(ent.hazardType || 'cone', center.x, center.y);
+        const hType = ent.hazardType || 'cone';
+        if (this.synergyDashTimer > 0 && this.collisionTier(hType) !== 'heavy') {
+          this.runTipEarned += 15;
+          platform.playSound('combo');
+          this.particleSystem.emitSparks(center.x, center.y, 10);
+          this.driving.spawnText('⚡ 氮气破障 +¥15!', this.driving.renderLaneX, playerY - 62 * ws, '#38BDF8', 1.05);
+        } else if (this.synergyDashTimer > 0) {
+          this.synergyDashTimer = 0;
+          this.crashInvulnTimer = Math.max(this.crashInvulnTimer, 0.8);
+          platform.playSound('tape');
+          this.particleSystem.emitSparks(center.x, center.y, 14);
+          this.driving.spawnText('⚡ 氮气护体抵消重撞!', this.driving.renderLaneX, playerY - 62 * ws, '#38BDF8', 1.1);
+        } else {
+          this.triggerCollisionPenalty(hType, center.x, center.y);
+        }
       } else if (
         !ent.grazed &&
         ent.y > playerY - 12 * ws &&
@@ -8512,9 +9854,15 @@ export class GameCore {
         : targetOrder?.urgency === 'priority'
         ? Math.max(25, Math.round(targetOrder.tip * 0.45))
         : 0;
+    const isCantileverOrder = !!(targetOrder && this.runCantileverParcelIds.has(targetOrder.parcelId));
+    const cantileverTipBonus = isCantileverOrder
+      ? Math.round(Math.max(20, (targetOrder?.tip ?? 0) + urgencyTipBonus) * 0.5)
+      : 0;
     const festivalTip = festivalRun?.tipBonus ?? 0;
     const preDamageTotal = Math.round(
-      (basePayout + freshBonus + urgencyTipBonus + festivalTip + platformStopBonus) * (1 + weatherTip) * mult
+      (basePayout + freshBonus + urgencyTipBonus + cantileverTipBonus + festivalTip + platformStopBonus) *
+        (1 + weatherTip) *
+        mult
     );
     const damageMult = targetOrder?.broken
       ? 0.35
@@ -8527,7 +9875,29 @@ export class GameCore {
     }
 
     this.runFreightEarned += basePayout;
-    this.runTipEarned += freshBonus + urgencyTipBonus + festivalTip + platformStopBonus;
+    this.runTipEarned += freshBonus + urgencyTipBonus + cantileverTipBonus + festivalTip + platformStopBonus;
+    if (cantileverTipBonus > 0) {
+      this.driving.spawnText(
+        `🎪 半格杂技送达！小费×1.5 +¥${cantileverTipBonus}`,
+        this.driving.renderLaneX,
+        playerY - 96 * ws,
+        '#F59E0B',
+        1.08
+      );
+    }
+    if (targetOrder && this.runSynergyParcelIds.has(targetOrder.parcelId)) {
+      const dashDur = this.runSynergyParcelIds.size >= 3 ? 2.8 : 2.2;
+      this.synergyDashTimer = Math.max(this.synergyDashTimer, dashDur);
+      this.driving.spawnBurst(this.driving.renderLaneX, playerY - 24 * ws, '#38BDF8', 14);
+      this.driving.spawnText(
+        '⚡ 同色顺路氮气！冲刺破障!',
+        this.driving.renderLaneX,
+        playerY - 114 * ws,
+        '#38BDF8',
+        1.14
+      );
+      platform.playSound('combo');
+    }
     if (this.fastDepartBonus > 0 && this.runDeliveries === 1) {
       const fastBonus = Math.round(totalDrop * this.fastDepartBonus);
       this.runTipEarned += fastBonus;
@@ -8536,7 +9906,7 @@ export class GameCore {
     }
     this.runComboBonus += Math.max(
       0,
-      preDamageTotal - basePayout - freshBonus - urgencyTipBonus - festivalTip
+      preDamageTotal - basePayout - freshBonus - urgencyTipBonus - cantileverTipBonus - festivalTip
     );
 
     const nb = this.neighbors.find((n) => n.id === customerId);
@@ -8705,6 +10075,23 @@ export class GameCore {
           : order.parcelType === 'fresh'
             ? `奶茶全洒了! 赔偿 ¥${order.compensation}`
             : `包裹压坏了! 赔偿 ¥${order.compensation}`;
+
+      // Broken parcel flies off the cargo stack with natural gravity & bounce physics
+      const { playerY: py, ws: wScale } = this.getViewportMetrics();
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const spawned = this.parcelPhysics.spawnDroppingParcel({
+        x: this.driving.renderLaneX + side * 16 * wScale,
+        y: py - 18 * wScale,
+        z: 48 * wScale,
+        vx: side * (120 + Math.random() * 50) * wScale,
+        vy: (20 + Math.random() * 35) * wScale,
+        vz: (240 + Math.random() * 60) * wScale,
+        vRot: side * 11,
+        name: order.parcelName,
+        type: order.parcelType,
+        reason: 'collision',
+      });
+      if (spawned) spawned.broken = true;
     } else {
       if (order.parcelType !== 'fragile' && order.parcelType !== 'fresh' && damage >= 2) {
         order.compensation = Math.max(order.compensation ?? 0, 10);
@@ -8776,9 +10163,12 @@ export class GameCore {
     // A speed bump taken while braking is a clean, rewarded pass, not a collision.
     if (type === 'speed_bump' && this.driving.isBraking) {
       platform.playSound('brake');
+      platform.playSound('skid');
+      platform.playSound('spring');
       platform.vibrateShort();
+      this.physicalExaggerateTimer = 0.55;
       this.driving.triggerHitFeedback(true, hitX, hitY);
-      this.cargoSpring.velocity += (Math.random() < 0.5 ? -1 : 1) * 45;
+      this.cargoSpring.velocity += (Math.random() < 0.5 ? -1 : 1) * 78;
       this.runTipEarned += 20;
       this.driving.spawnText('稳健过坎 +¥20!', this.driving.renderLaneX, playerY - 37 * ws, '#60A5FA', 1.0);
       return;
@@ -8804,22 +10194,58 @@ export class GameCore {
       effectiveTier === 'light' ? 0.85 : effectiveTier === 'heavy' ? 0.12 : type === 'puddle' ? 0.72 : 0.6;
 
     platform.playSound('crash');
+    if (type === 'speed_bump') {
+      this.physicalExaggerateTimer = 0.65;
+      platform.playSound('skid');
+      platform.playSound('spring');
+    }
     platform.vibrateHeavy();
     this.driving.triggerHitFeedback(false, hitX, hitY);
     this.particleSystem.emitSparks(hitX, hitY, tier === 'heavy' ? 22 : 14);
 
-    // P0: the cargo tower feels the hit.
-    const impulse = effectiveTier === 'light' ? 100 : effectiveTier === 'medium' ? 200 : 300;
+    const strapDefense =
+      tier === 'medium' || tier === 'heavy' ? this.tryAbsorbHitWithStrap(hitX, hitY) : 'none';
+    const strapProtected = strapDefense !== 'none';
+    let shieldProtected = false;
+    if (!strapProtected && this.runFragileShieldCharges > 0 && (effectiveTier === 'medium' || effectiveTier === 'heavy')) {
+      this.runFragileShieldCharges--;
+      shieldProtected = true;
+      platform.playSound('tape');
+      platform.playSound('combo');
+      this.flashFeedback('56, 189, 248', 0.2);
+      this.driving.spawnText(
+        '🛡️ 护顶气囊缓冲！保住易碎品!',
+        this.driving.renderLaneX,
+        playerY - 90 * ws,
+        '#38BDF8',
+        1.14
+      );
+    }
+    const cargoProtected = strapProtected || shieldProtected;
+
+    // P0: the cargo tower feels the hit (reduced when strap, fragile airbag, or heavy anchor absorbs impact).
+    const impulseBase = effectiveTier === 'light' ? 100 : effectiveTier === 'medium' ? 200 : 300;
+    const heavyAnchorMult = this.runTowerHeavyLow ? 0.75 : 1.0;
+    const impulse =
+      (strapDefense === 'braced'
+        ? impulseBase * 0.2
+        : shieldProtected
+          ? impulseBase * 0.3
+          : strapDefense === 'snapped'
+            ? impulseBase * 0.45
+            : impulseBase) * heavyAnchorMult;
     this.cargoSpring.velocity += (Math.random() < 0.5 ? -1 : 1) * impulse;
-    if (levelCfg.mechanics.towerPhysics) {
+    if (levelCfg.mechanics.towerPhysics && strapDefense !== 'braced' && !shieldProtected) {
+      const riskMult =
+        (strapDefense === 'snapped' ? 0.35 : 1) * (this.runTowerHeavyLow && type === 'speed_bump' ? 0.65 : 1);
       this.towerRisk = Math.min(
         1,
         this.towerRisk +
-          (effectiveTier === 'light' ? 0.07 : effectiveTier === 'medium' ? 0.17 : 0.3) * riskScale
+          (effectiveTier === 'light' ? 0.07 : effectiveTier === 'medium' ? 0.17 : 0.3) * riskScale * riskMult
       );
     }
 
-    if (crash) {
+    if (crash && !cargoProtected) {
       this.crashTimer = 0.8;
       this.crashInvulnTimer = 1.2;
       this.driving.speed = Math.min(this.driving.speed, 80);
@@ -8828,7 +10254,30 @@ export class GameCore {
       this.particleSystem.emitDust(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 30 * ws, 12);
       this.driving.spawnText('💥 摔车!', cx, playerY - 92 * ws, '#F87171', 1.2);
       track('crash', { level: levelCfg.level, type, tier });
-      if (REWARDED_AD_UNIT_ID) this.repairOfferTimer = 6;
+      this.repairOfferTimer = 6;
+    }
+
+    // Physical parcel ejection & bouncing on obstacle collision (prevented when strap or airbag shields the cargo)
+    if ((effectiveTier !== 'light' || crash) && !cargoProtected) {
+      const dropCount = crash ? 2 : 1;
+      const sampleTypes = this.remainingParcels.length > 0
+        ? this.remainingParcels.map((p) => p.type)
+        : (['normal'] as ParcelType[]);
+      for (let i = 0; i < dropCount; i++) {
+        const side = i % 2 === 0 ? (Math.random() < 0.5 ? -1 : 1) : -1;
+        const pType = sampleTypes[i % sampleTypes.length];
+        this.parcelPhysics.spawnDroppingParcel({
+          x: this.driving.renderLaneX + side * (14 + i * 10) * ws,
+          y: playerY - (16 + i * 8) * ws,
+          z: (42 + i * 14) * ws,
+          vx: side * (95 + Math.random() * 85) * ws,
+          vy: (15 + Math.random() * 45) * ws,
+          vz: (crash ? 250 : 185) * ws + Math.random() * 60 * ws,
+          vRot: side * (8 + Math.random() * 5),
+          type: pType,
+          reason: 'collision',
+        });
+      }
     }
 
     const penalty =
@@ -8841,7 +10290,7 @@ export class GameCore {
             : type === 'cone'
               ? 3.0
               : 3.5;
-    if (this.fragileDurability > 0 && tier !== 'light') {
+    if (this.fragileDurability > 0 && tier !== 'light' && !cargoProtected) {
       this.fragileDurability--;
       if (this.fragileDurability <= 0) {
         this.fragileIntact = false;
@@ -8850,7 +10299,9 @@ export class GameCore {
     }
 
     this.drivingTime = Math.max(0, this.drivingTime - penalty * timeScale);
-    this.applyCargoDamage(effectiveTier);
+    if (!cargoProtected) {
+      this.applyCargoDamage(effectiveTier);
+    }
     this.maybeShowCollisionTutorialHint();
     if (tier === 'light') {
       this.driving.spawnText(
@@ -8905,27 +10356,54 @@ export class GameCore {
     platform.vibrateHeavy();
     this.driving.triggerHitFeedback(false, hitX, hitY);
     this.particleSystem.emitSparks(hitX, hitY, 18);
-    const impulse = tier === 'heavy' ? 300 : 200;
+    const strapDefense = this.tryAbsorbHitWithStrap(hitX, hitY);
+    const strapProtected = strapDefense !== 'none';
+    const impulseBase = tier === 'heavy' ? 300 : 200;
+    const impulse = strapDefense === 'braced' ? impulseBase * 0.2 : strapDefense === 'snapped' ? impulseBase * 0.45 : impulseBase;
     this.cargoSpring.velocity += (Math.random() < 0.5 ? -1 : 1) * impulse;
-    if (levelCfg.mechanics.towerPhysics) {
+    if (levelCfg.mechanics.towerPhysics && strapDefense !== 'braced') {
+      const riskMult = strapDefense === 'snapped' ? 0.35 : 1;
       this.towerRisk = Math.min(
         1,
-        this.towerRisk + (tier === 'heavy' ? 0.3 : 0.17) * riskScale
+        this.towerRisk + (tier === 'heavy' ? 0.3 : 0.17) * riskScale * riskMult
       );
     }
 
-    if (crash) {
+    if (crash && !strapProtected) {
       this.crashTimer = 0.8;
       this.crashInvulnTimer = 1.2;
       this.driving.speed = Math.min(this.driving.speed, 80);
       this.driving.shakeMag = Math.max(this.driving.shakeMag, 13);
       this.driving.spawnText('💥 摔车!', cx, playerY - 92 * ws, '#F87171', 1.2);
       track('crash', { level: levelCfg.level, type: kind, tier });
-      if (REWARDED_AD_UNIT_ID) this.repairOfferTimer = 6;
+      this.repairOfferTimer = 6;
+    }
+
+    // Physical parcel ejection & bouncing on sudden emergency obstacle impact (protected by bound strap)
+    if (!strapProtected) {
+      const suddenDropCount = crash ? 2 : 1;
+      const suddenSampleTypes = this.remainingParcels.length > 0
+        ? this.remainingParcels.map((p) => p.type)
+        : (['normal'] as ParcelType[]);
+      for (let i = 0; i < suddenDropCount; i++) {
+        const side = i % 2 === 0 ? (Math.random() < 0.5 ? -1 : 1) : 1;
+        const pType = suddenSampleTypes[i % suddenSampleTypes.length];
+        this.parcelPhysics.spawnDroppingParcel({
+          x: this.driving.renderLaneX + side * 16 * ws,
+          y: playerY - 18 * ws,
+          z: (44 + i * 12) * ws,
+          vx: side * (105 + Math.random() * 80) * ws,
+          vy: (20 + Math.random() * 40) * ws,
+          vz: (220 + Math.random() * 70) * ws,
+          vRot: side * (9 + Math.random() * 5),
+          type: pType,
+          reason: 'collision',
+        });
+      }
     }
 
     const penalty = kind === 'temp_control' ? 3.5 : kind === 'dropped_box' ? 3.2 : 3.0;
-    if (this.fragileDurability > 0) {
+    if (this.fragileDurability > 0 && !strapProtected) {
       this.fragileDurability--;
       if (this.fragileDurability <= 0) {
         this.fragileIntact = false;
@@ -8934,7 +10412,9 @@ export class GameCore {
     }
 
     this.drivingTime = Math.max(0, this.drivingTime - penalty * timeScale);
-    this.applyCargoDamage(tier);
+    if (!strapProtected) {
+      this.applyCargoDamage(tier);
+    }
     const msg =
       kind === 'dropped_box'
         ? `砸中掉落货箱! 连击清零 -${penalty.toFixed(1)}s`
@@ -8956,9 +10436,14 @@ export class GameCore {
     const levelCfg = this.getActiveLevelConfig();
     const intactBonus = this.fragileIntact && this.packing.placed.some((p) => p.parcel.type === 'fragile') ? 80 : 0;
     const roadPickupBonus = levelCfg.requireRoadPickup && this.runRoadPickups > 0 ? 60 : 0;
-    this.runTipEarned += intactBonus + roadPickupBonus + this.packingStats.synergyBonus + this.packingStats.fullLoadBonus;
+    this.runTipEarned +=
+      intactBonus +
+      roadPickupBonus +
+      this.packingStats.synergyBonus +
+      this.packingStats.fullLoadBonus +
+      (this.packingStats.stabilityBonus ?? 0);
     this.runCleanBonus =
-      this.runCollisions === 0 && this.runDeliveries > 0 ? 40 + levelCfg.level * 2 : 0;
+      this.runCollisions === 0 && this.runDeliveries > 0 ? 60 + levelCfg.level * 5 : 0;
     if (this.runCleanBonus > 0) {
       track('clean_run', { level: levelCfg.level, deliveries: this.runDeliveries });
     }
@@ -9038,12 +10523,13 @@ export class GameCore {
       this.failStreak++;
     }
 
+    this.runRankUpFrom = null;
     const totalRun = this.getRunTotal();
     this.lastCoinReward =
       this.runDeliveries > 0
         ? Math.max(MIN_RUN_COINS, Math.round(totalRun * RUN_COIN_RATE))
         : 0;
-    this.coins += this.lastCoinReward;
+    this.addEarnedCoins(this.lastCoinReward);
     this.totalDeliveries += this.runDeliveries;
     if (totalRun > this.bestReward) {
       this.bestReward = totalRun;
@@ -9064,7 +10550,7 @@ export class GameCore {
     this.todayRuns++;
     if (this.runDeliveries > 0) {
     }
-    const riderRank = getRiderRank(this.totalDeliveries).current;
+    const riderRank = getRiderRank(this.totalEarnedCoins).current;
     void leaderboard.submit({
       earnings: this.todayEarnings,
       tower: this.todayBestTowerUnits,
@@ -9127,7 +10613,7 @@ export class GameCore {
       for (const id of this.runSpecialNeighbors) this.addFamiliarity(id);
     }
     if (this.challengeMode === 'daily' && this.levelPassed && dailySystem.markChallengeDone()) {
-      this.coins += 120;
+      this.addEarnedCoins(120);
       this.saveProgress();
       this.showNotice('每日挑战完成 +120 金币');
     }
@@ -9156,7 +10642,7 @@ export class GameCore {
 
     if (this.challengeMode) {
       if (this.challengeMode === 'endless') {
-        const endlessRider = getRiderRank(this.totalDeliveries).current;
+        const endlessRider = getRiderRank(this.totalEarnedCoins).current;
         void leaderboard.submitChallenge('endless', totalRun, endlessRider.level, endlessRider.title);
       }
       track('challenge_finish', {
@@ -9189,6 +10675,13 @@ export class GameCore {
         strap: this.strapBound,
       });
     }
+    const shareCopy = this.getSharePostCopy();
+    platform.setSharePayload(
+      shareCopy.shareTitle,
+      undefined,
+      `level=${levelCfg.level}&tower=${this.runTowerUnits}&parcels=${this.runParcelCount}`
+    );
+    this.summaryAnimTime = 0;
     this.stateManager.transitionTo('GAMEOVER');
   }
 
@@ -9270,23 +10763,27 @@ export class GameCore {
         this.runRatingBonus +
         this.runCleanBonus +
         this.runFirstClearBonus +
-        this.runFestivalReward -
+        this.runFestivalReward +
+        this.runAdDoubleBonus -
         this.towerLostPenalty -
         this.runTimeoutPenalty -
         this.runCargoLoss
     );
   }
 
-  /** 100 points minus penalties for timeouts, lost parcels and undelivered orders. */
+  /** Evaluates star rating (1-3) based on delivery completion, clean driving (zero collisions), and intact cargo. */
   private computeRunRating(): 1 | 2 | 3 {
-    // Stars measure completion, not greed. Optional urgent orders that timeout
-    // or break only cost money/rating; they must not block a 3-star goal run.
     const required =
       this.challengeMode === 'endless'
         ? Math.max(1, this.runTotalOrders)
         : this.getActiveLevelConfig().goalDeliveries;
     const shortfall = Math.max(0, required - this.runDeliveries);
-    if (shortfall === 0) return 3;
+    // If player achieved goal with zero collisions and zero lost parcels, guarantee 3 stars!
+    if (shortfall === 0) {
+      if (this.runCollisions === 0 && this.towerLostCount === 0) return 3;
+      if (this.runCollisions <= 2) return 3;
+      return 2;
+    }
     if (shortfall === 1) return 2;
     return 1;
   }
@@ -9320,6 +10817,11 @@ export class GameCore {
     this.tapFeedbackX = pos.x;
     this.tapFeedbackY = pos.y;
 
+    if (this.strapAdModal.active) {
+      this.pointerDown = false;
+      return;
+    }
+
     if (this.checkTutorialSkip(pos.x, pos.y)) {
       this.pointerDown = false;
       return;
@@ -9334,7 +10836,7 @@ export class GameCore {
 
   public handlePointerMove(pos: PointerEventData): void {
     this.pointerCurrent = pos;
-    if (!this.pointerDown) return;
+    if (!this.pointerDown || this.strapAdModal.active) return;
     const sf = viewportAdapter.scaleFactor;
 
     if (this.state === 'PACKING') {
@@ -9353,7 +10855,8 @@ export class GameCore {
       const dy = pos.y - this.pointerStart.y;
       if (Math.abs(dx) > 26 * sf && Math.abs(dx) > Math.abs(dy)) {
         const dir: -1 | 1 = dx < 0 ? -1 : 1;
-        if (this.switchPlayerLane(dir)) platform.playSound('tap');
+        const countered = this.tryResolveCounterLeanByDir(dir);
+        if (this.switchPlayerLane(dir, countered) && !countered) platform.playSound('tap');
         this.swipeHandled = true;
       }
     }
@@ -9361,6 +10864,15 @@ export class GameCore {
 
   public handlePointerEnd(pos: PointerEventData): void {
     this.pointerCurrent = pos;
+    if (this.strapAdModal.active) {
+      const sf = viewportAdapter.scaleFactor;
+      const dist = Math.hypot(pos.x - this.pointerStart.x, pos.y - this.pointerStart.y);
+      if (dist < 22 * sf) {
+        this.handleStrapAdModalTap(pos.x, pos.y);
+      }
+      this.pointerDown = false;
+      return;
+    }
     if (this.splashTimer > 0) {
       if (this.splashDuration - this.splashTimer >= 0.6) this.finishSplash();
       this.pointerDown = false;
@@ -9398,6 +10910,15 @@ export class GameCore {
 
   public handleKeyDown(key: string): void {
     this.heldKeys.add(key);
+
+    if (this.strapAdModal.active) {
+      if (this.strapAdModal.timer <= 0 && (key === 'Enter' || key === ' ')) {
+        this.completeStrapAdModal(true);
+      } else if (key === 'Escape') {
+        this.completeStrapAdModal(false);
+      }
+      return;
+    }
 
     if (this.state === 'LOBBY' && (key === 'Enter' || key === ' ')) {
       this.startPicking();
@@ -9438,6 +10959,16 @@ export class GameCore {
         }
         return;
       }
+      if (this.reviveOfferActive) {
+        if (key === 'Enter' || key === ' ') {
+          this.showRepairAd(true);
+        } else if (key === 'Escape') {
+          this.reviveOfferActive = false;
+          this.finishDriving();
+          platform.playSound('tap');
+        }
+        return;
+      }
       if (this.pendingPickup.active) {
         if (key === 'Enter' || key === ' ') {
           this.acceptPickup();
@@ -9447,12 +10978,19 @@ export class GameCore {
         return;
       }
       if (key === 'a' || key === 'A' || key === 'ArrowLeft') {
-        if (this.switchPlayerLane(-1)) platform.playSound('tap');
+        const countered = this.tryResolveCounterLeanByDir(-1);
+        if (this.switchPlayerLane(-1, countered) && !countered) platform.playSound('tap');
       } else if (key === 'd' || key === 'D' || key === 'ArrowRight') {
-        if (this.switchPlayerLane(1)) platform.playSound('tap');
+        const countered = this.tryResolveCounterLeanByDir(1);
+        if (this.switchPlayerLane(1, countered) && !countered) platform.playSound('tap');
       } else if (key === ' ') {
         this.triggerHorn();
+      } else if (key === 'e' || key === 'E') {
+        if (this.getActiveLevelConfig().mechanics.strap) {
+          this.triggerDrivingStrapAction();
+        }
       } else if (key === 's' || key === 'S' || key === 'ArrowDown') {
+        if (this.counterLeanChallenge.active) this.resolveCounterLeanSuccess();
         platform.playSound('brake');
       } else if (key === 'Escape' || key === 'p' || key === 'P') {
         this.state = 'PAUSED';
@@ -9493,7 +11031,7 @@ export class GameCore {
     const w = pk.s(count > 6 ? 37 : 52);
     const h = pk.s(count > 6 ? 52 : 58);
     const gap = pk.s(count > 6 ? 5 : 8);
-    const totalW = Math.min(8, count) * w + Math.max(0, Math.min(8, count) - 1) * gap;
+    const totalW = Math.min(12, count) * w + Math.max(0, Math.min(12, count) - 1) * gap;
     const startX = Math.max(pk.stageLeft + pk.s(18), pk.cx - totalW / 2);
     const y = pk.trayPanelY - pk.s(count > 6 ? 37 : 40);
     return { x: startX + idx * (w + gap), y, w, h };
@@ -9593,20 +11131,13 @@ export class GameCore {
   /** Evaluates live packing expression: inverted long parcel -> dizzy, crushed fragile -> cry, cold fresh -> cold, urgent -> sweat. */
   private getPackingParcelMood(
     parcel: ParcelInstance,
-    placedItem?: { gx: number; gy: number }
+    crushedFragileIds?: string[]
   ): ParcelFaceMood {
     if (parcel.type === 'long' && parcel.rotated && parcel.w > parcel.h) {
       return 'dizzy';
     }
-    if (parcel.type === 'fragile' && placedItem) {
-      for (let cy = 0; cy < placedItem.gy; cy++) {
-        for (let dx = 0; dx < parcel.w; dx++) {
-          const cell = this.cargoGrid[cy]?.[placedItem.gx + dx];
-          if (cell && cell !== '__BLOCKED__' && cell !== parcel.id) {
-            return 'cry';
-          }
-        }
-      }
+    if (parcel.type === 'fragile' && crushedFragileIds?.includes(parcel.id)) {
+      return 'cry';
     }
     if (parcel.type === 'fresh') return 'cold';
     if (parcel.urgency === 'express' || parcel.urgency === 'priority') return 'sweat';
@@ -9630,13 +11161,14 @@ export class GameCore {
       if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
         this.packing.removeTower(i);
         this.packingPointerHandled = true;
+        this.triggerBayMicroShake('place', 2.8);
         platform.playSound('remove');
         return;
       }
     }
 
     // Tap a tray parcel to select it (drag also works).
-    for (let i = 0; i < Math.min(8, this.packing.tray.length); i++) {
+    for (let i = 0; i < Math.min(12, this.packing.tray.length); i++) {
       const r = this.getTowerTrayRect(i);
       if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
         this.dragTrayIdx = i;
@@ -9692,6 +11224,7 @@ export class GameCore {
       if (this.rotateTowerSelectionPublic()) {
         platform.playSound('rotate');
       } else {
+        this.triggerBayMicroShake('error', 4.0);
         this.showNotice('旋转后超出高度或货架宽度');
       }
       return;
@@ -9716,6 +11249,7 @@ export class GameCore {
       const existing = this.packing.getMount(slot.id);
       if (existing) {
         this.packing.unmount(slot.id);
+        this.triggerBayMicroShake('place', 2.8);
         platform.playSound('tap');
         return;
       }
@@ -9731,6 +11265,7 @@ export class GameCore {
         return;
       }
       if (this.packing.mountParcel(trayIdx, slot.id, slot.kind)) {
+        this.triggerBayMicroShake('place', 3.4);
         platform.playSound('tape');
       }
       return;
@@ -9773,8 +11308,16 @@ export class GameCore {
 
   private handleDrivingStart(x: number, y: number): void {
     if (this.adShowing) return;
-    // Catch the slipping parcel with a tap anywhere before the context button.
-    if (this.towerDrop) {
+    const dl = this.getDrivingControlsLayout();
+    const hitStrapCircle =
+      this.departCountdown <= 0 &&
+      !this.pendingPickup.active &&
+      this.getActiveLevelConfig().mechanics.strap &&
+      !this.strapBound &&
+      Math.hypot(x - dl.strapCx, y - dl.strapCy) <= dl.strapR + dl.s(6);
+
+    // Catch the slipping parcel with a tap anywhere, unless the user specifically tapped the strap button.
+    if (this.towerDrop && !hitStrapCircle) {
       const catchable = this.towerDrop.timer > TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow;
       if (catchable) {
         this.catchFallingParcel();
@@ -9783,20 +11326,23 @@ export class GameCore {
       }
     }
 
+    if (this.reviveOfferActive) {
+      this.swipeHandled = true;
+      return;
+    }
     if (this.departCountdown > 0 || this.pendingPickup.active) return;
 
-    const dl = this.getDrivingControlsLayout();
     // P2: optional rewarded-video repair prompt after a crash.
     if (
       this.repairOfferTimer > 0 &&
-      REWARDED_AD_UNIT_ID &&
       !this.repairAdUsed &&
+      !this.reviveOfferActive &&
       x >= dl.repairRect.x &&
       x <= dl.repairRect.x + dl.repairRect.w &&
       y >= dl.repairRect.y &&
       y <= dl.repairRect.y + dl.repairRect.h
     ) {
-      this.showRepairAd();
+      this.showRepairAd(false);
       this.swipeHandled = true;
       return;
     }
@@ -9809,6 +11355,7 @@ export class GameCore {
       if (hit(dl.brakeRect, dl.s(6))) {
         this.holdBrakePointer = true;
         this.contextBrakeTimer = Math.max(this.contextBrakeTimer, 0.6);
+        if (this.counterLeanChallenge.active) this.resolveCounterLeanSuccess();
         platform.playSound('brake');
         this.swipeHandled = true;
       } else if (hit(dl.hornRect, dl.s(4))) {
@@ -9837,6 +11384,41 @@ export class GameCore {
       return;
     }
 
+    // Emergency accident rescue revive modal
+    if (this.reviveOfferActive) {
+      if (
+        x >= dl.reviveAcceptRect.x &&
+        x <= dl.reviveAcceptRect.x + dl.reviveAcceptRect.w &&
+        y >= dl.reviveAcceptRect.y &&
+        y <= dl.reviveAcceptRect.y + dl.reviveAcceptRect.h
+      ) {
+        this.showRepairAd(true);
+      } else if (
+        x >= dl.reviveRejectRect.x &&
+        x <= dl.reviveRejectRect.x + dl.reviveRejectRect.w &&
+        y >= dl.reviveRejectRect.y &&
+        y <= dl.reviveRejectRect.y + dl.reviveRejectRect.h
+      ) {
+        this.reviveOfferActive = false;
+        this.finishDriving();
+        platform.playSound('tap');
+      }
+      return;
+    }
+
+    // Mid-run crash repair tap
+    if (
+      this.repairOfferTimer > 0 &&
+      !this.repairAdUsed &&
+      x >= dl.repairRect.x &&
+      x <= dl.repairRect.x + dl.repairRect.w &&
+      y >= dl.repairRect.y &&
+      y <= dl.repairRect.y + dl.repairRect.h
+    ) {
+      this.showRepairAd(false);
+      return;
+    }
+
     // During pre-departure 5s countdown, allow optional "立即出发" button and lock road steering
     if (this.departCountdown > 0) {
       if (
@@ -9851,6 +11433,16 @@ export class GameCore {
       return;
     }
 
+    // Circular bottom-left strap button: binds spare strap or opens rewarded ad (pausing run) when empty
+    if (
+      this.getActiveLevelConfig().mechanics.strap &&
+      !this.strapBound &&
+      Math.hypot(x - dl.strapCx, y - dl.strapCy) <= dl.strapR + dl.s(6)
+    ) {
+      this.triggerDrivingStrapAction();
+      return;
+    }
+
     // Emergency: the slipping parcel can be caught by any tap during the window
     if (this.towerDrop) {
       const catchable =
@@ -9859,19 +11451,6 @@ export class GameCore {
         this.catchFallingParcel();
         return;
       }
-    }
-
-    // Optional spare strap pill button above brake button
-    if (
-      !this.strapBound &&
-      this.strapsRemaining > 0 &&
-      x >= dl.strapRect.x - dl.s(2) &&
-      x <= dl.strapRect.x + dl.strapRect.w + dl.s(2) &&
-      y >= dl.strapRect.y - dl.s(2) &&
-      y <= dl.strapRect.y + dl.strapRect.h + dl.s(4)
-    ) {
-      this.bindSpareStrapInRun();
-      return;
     }
 
     // Bullet-time pickup popup
@@ -9932,10 +11511,8 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      const greetingId = platform.loadData<string>('greetingNeighbor', '');
-      const greetingSeen = platform.loadData<boolean>('greetingSeen', true);
-      const gNb = this.neighbors.find((n) => n.id === greetingId);
-      if (gNb && !greetingSeen) {
+      const gNb = this.getActiveGreetingNeighbor();
+      if (gNb) {
         const gr = this.getLobbyGreetingRect(ll);
         if (x >= gr.x && x <= gr.x + gr.w && y >= gr.y && y <= gr.y + gr.h) {
           const idx = this.neighbors.findIndex((n) => n.id === gNb.id);
@@ -10341,7 +11918,7 @@ export class GameCore {
         return;
       }
 
-      // Optional rewarded video: no ad unit => no button, no free bonus.
+      // Rewarded video: double total run earnings
       if (
         sm.adEnabled &&
         !this.adPending &&
@@ -10351,22 +11928,36 @@ export class GameCore {
         y <= sm.adBtnRect.y + sm.adBtnRect.h + sm.s(2)
       ) {
         this.adPending = true;
-        track('ad_request', { placement: 'double_tip', level: this.currentLevel });
+        track('ad_request', { placement: 'double_earnings', level: this.currentLevel });
         platform.showRewardedAd(REWARDED_AD_UNIT_ID, (ok) => {
           this.adPending = false;
-          track('ad_result', { placement: 'double_tip', ok });
+          track('ad_result', { placement: 'double_earnings', ok });
           if (!ok) {
-            this.showNotice('广告未完成，没有小费加成');
+            this.showNotice('广告未完成，无法翻倍收益');
             return;
           }
-          const bonus = Math.max(30, Math.round(this.runTipEarned * 0.6));
-          this.runTipEarned += bonus;
-          this.coins += bonus;
-          if (this.getRunTotal() > this.bestReward) this.bestReward = this.getRunTotal();
+          const baseRunTotal = Math.max(0, this.getRunTotal() - this.runAdDoubleBonus);
+          const doubleBonus = Math.max(60, baseRunTotal);
+          this.runAdDoubleBonus += doubleBonus;
+          const extraCoins = Math.max(MIN_RUN_COINS, Math.round(doubleBonus * RUN_COIN_RATE));
+          const prevRank = getRiderRank(this.totalEarnedCoins).current;
+          this.addEarnedCoins(extraCoins);
+          const nextRank = getRiderRank(this.totalEarnedCoins).current;
+          this.lastCoinReward += extraCoins;
+          this.todayEarnings += doubleBonus;
+          if (this.getRunTotal() > this.bestReward) {
+            this.bestReward = this.getRunTotal();
+          }
           this.adBonusClaimed = true;
           this.saveProgress();
           platform.playSound('upgrade');
-          this.showNotice(`🎬 小费 +¥${bonus}！`);
+          platform.vibrateHeavy();
+          this.summaryAnimTime = 0.05;
+          this.showNotice(
+            nextRank.level > prevRank.level
+              ? `🎉 收益翻倍 +¥${doubleBonus}！晋升「${nextRank.title}」`
+              : `🎉 本局收益已成功翻倍！额外获得 +¥${doubleBonus}`
+          );
         });
         return;
       }
@@ -10451,18 +12042,21 @@ export class GameCore {
         if (!this.unlockedVehicles.includes(id)) this.unlockedVehicles.push(id);
         this.currentVehicleId = id;
         this.saveProgress();
+        this.showNotice(`已换乘：${vDef.name}`);
         platform.playSound('upgrade');
         track('collection_equip', { kind: 'vehicle', id });
         return;
       }
       if (this.unlockedVehicles.includes(id)) {
         this.currentVehicleId = id;
+        this.showNotice(`已换乘：${vDef?.name ?? id}`);
         platform.playSound('tap');
       } else if (this.coins >= price) {
         this.coins -= price;
         this.unlockedVehicles.push(id);
         this.currentVehicleId = id;
         bought = true;
+        this.showNotice(`已购入并换乘：${vDef?.name ?? id}`);
         platform.playSound('upgrade');
       } else {
         this.showNotice(`金币不足，还差 ${price - this.coins} `);
@@ -10629,7 +12223,145 @@ export class GameCore {
         alpha: fadeIn * fadeOut,
       });
     }
+    if (this.strapAdModal.active) {
+      this.renderStrapAdModal(ctx);
+    }
     if (this.splashTimer > 0) this.renderSplash(ctx);
+  }
+
+  private handleStrapAdModalTap(x: number, y: number): void {
+    const m = this.strapAdModal;
+    if (!m.active) return;
+    const inRect = (r: { x: number; y: number; w: number; h: number }) =>
+      x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+    if (inRect(m.cancelRect)) {
+      this.completeStrapAdModal(false);
+      return;
+    }
+    if (m.timer <= 0 && inRect(m.claimRect)) {
+      this.completeStrapAdModal(true);
+    }
+  }
+
+  private completeStrapAdModal(ok: boolean): void {
+    const source = this.strapAdModal.source;
+    this.strapAdModal.active = false;
+    this.adShowing = false;
+    track('ad_result', { placement: `strap_${source}`, ok });
+    if (!ok) {
+      platform.playSound('tap');
+      this.showNotice('未看完广告，未获得绑带');
+      return;
+    }
+    this.grantStrapAdReward(source);
+  }
+
+  private renderStrapAdModal(ctx: CanvasRenderingContext2D): void {
+    const vm = this.getViewportMetrics();
+    const m = this.strapAdModal;
+    const panelW = Math.min(vm.stageWidth - vm.s(28), vm.s(306));
+    const panelH = vm.s(256);
+    const panelX = vm.cx - panelW * 0.5;
+    const panelY = Math.round((vm.h - panelH) * 0.48);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(26, 16, 10, 0.72)';
+    ctx.fillRect(0, 0, vm.w, vm.h);
+
+    ResourceManager.drawCreamPanel(ctx, panelX, panelY, panelW, panelH, vm.s(18));
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = vm.lw(2.5);
+    ctx.beginPath();
+    ctx.roundRect(panelX, panelY, panelW, panelH, vm.s(18));
+    ctx.stroke();
+
+    // Header badge
+    ctx.fillStyle = '#B45309';
+    ctx.font = `bold ${vm.font(15.5, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(
+      ctx,
+      m.source === 'driving' ? '⏸ 已暂停闯关 · 看广告领绑带' : '📺 观看激励广告 · 补充绑带',
+      vm.cx,
+      panelY + vm.s(28),
+      panelW - vm.s(24)
+    );
+
+    // Ad stage card
+    const stageX = panelX + vm.s(18);
+    const stageY = panelY + vm.s(50);
+    const stageW = panelW - vm.s(36);
+    const stageH = vm.s(106);
+    spriteManager.drawCelPanel(ctx, stageX, stageY, stageW, stageH, vm.s(12), '#FFF7E0', '#E5B869', vm.lw(2));
+
+    const ready = m.timer <= 0;
+    const secs = Math.max(0, Math.ceil(m.timer));
+    ctx.fillStyle = ready ? '#15803D' : '#92400E';
+    ctx.font = `bold ${vm.font(14, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      ready ? '✅ 奖励已就绪 · 绑带 ×2' : '🪢 小哥加固站 · 免费领 2 条弹力绑带',
+      vm.cx,
+      stageY + vm.s(34),
+      stageW - vm.s(16)
+    );
+
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `${vm.font(11.5, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      ready
+        ? m.source === 'driving'
+          ? '点击下方领取后将立即急绑并继续派送'
+          : '点击下方领取后即可继续装车使用'
+        : `正在播放激励视频 (${secs}s)… 期间已暂停计时`,
+      vm.cx,
+      stageY + vm.s(62),
+      stageW - vm.s(16)
+    );
+
+    // Progress bar inside ad stage
+    const barX = stageX + vm.s(16);
+    const barY = stageY + vm.s(84);
+    const barW = stageW - vm.s(32);
+    const barH = vm.s(8);
+    const pct = m.duration > 0 ? Math.max(0, Math.min(1, 1 - m.timer / m.duration)) : 1;
+    ctx.fillStyle = 'rgba(74, 44, 24, 0.14)';
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, barW, barH, barH * 0.5);
+    ctx.fill();
+    ctx.fillStyle = ready ? '#16A34A' : '#F59E0B';
+    ctx.beginPath();
+    ctx.roundRect(barX, barY, Math.max(barH, barW * pct), barH, barH * 0.5);
+    ctx.fill();
+
+    // Action buttons
+    const btnY = panelY + panelH - vm.s(76);
+    const btnH = vm.s(44);
+    const gap = vm.s(10);
+    const cancelW = vm.s(96);
+    const claimW = panelW - vm.s(36) - cancelW - gap;
+    m.cancelRect = { x: panelX + vm.s(18), y: btnY, w: cancelW, h: btnH };
+    m.claimRect = { x: panelX + vm.s(18) + cancelW + gap, y: btnY, w: claimW, h: btnH };
+
+    ResourceManager.drawCandyButton(ctx, m.cancelRect.x, m.cancelRect.y, m.cancelRect.w, m.cancelRect.h, '放弃观看', 'cream', vm.font(12, 10), false);
+    ResourceManager.drawCandyButton(
+      ctx,
+      m.claimRect.x,
+      m.claimRect.y,
+      m.claimRect.w,
+      m.claimRect.h,
+      ready ? '领取 ×2 继续' : `请稍候 ${secs}s`,
+      ready ? 'green' : 'gray',
+      vm.font(13, 10.5),
+      false
+    );
+
+    ctx.fillStyle = '#8C6239';
+    ctx.font = `${vm.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, '每日免费赠送 2 条绑带 · 用完后随时看广告补充', vm.cx, panelY + panelH - vm.s(16), panelW - vm.s(24));
+    ctx.restore();
   }
 
   /** Shipping-label title lockup used by the lobby and the launch splash. */
@@ -10862,7 +12594,7 @@ export class GameCore {
     ResourceManager.drawLantern(ctx, ll.stageRight - ll.s(24), lanternY2, ll.s(12), true);
 
     // Top Status Capsules (Cel-Shaded Toon Style)
-    const rank = getRiderRank(this.totalDeliveries).current;
+    const rank = getRiderRank(this.totalEarnedCoins).current;
     const rk = ll.rankPillRect;
     spriteManager.drawCelPanel(ctx, rk.x, rk.y, rk.w, rk.h, rk.h * 0.5, '#FFFBF0', '#EFE3CC', ll.lw(2.4));
     ctx.fillStyle = INK;
@@ -10870,7 +12602,7 @@ export class GameCore {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ResourceManager.drawText(ctx, 
-      `★ Lv.${rank.level} ${rank.title} · ${this.totalDeliveries}单`,
+      `★ Lv.${rank.level} ${rank.title} · ${this.totalEarnedCoins}币`,
       rk.x + ll.s(10),
       rk.y + rk.h * 0.5,
       rk.w - ll.s(24)
@@ -11045,10 +12777,8 @@ export class GameCore {
     }
     this.drawLobbyDockButton(ctx, lbr.x, lbr.y, lbr.w, lbr.h, 'leaderboard', '今日单王', '#FEF08A', '#D97706');
 
-    const greetingId = platform.loadData<string>('greetingNeighbor', '');
-    const greetingSeen = platform.loadData<boolean>('greetingSeen', true);
-    const gNb = this.neighbors.find((n) => n.id === greetingId);
-    if (gNb && !greetingSeen) {
+    const gNb = this.getActiveGreetingNeighbor();
+    if (gNb) {
       const gr = this.getLobbyGreetingRect(ll);
       ResourceManager.drawCreamPanel(ctx, gr.x, gr.y, gr.w, gr.h, ll.s(16));
       // Character-first greeting card, like the in-level doorstep theatre.
@@ -11159,7 +12889,7 @@ export class GameCore {
     ctx: CanvasRenderingContext2D,
     ll: ReturnType<GameCore['getLobbyLayout']>
   ): void {
-    const { current: rank, next } = getRiderRank(this.totalDeliveries);
+    const { current: rank, next } = getRiderRank(this.totalEarnedCoins);
     const w = Math.min(ll.stageWidth - ll.s(36), ll.s(298));
     const h = ll.s(288);
     const x = ll.cx - w * 0.5;
@@ -11183,25 +12913,25 @@ export class GameCore {
     const avX = x + ll.s(40);
     const avY = y + ll.s(66);
     const avR = ll.s(22);
-    ctx.fillStyle = '#FACC15';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = ll.lw(2);
+    ctx.fillStyle = rank.badgeBg;
+    ctx.strokeStyle = rank.badgeBorder;
+    ctx.lineWidth = ll.lw(2.2);
     ctx.beginPath();
     ctx.arc(avX, avY, avR, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = INK;
-    ctx.font = `${ll.font(20, 15)}px sans-serif`;
+    ctx.fillStyle = rank.badgeColor;
+    ctx.font = `900 ${ll.font(12, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ResourceManager.drawText(ctx, '🛵', avX, avY + ll.s(1));
+    ResourceManager.drawText(ctx, `Lv.${rank.level}`, avX, avY + ll.s(1));
 
     ctx.textAlign = 'left';
     ctx.fillStyle = INK;
     ctx.font = `900 ${ll.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(ctx, `Lv.${rank.level} ${rank.title}`, x + ll.s(72), y + ll.s(58), w - ll.s(92));
     ctx.fillStyle = '#8C6239';
-    ctx.font = `bold ${ll.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, `累计配送 ${this.totalDeliveries} 单`, x + ll.s(72), y + ll.s(77), w - ll.s(92));
+    ctx.font = `bold ${ll.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, `累计赚取 ${this.totalEarnedCoins} 金币 · ${this.totalDeliveries} 单`, x + ll.s(72), y + ll.s(77), w - ll.s(92));
 
     const rows: [string, string][] = [
       ['今日营收', `¥${this.todayEarnings}`],
@@ -11228,9 +12958,9 @@ export class GameCore {
     ctx.roundRect(x + ll.s(18), barY, w - ll.s(36), ll.s(8), ll.s(4));
     ctx.fill();
     if (next) {
-      const span = Math.max(1, next.minDeliveries - rank.minDeliveries);
-      const ratio = Math.max(0, Math.min(1, (this.totalDeliveries - rank.minDeliveries) / span));
-      ctx.fillStyle = '#F59E0B';
+      const span = Math.max(1, next.minCoins - rank.minCoins);
+      const ratio = Math.max(0, Math.min(1, (this.totalEarnedCoins - rank.minCoins) / span));
+      ctx.fillStyle = rank.badgeColor;
       ctx.beginPath();
       ctx.roundRect(x + ll.s(18), barY, (w - ll.s(36)) * ratio, ll.s(8), ll.s(4));
       ctx.fill();
@@ -11238,16 +12968,16 @@ export class GameCore {
       ctx.font = `bold ${ll.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ResourceManager.drawText(ctx, 
-        `距离 Lv.${next.level} ${next.title} 还差 ${Math.max(0, next.minDeliveries - this.totalDeliveries)} 单`,
+        `距离 Lv.${next.level} ${next.title} 还差 ${Math.max(0, next.minCoins - this.totalEarnedCoins)} 金币`,
         ll.cx,
         barY + ll.s(26),
         w - ll.s(30)
       );
     } else {
-      ctx.fillStyle = '#15803D';
+      ctx.fillStyle = '#B91C1C';
       ctx.font = `bold ${ll.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ResourceManager.drawText(ctx, '已是最高等级', ll.cx, barY + ll.s(26));
+      ResourceManager.drawText(ctx, '已达最高荣誉 · 货塔宗师', ll.cx, barY + ll.s(26));
     }
 
     ctx.fillStyle = '#B07A45';
@@ -11599,7 +13329,7 @@ export class GameCore {
     ResourceManager.drawText(ctx, `货架 ${box.towerWidth}宽×${box.towerHeight}高`, tk.x + tk.w - pl.s(10), tk.y + hdrBand * 0.52);
 
     // Level Tutorial / tower rule strip
-    const rank = getRiderRank(this.totalDeliveries).current;
+    const rank = getRiderRank(this.totalEarnedCoins).current;
     const urgentOddsPct = Math.round((rank.priorityChance + rank.expressChance) * 100);
     const pickupTip = this.getTutorialHint();
     if (!pickupTip) {
@@ -11619,9 +13349,12 @@ export class GameCore {
       ctx.font = `bold ${pl.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      const upgradeCapBonus = this.getPickupUpgradeBonus();
+      const mountSlotsCount = this.getMountSlots().length;
+      const capSuffix = mountSlotsCount > 0 ? ` · 挂/斗+${mountSlotsCount}` : '';
       const hintMsg = levelCfg.tutorialSteps
         ? levelCfg.tutorialSteps.pickup
-        : `Lv.${rank.level} ${rank.title} · 目标${levelCfg.goalDeliveries}单 · 货架${box.towerWidth}宽×${box.towerHeight}高 · 急件${urgentOddsPct}%`;
+        : `Lv.${rank.level} ${rank.title} · 目标${levelCfg.goalDeliveries}单 · 货架${box.towerWidth}×${box.towerHeight}${capSuffix}${upgradeCapBonus > 0 ? ` · 上限+${upgradeCapBonus}` : ''} · 急件${urgentOddsPct}%`;
       ResourceManager.drawText(ctx, hintMsg, pl.cx, tr.y + tr.h * 0.5, tr.w - pl.s(16));
       this.tutorialSkipHit = null;
     }
@@ -11684,7 +13417,12 @@ export class GameCore {
     ctx.textBaseline = 'middle';
     ctx.fillStyle = INK;
     ctx.font = `bold ${pl.font(15, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, `已选 ${this.pickup.count}/${this.pickup.maxSelect} 件`, fr.x + pl.s(14), fr.y + fr.h * 0.27, textMaxW);
+    const pickupCapBonus = this.getPickupUpgradeBonus();
+    const selHeader =
+      pickupCapBonus > 0
+        ? `已选 ${this.pickup.count}/${this.pickup.maxSelect} 件 (座驾/货架+${pickupCapBonus})`
+        : `已选 ${this.pickup.count}/${this.pickup.maxSelect} 件`;
+    ResourceManager.drawText(ctx, selHeader, fr.x + pl.s(14), fr.y + fr.h * 0.27, textMaxW);
     ctx.fillStyle = '#8C6239';
     ctx.font = `bold ${pl.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(ctx, `预估运费 ¥${estimate}`, fr.x + pl.s(14), fr.y + fr.h * 0.53, textMaxW);
@@ -11757,20 +13495,6 @@ export class GameCore {
     const artX = r.x + vm.s(ultraCompact ? 8 : 10);
     const artY = r.y + (r.h - artH) * (ultraCompact ? 0.36 : 0.48);
     ResourceManager.drawParcelArt(ctx, artX, artY, artW, artH, parcel, selected, false);
-    if (parcel.variantEmoji) {
-      const badgeR = vm.s(compact ? 6 : 7.5);
-      ctx.fillStyle = parcel.variantAccent ?? '#FACC15';
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = vm.lw(1.2);
-      ctx.beginPath();
-      ctx.arc(artX + badgeR + vm.s(1), artY + badgeR + vm.s(1), badgeR, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.font = `${vm.font(compact ? 8 : 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, parcel.variantEmoji, artX + badgeR + vm.s(1), artY + badgeR + vm.s(2));
-    }
 
     if (!ultraCompact) {
       ResourceManager.drawParcelMoodBadge(
@@ -11785,31 +13509,30 @@ export class GameCore {
     const textX = artX + artW + vm.s(8);
     const textMaxW = Math.max(24, r.x + r.w - textX - vm.s(10));
 
-    const padTop = r.y + vm.s(compact ? 8 : 10);
+    const padTop = r.y + vm.s(ultraCompact ? 6 : compact ? 7 : 10);
     const hasChip = urgency !== 'normal' && r.h >= vm.s(52);
-    const chipH = Math.max(vm.s(12), Math.min(vm.s(16), r.h * 0.18));
-    const chipW = vm.s(ultraCompact ? 40 : compact ? 46 : 52);
+    const chipH = Math.max(vm.s(11.5), Math.min(vm.s(16), r.h * 0.175));
+    const chipW = Math.min(textMaxW, vm.s(ultraCompact ? 42 : compact ? 48 : 54));
 
-    // Full-width name. The urgency chip moves under the price line.
+    // Full-width name. The urgency chip always sits below the size & price line.
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = INK;
     ctx.font = `bold ${vm.font(ultraCompact ? 11 : compact ? 12 : 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, parcel.name, textX, padTop + vm.s(7), textMaxW);
+    ResourceManager.drawText(ctx, parcel.name, textX, padTop + vm.s(ultraCompact ? 5.5 : 6.5), textMaxW);
 
-    // Size · price
-    const priceY = padTop + vm.s(22);
-    const chipBelow = hasChip && r.h >= vm.s(84);
-    const chipX = chipBelow ? textX : r.x + r.w - vm.s(8) - chipW;
-    const chipCY = chipBelow ? priceY + vm.s(17) : priceY;
-    const priceMaxW = hasChip && !chipBelow ? Math.max(40, chipX - textX - vm.s(6)) : textMaxW;
+    // Size · price (full width, never squeezed by the urgency chip)
+    const priceY = padTop + vm.s(ultraCompact ? 15.5 : compact ? 20 : 22);
+    const chipX = textX;
+    const chipCY = priceY + vm.s(ultraCompact ? 10.5 : compact ? 15 : 17);
     ctx.fillStyle = urgency === 'express' ? '#B91C1C' : '#8C6239';
     ctx.font = `bold ${vm.font(ultraCompact ? 9 : 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, 
+    ResourceManager.drawText(
+      ctx,
       `${parcel.w}×${parcel.h}格 · ¥${parcel.baseFee + parcel.tip}`,
       textX,
       priceY,
-      priceMaxW
+      textMaxW
     );
 
     if (hasChip) {
@@ -11922,9 +13645,9 @@ export class GameCore {
 
   private getTowerTrayRect(idx: number) {
     const pk = this.getPackingLayout();
-    const count = Math.min(8, Math.max(1, this.packing.tray.length));
-    const gap = pk.s(4);
-    const availW = pk.trayPanelRect.w - pk.s(18);
+    const count = Math.min(12, Math.max(1, this.packing.tray.length));
+    const gap = pk.s(count > 8 ? 3 : 4);
+    const availW = pk.trayPanelRect.w - pk.s(16);
     const size = Math.min(pk.s(40), Math.floor((availW - (count - 1) * gap) / count));
     const totalW = count * size + (count - 1) * gap;
     const startX = pk.cx - totalW * 0.5;
@@ -11942,35 +13665,127 @@ export class GameCore {
     };
   }
 
+  private triggerBayMicroShake(mode: 'enter' | 'place' | 'error', mag = 4.5): void {
+    this.bayShakeMode = mode;
+    this.bayShakeMax = 0.2;
+    this.bayShakeTimer = 0.2;
+    this.bayShakeMag = mag;
+  }
+
   private getTowerSnapX(pointerX: number, parcel: ParcelInstance): number {
     const { centerX, unit } = this.getTowerLayout();
-    // Snap to the visible cell lattice (-max, -max+1, ... max) so a parcel always
-    // lines up with a grid column instead of straddling two columns.
-    const max = this.packing.getMaxTowerOffset(parcel);
-    if (max < 0) return 0;
-    const raw = (pointerX - centerX) / unit;
-    const clamped = Math.max(-max, Math.min(max, raw));
-    const steps = Math.round(clamped + max);
-    return -max + steps;
+    return this.packing.snapTowerX(parcel, (pointerX - centerX) / unit);
+  }
+
+  private getPreviewTowerX(parcel: ParcelInstance, centerX: number): number {
+    if (this.isDraggingParcel) {
+      return this.getTowerSnapX(this.pointerCurrent.x || centerX, parcel);
+    }
+    const best = this.packing.getBestTowerOffset(parcel);
+    return best !== null ? best : this.getTowerSnapX(centerX, parcel);
+  }
+
+  private spawnPackingPopup(
+    text: string,
+    x: number,
+    y: number,
+    color: string,
+    duration = 1.5
+  ): void {
+    this.packingPopups.push({ text, x, y, color, timer: duration, maxTimer: duration });
+    if (this.packingPopups.length > 5) this.packingPopups.shift();
   }
 
   private placeSelectedTowerParcel(trayIdx: number, pointerX: number, notifyFailure = true): boolean {
     const parcel = this.packing.tray[trayIdx];
     if (!parcel) return false;
+    const prevAnalysis = this.packing.getTowerStrategyAnalysis();
+    const cfg = PHASE_CONFIGS[this.phase];
+    const effectiveColorBonus = cfg.colorBonusRate + this.getActiveDistrict().colorBonusBoost;
+    const prevStats = this.packing.computeTowerStats(effectiveColorBonus, cfg.fullLoadMoneyBonus);
+
     const x = this.getTowerSnapX(pointerX, parcel);
     const result = this.packing.placeTower(trayIdx, x);
     if (result.fits) {
       platform.playSound('pack');
       platform.playSound('tape');
       this.trackTutorial('packing_place');
+      this.triggerBayMicroShake('place', 3.8);
+      this.parcelPlaceAnims.set(parcel.id, 0.2);
+
+      const { centerX, baseY, unit } = this.getTowerLayout();
+      const placed = this.packing.placed[this.packing.placed.length - 1];
+      const px = centerX + (placed?.x ?? x) * unit;
+      const py = baseY - ((placed?.y ?? 0) + parcel.h * 0.6) * unit;
+      const afterAnalysis = this.packing.getTowerStrategyAnalysis();
+      const afterStats = this.packing.computeTowerStats(effectiveColorBonus, cfg.fullLoadMoneyBonus);
+
+      if (afterAnalysis.crushedFragileCount > prevAnalysis.crushedFragileCount) {
+        platform.vibrateShort();
+        this.spawnPackingPopup('⚠️ 压到易碎件！建议放顶层', px, py, '#DC2626', 1.8);
+      } else if (afterAnalysis.buriedUrgentIds.length > prevAnalysis.buriedUrgentIds.length) {
+        platform.vibrateShort();
+        this.spawnPackingPopup('⏰ 急件被压底层！放顶层防超时', px, py, '#DC2626', 1.85);
+      } else if (afterAnalysis.topHeavy && !prevAnalysis.topHeavy) {
+        this.spawnPackingPopup('⚠️ 头重脚轻！重件放底更稳', px, py, '#D97706', 1.7);
+      } else if (afterAnalysis.synergyPairs > prevAnalysis.synergyPairs) {
+        this.packing.lastSynergyFlash = 0.7;
+        this.spawnPackingPopup(
+          `⚡ 同色贴靠! 局内激活顺路氮气`,
+          px,
+          py,
+          '#0284C7',
+          1.65
+        );
+      } else if (result.supportQuality === 'cantilever') {
+        this.spawnPackingPopup('🎪 半格咬合！送达小费×1.5', px, py, '#D97706', 1.55);
+      } else if (
+        (parcel.urgency === 'express' || parcel.urgency === 'priority') &&
+        !afterAnalysis.buriedUrgentIds.includes(parcel.id)
+      ) {
+        this.spawnPackingPopup('🚀 急件顶置！先发先送 +3s耐心', px, py, '#0284C7', 1.55);
+      } else if (parcel.type === 'fragile' && afterAnalysis.crushedFragileCount === 0) {
+        this.spawnPackingPopup('🛡️ 易碎护顶！局内解锁缓冲气囊', px, py, '#15803D', 1.6);
+      } else if (afterAnalysis.heavyLowBonus && !prevAnalysis.heavyLowBonus) {
+        this.spawnPackingPopup('⚓ 重物压底 · 重锚稳塔已激活!', px, py, '#0284C7', 1.55);
+      } else if (afterStats.isFull && !prevStats.isFull) {
+        this.spawnPackingPopup('✨ 满载加成已激活!', px, py, '#B45309', 1.55);
+      }
       return true;
     }
+
+    this.triggerBayMicroShake('error', 4.5);
+    platform.vibrateShort();
     if (notifyFailure) {
-      this.showNotice(
-        this.packing.getTowerHeight() + parcel.h > this.packing.towerHeightLimit
-          ? '货塔到顶啦，先出发或取下别的件'
-          : '超出货架宽度，往中间挪一点'
-      );
+      const bestX = this.packing.getBestTowerOffset(parcel);
+      const { centerX, baseY, unit } = this.getTowerLayout();
+      if (result.reason === 'UNSUPPORTED_OVERHANG') {
+        if (bestX !== null) {
+          const landY = this.packing.getTowerLandingY(parcel, bestX);
+          const targetRect = {
+            x: centerX + bestX * unit - (parcel.w * unit) / 2,
+            y: baseY - (landY + parcel.h) * unit,
+            w: parcel.w * unit,
+            h: parcel.h * unit,
+          };
+          this.showGuide(`底部承重不足一半！可放绿框处`, {
+            icon: '🧱',
+            tone: 'blocked',
+            target: targetRect,
+            duration: 2.6,
+          });
+        } else {
+          this.showNotice('底部承重不足！可先用小件垫平或调整位置');
+        }
+      } else if (result.reason === 'OUT_OF_HEIGHT') {
+        this.showNotice(
+          bestX !== null
+            ? '这一列到顶啦，换到旁边的绿框空位'
+            : '货塔到顶啦，点下方货箱卸下重排或直接出发'
+        );
+      } else {
+        this.showNotice('超出货架宽度，往中间挪一点或点旋转');
+      }
     }
     return false;
   }
@@ -11993,10 +13808,10 @@ export class GameCore {
     ResourceManager.drawBackButton(ctx, pk.backRect.x, pk.backRect.y, pk.backRect.w);
     if (this.getActiveLevelConfig().mechanics.strap) {
       const strapLabel = this.strapBound
-        ? `已绑(${this.strapsRemaining})`
+        ? `已绑(余${this.strapsRemaining})`
         : this.strapsRemaining > 0
-          ? `绑带×${this.strapsRemaining} -4s`
-          : '无绑带';
+          ? `绑带×${this.strapsRemaining}`
+          : '📺 广告领×2';
       const sr = pk.strapRect;
       ResourceManager.drawCandyButton(
         ctx,
@@ -12005,8 +13820,8 @@ export class GameCore {
         sr.w,
         sr.h,
         strapLabel,
-        this.strapBound ? 'green' : this.strapsRemaining > 0 ? 'cream' : 'gray',
-        pk.font(12, 9.5),
+        this.strapBound ? 'green' : this.strapsRemaining > 0 ? 'cream' : 'gold',
+        this.strapsRemaining > 0 || this.strapBound ? pk.font(11.5, 9) : pk.font(10.5, 8.5),
         false
       );
     }
@@ -12036,38 +13851,59 @@ export class GameCore {
     // Tutorial hint is deferred until after the bay so it stays on top.
     const packingTip = this.getTutorialHint();
 
-    // Tower summary strip
-    const com = this.packing.getCenterOfMass();
-    const comNorm = this.packing.towerWidth > 0 ? com / (this.packing.towerWidth / 2) : 0;
-    const balColor = Math.abs(comNorm) > 0.62 ? '#DC2626' : Math.abs(comNorm) > 0.34 ? '#D97706' : '#15803D';
+    // Tower summary strip with strategy & stability feedback
+    const analysis = this.packing.getTowerStrategyAnalysis();
+    const comNorm = analysis.comNorm;
+    const balColor =
+      analysis.stabilityTier === 'danger'
+        ? '#DC2626'
+        : analysis.stabilityTier === 'caution'
+          ? '#D97706'
+          : '#15803D';
     const smr = pk.summaryRect;
     spriteManager.drawCelPanel(ctx, smr.x, smr.y, smr.w, smr.h, pk.s(12), '#FFFDF5', '#EADBC0', pk.lw(2.2));
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = INK;
-    ctx.font = `bold ${pk.font(11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `bold ${pk.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     const count = this.packing.placed.length;
-    const towerTxt = `塔高 ${towerH}/${limit} 格 · ${count} 件 · `;
+    const towerTxt = `塔高 ${towerH}/${limit} · ${count} 件 · `;
     ResourceManager.drawText(ctx, towerTxt, smr.x + pk.s(10), smr.y + smr.h * 0.34);
     const tw = ctx.measureText(towerTxt).width;
     ctx.fillStyle = balColor;
-    ctx.font = `bold ${pk.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const balTxt = Math.abs(comNorm) < 0.12 ? '重心居中' : comNorm < 0 ? '重心偏左' : '重心偏右';
-    ResourceManager.drawText(ctx, balTxt, smr.x + pk.s(10) + tw, smr.y + smr.h * 0.34);
+    ctx.font = `bold ${pk.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      analysis.stabilityLabel,
+      smr.x + pk.s(10) + tw,
+      smr.y + smr.h * 0.34,
+      smr.w * 0.42
+    );
     ctx.fillStyle = '#15803D';
     ctx.textAlign = 'right';
-    ctx.font = `bold ${pk.font(11)}px sans-serif`;
+    ctx.font = `bold ${pk.font(11, 9.5)}px sans-serif`;
     ResourceManager.drawText(ctx, `预估 ¥${stats.totalEstimate}`, smr.x + smr.w - pk.s(10), smr.y + smr.h * 0.34);
 
-    // Balance meter
-    const barX = smr.x + pk.s(10);
-    const barY = smr.y + smr.h * 0.66;
-    const barW = Math.min(pk.s(164), smr.w * 0.46);
-    const barH = pk.s(5);
+    // Summary Balance Instrument ("⚖️平衡仪")
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#7C4A21';
+    ctx.font = `bold ${pk.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const meterLabel = '⚖️平衡仪';
+    const meterLabelX = smr.x + pk.s(10);
+    const barY = smr.y + smr.h * 0.67;
+    const barH = pk.s(7);
+    ResourceManager.drawText(ctx, meterLabel, meterLabelX, barY + barH * 0.5);
+    const meterLabelW = ctx.measureText(meterLabel).width + pk.s(5);
+    const barX = meterLabelX + meterLabelW;
+    const barW = Math.min(pk.s(98), smr.w * 0.28);
     ctx.fillStyle = 'rgba(74, 44, 24, 0.14)';
     ctx.beginPath();
     ctx.roundRect(barX, barY, barW, barH, barH * 0.5);
     ctx.fill();
+    // Safe center green zone (|comNorm| <= 0.34)
+    ctx.fillStyle = 'rgba(22, 163, 74, 0.24)';
+    ctx.fillRect(barX + barW * 0.33, barY, barW * 0.34, barH);
     ctx.fillStyle = balColor;
     ctx.beginPath();
     ctx.roundRect(barX + barW / 2 - 1, barY, 2, barH, 1);
@@ -12075,13 +13911,88 @@ export class GameCore {
     const markerX = barX + barW / 2 + Math.max(-1, Math.min(1, comNorm)) * (barW / 2 - pk.s(5));
     ctx.fillStyle = balColor;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = pk.lw(1.2);
+    ctx.lineWidth = pk.lw(1.3);
     ctx.beginPath();
-    ctx.arc(markerX, barY + barH * 0.5, pk.s(4), 0, Math.PI * 2);
+    ctx.arc(markerX, barY + barH * 0.5, pk.s(4.5), 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // ---------- LOADING BAY ----------
+    // Right side of balance bar: buried urgent alert / fragile alert / active in-run tactical perks
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${pk.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    if (analysis.buriedUrgentIds.length > 0 && analysis.crushedFragileCount > 0) {
+      ctx.fillStyle = '#DC2626';
+      ResourceManager.drawText(
+        ctx,
+        `⚠️ 易碎被压 · ⏰ 急件压底易超时!`,
+        smr.x + smr.w - pk.s(10),
+        barY + barH * 0.5,
+        smr.w - barW - pk.s(26)
+      );
+    } else if (analysis.buriedUrgentIds.length > 0) {
+      const buriedRank = analysis.buriedUrgentOrderRanks[analysis.buriedUrgentIds[0]] ?? 2;
+      ctx.fillStyle = '#DC2626';
+      ResourceManager.drawText(
+        ctx,
+        `⏰ 急件排第${buriedRank}单压底！放顶层防超时`,
+        smr.x + smr.w - pk.s(10),
+        barY + barH * 0.5,
+        smr.w - barW - pk.s(26)
+      );
+    } else if (analysis.crushedFragileCount > 0) {
+      ctx.fillStyle = '#DC2626';
+      ResourceManager.drawText(
+        ctx,
+        `⚠️ ${analysis.crushedFragileCount}件易碎被压！放顶层护气囊`,
+        smr.x + smr.w - pk.s(10),
+        barY + barH * 0.5,
+        smr.w - barW - pk.s(26)
+      );
+    } else if (
+      analysis.synergyPairs > 0 ||
+      analysis.protectedFragileCount > 0 ||
+      analysis.urgentTopBonus ||
+      analysis.cantileverCount > 0 ||
+      analysis.heavyLowBonus
+    ) {
+      ctx.fillStyle = '#15803D';
+      const stratParts: string[] = [];
+      if (analysis.synergyPairs > 0) stratParts.push(`⚡氮气×${analysis.synergyPairs}`);
+      if (analysis.protectedFragileCount > 0) stratParts.push('🛡️气囊');
+      if (analysis.urgentTopBonus && levelCfg.level > 4) stratParts.push('🚀急件+3s');
+      if (analysis.cantileverCount > 0) stratParts.push('🎪×1.5');
+      if (analysis.heavyLowBonus) stratParts.push('⚓重锚');
+      ResourceManager.drawText(
+        ctx,
+        stratParts.slice(0, 3).join(' · '),
+        smr.x + smr.w - pk.s(10),
+        barY + barH * 0.5,
+        smr.w - barW - pk.s(26)
+      );
+    } else if (levelCfg.mechanics.strap) {
+      if (this.strapBound) {
+        ctx.fillStyle = '#15803D';
+        ResourceManager.drawText(ctx, '🪢 抗撞稳塔 · 车速-7%', smr.x + smr.w - pk.s(10), barY + barH * 0.5);
+      } else if (this.strapsRemaining > 0) {
+        ctx.fillStyle = '#B45309';
+        ResourceManager.drawText(ctx, `同色贴靠得氮气 · 急件放顶防超时`, smr.x + smr.w - pk.s(10), barY + barH * 0.5);
+      } else {
+        ctx.fillStyle = '#B45309';
+        ResourceManager.drawText(ctx, '📺 绑带用完 · 点右上广告领', smr.x + smr.w - pk.s(10), barY + barH * 0.5);
+      }
+    } else {
+      ctx.fillStyle = '#B45309';
+      ResourceManager.drawText(
+        ctx,
+        '同色贴靠得氮气 · 急件放顶先送',
+        smr.x + smr.w - pk.s(10),
+        barY + barH * 0.5,
+        smr.w - barW - pk.s(26)
+      );
+    }
+
+    // ---------- LOADING BAY (0.2s micro-shake entrance & tactile click feedback) ----------
     const { centerX, baseY, unit, platformW, towerTopY } = this.getTowerLayout();
     const towerSkin = this.getTowerSkin();
     const bayX = pk.stageLeft + pk.s(8);
@@ -12089,6 +14000,31 @@ export class GameCore {
     const bayY = pk.stageTop;
     const bayH = pk.stageBottom - pk.stageTop;
     const bayR = pk.s(16);
+
+    let bayShakeX = 0;
+    let bayShakeY = 0;
+    let bayScale = 1;
+    if (this.bayShakeTimer > 0 && !platform.getReducedMotion()) {
+      const p = this.bayShakeTimer / Math.max(0.001, this.bayShakeMax);
+      const osc = Math.sin((1 - p) * Math.PI * 5);
+      const amp = pk.s(this.bayShakeMag) * p * p;
+      if (this.bayShakeMode === 'error') {
+        bayShakeX = osc * amp;
+      } else if (this.bayShakeMode === 'place') {
+        bayShakeX = osc * amp * 0.4;
+        bayShakeY = Math.abs(osc) * amp * 0.75;
+      } else {
+        bayShakeX = osc * amp * 0.7;
+        bayShakeY = Math.cos((1 - p) * Math.PI * 4) * amp * 0.55;
+        bayScale = 1 - 0.018 * p * Math.cos((1 - p) * Math.PI * 2);
+      }
+    }
+    ctx.save();
+    const bayPivotX = bayX + bayW * 0.5;
+    const bayPivotY = bayY + bayH * 0.5;
+    ctx.translate(bayPivotX + bayShakeX, bayPivotY + bayShakeY);
+    if (bayScale !== 1) ctx.scale(bayScale, bayScale);
+    ctx.translate(-bayPivotX, -bayPivotY);
 
     // Dedicated card that separates the cargo stage from the moving street backdrop.
     ctx.save();
@@ -12127,17 +14063,17 @@ export class GameCore {
     ctx.fillStyle = '#B07A45';
     ctx.font = `bold ${pk.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(ctx, 
-      `货架 ${this.packing.towerWidth} 宽 × ${limit} 高`,
-      bayX + pk.s(58),
+      `货架 ${this.packing.towerWidth} 宽 × ${limit} 高 · 支持半格对齐`,
+      bayX + pk.s(56),
       bayY + pk.s(14),
-      bayW - pk.s(130)
+      bayW - pk.s(125)
     );
     ctx.textAlign = 'right';
     ctx.fillStyle = '#B91C1C';
     ctx.font = `900 ${pk.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(ctx, `限高 ${limit} 格`, bayX + bayW - pk.s(12), bayY + pk.s(14));
 
-    // Unit grid: restores the original "格子" mental model on the side view.
+    // Unit grid + subtle half-grid alignment ticks along the base edge.
     const gridX0 = centerX - platformW / 2;
     for (let c = 0; c < this.packing.towerWidth; c++) {
       for (let r = 0; r < limit; r++) {
@@ -12151,25 +14087,67 @@ export class GameCore {
         ctx.fill();
         ctx.stroke();
       }
+      // Half-grid midpoint tick on deck
+      ctx.fillStyle = 'rgba(146, 64, 14, 0.35)';
+      ctx.beginPath();
+      ctx.arc(gridX0 + (c + 0.5) * unit, baseY - pk.s(3), pk.s(1.6), 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    // Selected parcel: paint the exact landing footprint so valid cells read at a glance.
+    // Selected parcel: show all valid slots + exact half-grid aligned target footprint.
     const cellTrayIdx =
       this.dragTrayIdx !== null ? this.dragTrayIdx : this.isDraggingParcel ? null : this.packing.selectedTrayIndex;
     const cellParcel = cellTrayIdx !== null ? this.packing.tray[cellTrayIdx] : null;
     if (cellParcel) {
-      const snapX = this.getTowerSnapX(this.pointerCurrent.x || centerX, cellParcel);
-      const fits = this.packing.canPlaceTower(cellParcel, snapX);
-      const landY = this.packing.getTowerLandingY(cellParcel, snapX);
+      const validOffsets = this.packing.getValidTowerOffsets(cellParcel);
+      const snapX = this.getPreviewTowerX(cellParcel, centerX);
+      const placeCheck = this.packing.getTowerPlaceCheck(cellParcel, snapX);
+      const fits = placeCheck.fits;
+      const landY = placeCheck.landingY;
+      const isCantilever = fits && placeCheck.supportQuality === 'cantilever';
+
+      // Subtle dashed hints for valid integer-aligned spots (and cantilever options if needed)
+      if (validOffsets.length > 0) {
+        ctx.save();
+        ctx.setLineDash([pk.s(4), pk.s(4)]);
+        ctx.lineWidth = pk.lw(1.5);
+        for (const vx of validOffsets) {
+          if (Math.abs(vx - snapX) < 0.05) continue;
+          const vCheck = this.packing.getTowerPlaceCheck(cellParcel, vx);
+          ctx.strokeStyle =
+            vCheck.supportQuality === 'cantilever'
+              ? 'rgba(217, 119, 6, 0.34)'
+              : 'rgba(22, 163, 74, 0.42)';
+          const vpx = centerX + vx * unit - (cellParcel.w * unit) / 2 + pk.s(2);
+          const vpy = baseY - (vCheck.landingY + cellParcel.h) * unit + pk.s(2);
+          ctx.beginPath();
+          ctx.roundRect(vpx, vpy, cellParcel.w * unit - pk.s(4), cellParcel.h * unit - pk.s(4), pk.s(6));
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // Exact half-grid-aligned footprint cells
+      const leftColFloat = this.packing.towerWidth / 2 + snapX - cellParcel.w / 2;
       ctx.save();
       for (let c = 0; c < cellParcel.w; c++) {
+        const colPos = leftColFloat + c;
+        if (colPos < -0.001 || colPos + 1 > this.packing.towerWidth + 0.001) continue;
         for (let r = 0; r < cellParcel.h; r++) {
-          if (snapX + c < 0 || snapX + c >= this.packing.towerWidth) continue;
           if (landY + r >= limit) continue;
-          const gx = gridX0 + (snapX + c) * unit;
+          const gx = gridX0 + colPos * unit;
           const gy = baseY - (landY + r + 1) * unit;
-          ctx.fillStyle = fits ? 'rgba(22, 163, 74, 0.32)' : 'rgba(220, 38, 38, 0.26)';
-          ctx.strokeStyle = fits ? 'rgba(22, 163, 74, 0.95)' : 'rgba(220, 38, 38, 0.9)';
+          ctx.fillStyle = !fits
+            ? 'rgba(220, 38, 38, 0.24)'
+            : isCantilever
+              ? 'rgba(245, 158, 11, 0.24)'
+              : 'rgba(22, 163, 74, 0.24)';
+          ctx.strokeStyle = !fits
+            ? 'rgba(220, 38, 38, 0.9)'
+            : isCantilever
+              ? 'rgba(217, 119, 6, 0.92)'
+              : 'rgba(22, 163, 74, 0.92)';
           ctx.lineWidth = pk.lw(2.2);
           ctx.beginPath();
           ctx.roundRect(gx + pk.s(1.5), gy + pk.s(1.5), unit - pk.s(3), unit - pk.s(3), pk.s(5));
@@ -12198,32 +14176,108 @@ export class GameCore {
     }
     ctx.restore();
 
-    // Platform / scooter rear & cargo rack design
-    ctx.fillStyle = 'rgba(120, 53, 15, 0.35)';
-    ctx.beginPath();
-    ctx.roundRect(centerX - pk.s(36), baseY - pk.s(22), pk.s(72), pk.s(18), pk.s(9));
-    ctx.fill();
-    ctx.fillStyle = '#EA580C';
-    ctx.beginPath();
-    ctx.roundRect(centerX - pk.s(28), baseY - pk.s(32), pk.s(56), pk.s(14), pk.s(7));
-    ctx.fill();
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = pk.lw(1.8);
-    ctx.stroke();
+    // Platform / vehicle rear & cargo rack design (synced with equipped scooter / trike / mini-truck)
+    const packVeh = this.getCurrentVehicle();
+    const isPackTruck = packVeh.vehicleClass === 'truck';
+    const isPackTrike = packVeh.vehicleClass === 'trike';
+    const isPackFlagship = packVeh.id === 'v6';
 
-    ctx.fillStyle = '#EF4444';
-    ctx.beginPath();
-    ctx.arc(centerX, baseY - pk.s(14), pk.s(5), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (isPackTruck) {
+      // Kei-truck cab silhouette rising behind cargo deck + steel drop-side tailgate
+      ctx.fillStyle = '#FFFDF2';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = pk.lw(2);
+      ctx.beginPath();
+      ctx.roundRect(centerX - pk.s(42), baseY - pk.s(48), pk.s(84), pk.s(36), pk.s(8));
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#BAE6FD';
+      ctx.beginPath();
+      ctx.roundRect(centerX - pk.s(26), baseY - pk.s(42), pk.s(52), pk.s(15), pk.s(4));
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = packVeh.color;
+      ctx.beginPath();
+      ctx.roundRect(centerX - pk.s(48), baseY - pk.s(26), pk.s(96), pk.s(22), pk.s(6));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = packVeh.accentColor;
+      ctx.fillRect(centerX - pk.s(45), baseY - pk.s(16), pk.s(90), pk.s(4));
+
+      // Twin tail light bars
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.roundRect(centerX - pk.s(44), baseY - pk.s(12), pk.s(12), pk.s(6), pk.s(2));
+      ctx.roundRect(centerX + pk.s(32), baseY - pk.s(12), pk.s(12), pk.s(6), pk.s(2));
+      ctx.fill();
+      ctx.stroke();
+    } else if (isPackTrike) {
+      // Wide slatted cargo trike rear bed + rear axle bar
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = pk.lw(3.4);
+      ctx.beginPath();
+      ctx.moveTo(centerX - pk.s(42), baseY + pk.s(3));
+      ctx.lineTo(centerX + pk.s(42), baseY + pk.s(3));
+      ctx.stroke();
+
+      ctx.fillStyle = packVeh.color;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = pk.lw(2);
+      ctx.beginPath();
+      ctx.roundRect(centerX - pk.s(40), baseY - pk.s(28), pk.s(80), pk.s(22), pk.s(6));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = packVeh.accentColor;
+      ctx.fillRect(centerX - pk.s(38), baseY - pk.s(26), pk.s(76), pk.s(5));
+
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.arc(centerX - pk.s(30), baseY - pk.s(12), pk.s(4), 0, Math.PI * 2);
+      ctx.arc(centerX + pk.s(30), baseY - pk.s(12), pk.s(4), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(120, 53, 15, 0.35)';
+      ctx.beginPath();
+      ctx.roundRect(centerX - pk.s(36), baseY - pk.s(22), pk.s(72), pk.s(18), pk.s(9));
+      ctx.fill();
+      ctx.fillStyle = packVeh.color;
+      ctx.beginPath();
+      ctx.roundRect(centerX - pk.s(28), baseY - pk.s(32), pk.s(56), pk.s(14), pk.s(7));
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = pk.lw(1.8);
+      ctx.stroke();
+
+      ctx.fillStyle = packVeh.accentColor;
+      ctx.fillRect(centerX - pk.s(22), baseY - pk.s(30), pk.s(44), pk.s(4));
+
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.arc(centerX, baseY - pk.s(14), pk.s(5), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    const plateLabel = isPackTruck
+      ? '🚚 货车05'
+      : isPackTrike
+      ? '🛺 三轮04'
+      : isPackFlagship
+      ? '★ 15联名'
+      : `🛵 快递0${packVeh.id.replace('v', '')}`;
     ctx.fillStyle = '#FFFDF5';
-    ctx.fillRect(centerX - pk.s(16), baseY - pk.s(4), pk.s(32), pk.s(10));
-    ctx.strokeRect(centerX - pk.s(16), baseY - pk.s(4), pk.s(32), pk.s(10));
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = pk.lw(1.6);
+    ctx.fillRect(centerX - pk.s(18), baseY - pk.s(4), pk.s(36), pk.s(10));
+    ctx.strokeRect(centerX - pk.s(18), baseY - pk.s(4), pk.s(36), pk.s(10));
     ctx.fillStyle = INK;
-    ctx.font = `bold ${pk.font(8)}px sans-serif`;
+    ctx.font = `bold ${pk.font(7.5)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, '🛵 快递01', centerX, baseY + pk.s(1));
+    ResourceManager.drawText(ctx, plateLabel, centerX, baseY + pk.s(1));
 
     ctx.fillStyle = 'rgba(74, 44, 24, 0.28)';
     ctx.beginPath();
@@ -12243,7 +14297,10 @@ export class GameCore {
     ctx.fillStyle = '#2B2B2B';
     ctx.strokeStyle = INK;
     ctx.lineWidth = pk.lw(2);
-    [centerX - platformW / 2 + pk.s(4), centerX + platformW / 2 - pk.s(4)].forEach((wx) => {
+    const wheelXs = isPackTruck
+      ? [centerX - platformW / 2 - pk.s(4), centerX - platformW / 2 + pk.s(10), centerX + platformW / 2 - pk.s(10), centerX + platformW / 2 + pk.s(4)]
+      : [centerX - platformW / 2 + pk.s(4), centerX + platformW / 2 - pk.s(4)];
+    wheelXs.forEach((wx) => {
       ctx.beginPath();
       ctx.arc(wx, baseY + pk.s(4), pk.s(8), 0, Math.PI * 2);
       ctx.fill();
@@ -12275,10 +14332,190 @@ export class GameCore {
     ctx.fill();
     ctx.stroke();
 
-    // Placed parcels, bottom -> top
+    // Visual Mount Cargo on Loading Bay (side rails, cargo bed parcels, front handlebar hook)
+    const bayMounts = this.packing.mounts;
+    const packBox = this.getCurrentBox();
+    // Side rail brackets (subtle when empty, strapped parcel when mounted)
+    if (this.currentLevel > 4 && packBox.sideSlots > 0) {
+      for (let si = 0; si < Math.min(2, packBox.sideSlots); si++) {
+        const isLeft = si % 2 === 0;
+        const slotId = isLeft ? 'side_left_1' : 'side_right_1';
+        const mounted = bayMounts.find((m) => m.slotId === slotId);
+        const railEdgeX = isLeft ? gridX0 - pk.s(10) : gridX0 + platformW + pk.s(10);
+        const railW = pk.s(22);
+        const railH = Math.min(pk.s(72), unit * 2.2);
+        const railX = isLeft ? railEdgeX - railW : railEdgeX;
+        const railY = baseY - railH - pk.s(12);
+        // Steel bracket arms connecting rack to side rail
+        ctx.strokeStyle = '#64748B';
+        ctx.lineWidth = pk.lw(2.2);
+        ctx.beginPath();
+        ctx.moveTo(isLeft ? gridX0 : gridX0 + platformW, railY + pk.s(14));
+        ctx.lineTo(railEdgeX, railY + pk.s(14));
+        ctx.moveTo(isLeft ? gridX0 : gridX0 + platformW, railY + railH - pk.s(14));
+        ctx.lineTo(railEdgeX, railY + railH - pk.s(14));
+        ctx.stroke();
+        if (mounted) {
+          ResourceManager.drawParcelArt(ctx, railX, railY, railW, railH, mounted.parcel, false, false, 'happy');
+          // Bungee strap bands holding side parcel
+          ctx.strokeStyle = '#92400E';
+          ctx.lineWidth = pk.lw(2.4);
+          ctx.beginPath();
+          ctx.moveTo(railX - pk.s(2), railY + railH * 0.28);
+          ctx.lineTo(railX + railW + pk.s(2), railY + railH * 0.28);
+          ctx.moveTo(railX - pk.s(2), railY + railH * 0.72);
+          ctx.lineTo(railX + railW + pk.s(2), railY + railH * 0.72);
+          ctx.stroke();
+          ctx.fillStyle = '#92400E';
+          ctx.font = `bold ${pk.font(7.5, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ResourceManager.drawText(ctx, isLeft ? '左侧挂' : '右侧挂', railX + railW * 0.5, railY - pk.s(7));
+        } else {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(146, 64, 14, 0.35)';
+          ctx.lineWidth = pk.lw(1.3);
+          ctx.setLineDash([pk.s(3), pk.s(3)]);
+          ctx.beginPath();
+          ctx.roundRect(railX, railY, railW, railH, pk.s(5));
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+      }
+    }
+    // Cargo bed visual slots on trike/truck wings
+    if (this.currentLevel > 4 && packVeh.bedCapacity > 0) {
+      const bedMounts = bayMounts.filter((m) => m.kind === 'bed');
+      const wingW = pk.s(26);
+      const wingH = pk.s(24);
+      for (let bi = 0; bi < packVeh.bedCapacity; bi++) {
+        const isLeft = bi % 2 === 0;
+        const row = Math.floor(bi / 2);
+        const sideOffset = (isLeft ? -1 : 1) * (platformW * 0.5 + pk.s(24) + (row > 0 ? pk.s(28) : 0));
+        const bx = centerX + sideOffset - wingW * 0.5;
+        const by = baseY - wingH - pk.s(6);
+        const m = bedMounts[bi];
+        if (m) {
+          // Bed frame pocket under parcel
+          ctx.fillStyle = packVeh.color;
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = pk.lw(1.6);
+          ctx.beginPath();
+          ctx.roundRect(bx - pk.s(3), by + wingH - pk.s(8), wingW + pk.s(6), pk.s(11), pk.s(3));
+          ctx.fill();
+          ctx.stroke();
+          ResourceManager.drawParcelArt(ctx, bx, by, wingW, wingH, m.parcel, false, false, 'happy');
+          ctx.fillStyle = '#92400E';
+          ctx.font = `bold ${pk.font(7.2, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ResourceManager.drawText(ctx, `车斗${bi + 1}`, bx + wingW * 0.5, by - pk.s(6));
+        } else {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(146, 64, 14, 0.35)';
+          ctx.lineWidth = pk.lw(1.3);
+          ctx.setLineDash([pk.s(3), pk.s(3)]);
+          ctx.beginPath();
+          ctx.roundRect(bx, by + pk.s(4), wingW, wingH - pk.s(4), pk.s(5));
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+      }
+    }
+    // Front handlebar hook visuals on scooter
+    if (this.currentLevel > 4 && packVeh.frontSlots > 0) {
+      const hookMounts = bayMounts.filter((m) => m.kind === 'front_hook');
+      hookMounts.forEach((hm, hi) => {
+        const hx = centerX - platformW * 0.5 - pk.s(32) - hi * pk.s(24);
+        const hy = baseY - pk.s(28);
+        ctx.strokeStyle = '#64748B';
+        ctx.lineWidth = pk.lw(1.8);
+        ctx.beginPath();
+        ctx.moveTo(hx + pk.s(10), hy - pk.s(7));
+        ctx.lineTo(hx + pk.s(10), hy);
+        ctx.stroke();
+        ResourceManager.drawParcelArt(ctx, hx, hy, pk.s(20), pk.s(20), hm.parcel, false, false, 'happy');
+        ctx.fillStyle = '#0369A1';
+        ctx.font = `bold ${pk.font(7, 6.3)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, '车头', hx + pk.s(10), hy - pk.s(12));
+      });
+    }
+
+    // Physical Spirit-Level Balance Gauge ("⚖️ 重心平衡仪") mounted under the bay deck
+    {
+      const gaugeW = Math.min(bayW - pk.s(44), pk.s(210));
+      const gaugeH = pk.s(13);
+      const gaugeX = centerX - gaugeW * 0.5;
+      const gaugeY = baseY + pk.s(14);
+      ctx.save();
+      ctx.fillStyle = '#FFFDF5';
+      ctx.strokeStyle = '#B07A45';
+      ctx.lineWidth = pk.lw(1.6);
+      ctx.beginPath();
+      ctx.roundRect(gaugeX, gaugeY, gaugeW, gaugeH, gaugeH * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      // Center green safe zone
+      ctx.fillStyle = 'rgba(22, 163, 74, 0.22)';
+      ctx.fillRect(gaugeX + gaugeW * 0.33, gaugeY + pk.s(1.5), gaugeW * 0.34, gaugeH - pk.s(3));
+      // Tick marks (Left / Center / Right)
+      ctx.strokeStyle = 'rgba(74, 44, 24, 0.38)';
+      ctx.lineWidth = pk.lw(1.2);
+      for (const frac of [0.16, 0.5, 0.84]) {
+        const tx = gaugeX + gaugeW * frac;
+        ctx.beginPath();
+        ctx.moveTo(tx, gaugeY + pk.s(2));
+        ctx.lineTo(tx, gaugeY + gaugeH - pk.s(2));
+        ctx.stroke();
+      }
+      // Sliding spirit-level bubble
+      const bubbleX =
+        gaugeX + gaugeW * 0.5 + Math.max(-1, Math.min(1, comNorm)) * (gaugeW * 0.5 - pk.s(7));
+      ctx.fillStyle = balColor;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = pk.lw(1.3);
+      ctx.beginPath();
+      ctx.arc(bubbleX, gaugeY + gaugeH * 0.5, pk.s(5.2), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Left/right tilt readout labels outside tube
+      ctx.fillStyle = '#8C6239';
+      ctx.font = `bold ${pk.font(7.5, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'right';
+      ResourceManager.drawText(ctx, '⚖️左', gaugeX - pk.s(4), gaugeY + gaugeH * 0.5);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = balColor;
+      const pctTxt =
+        Math.abs(comNorm) < 0.08
+          ? '居中稳'
+          : `${comNorm < 0 ? '偏左' : '偏右'}${Math.round(Math.abs(comNorm) * 100)}%`;
+      ResourceManager.drawText(ctx, pctTxt, gaugeX + gaugeW + pk.s(4), gaugeY + gaugeH * 0.5);
+      ctx.restore();
+    }
+
+    // Placed parcels, bottom -> top (with 0.2s squash & settle animation on placement)
     this.packing.placed.forEach((item, idx) => {
       if (this.isDraggingParcel && this.dragPlacedIdx === idx) return;
       const r = this.getTowerParcelRect(item);
+      const isCrushedFragile =
+        item.parcel.type === 'fragile' && analysis.crushedFragileIds.includes(item.parcel.id);
+      const placeAnim = this.parcelPlaceAnims.get(item.parcel.id) ?? 0;
+      ctx.save();
+      if (placeAnim > 0 && !platform.getReducedMotion()) {
+        const p = placeAnim / 0.2;
+        const squash = Math.sin(p * Math.PI) * 0.085;
+        const dropOffset = pk.s(5) * p * p;
+        const pcx = r.x + r.w * 0.5;
+        const pcy = r.y + r.h;
+        ctx.translate(pcx, pcy - dropOffset);
+        ctx.scale(1 + squash, 1 - squash * 0.9);
+        ctx.translate(-pcx, -pcy);
+      }
       ResourceManager.drawParcelArt(
         ctx,
         r.x,
@@ -12288,8 +14525,71 @@ export class GameCore {
         item.parcel,
         this.packing.selectedPlacedIndex === idx,
         true,
-        this.getPackingParcelMood(item.parcel)
+        this.getPackingParcelMood(item.parcel, analysis.crushedFragileIds)
       );
+      const isBuriedUrgent = analysis.buriedUrgentIds.includes(item.parcel.id);
+      const isCantileverItem = analysis.cantileverParcelIds.includes(item.parcel.id);
+      if (isBuriedUrgent) {
+        const pulseAlpha = platform.getReducedMotion() ? 0.9 : 0.65 + 0.35 * Math.sin(this.visualTime * 8);
+        ctx.save();
+        ctx.strokeStyle = `rgba(220, 38, 38, ${pulseAlpha})`;
+        ctx.lineWidth = pk.lw(2.6);
+        ctx.beginPath();
+        ctx.roundRect(r.x, r.y, r.w, r.h, pk.s(6));
+        ctx.stroke();
+        const badgeW = pk.s(42);
+        const badgeH = pk.s(13);
+        const bx = r.x + r.w * 0.5 - badgeW * 0.5;
+        const by = r.y + r.h - badgeH - pk.s(2);
+        ctx.fillStyle = 'rgba(220, 38, 38, 0.94)';
+        ctx.beginPath();
+        ctx.roundRect(bx, by, badgeW, badgeH, pk.s(4));
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `bold ${pk.font(7.2, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, '⏰压底危', bx + badgeW * 0.5, by + badgeH * 0.52);
+        ctx.restore();
+      } else if (item.parcel.type === 'fragile') {
+        const badgeTxt = isCrushedFragile ? '⚠️被压' : '🛡️护顶';
+        const badgeW = pk.s(38);
+        const badgeH = pk.s(13);
+        const bx = r.x + r.w * 0.5 - badgeW * 0.5;
+        const by = r.y + r.h - badgeH - pk.s(2);
+        if (isCrushedFragile) {
+          ctx.save();
+          ctx.strokeStyle = '#DC2626';
+          ctx.lineWidth = pk.lw(2.2);
+          ctx.beginPath();
+          ctx.roundRect(r.x, r.y, r.w, r.h, pk.s(6));
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.fillStyle = isCrushedFragile ? 'rgba(220, 38, 38, 0.92)' : 'rgba(22, 163, 74, 0.9)';
+        ctx.beginPath();
+        ctx.roundRect(bx, by, badgeW, badgeH, pk.s(4));
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `bold ${pk.font(7.5, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, badgeTxt, bx + badgeW * 0.5, by + badgeH * 0.52);
+      } else if (isCantileverItem) {
+        const badgeW = pk.s(36);
+        const badgeH = pk.s(12);
+        const bx = r.x + r.w * 0.5 - badgeW * 0.5;
+        const by = r.y + r.h - badgeH - pk.s(2);
+        ctx.fillStyle = 'rgba(217, 119, 6, 0.9)';
+        ctx.beginPath();
+        ctx.roundRect(bx, by, badgeW, badgeH, pk.s(4));
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `bold ${pk.font(7.2, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, '🎪×1.5', bx + badgeW * 0.5, by + badgeH * 0.52);
+      }
       // subtle remove affordance on the top parcel
       if (idx === this.packing.placed.length - 1) {
         const rx = r.x + r.w - pk.s(9);
@@ -12311,7 +14611,56 @@ export class GameCore {
         ctx.lineTo(rx - cr, ry + cr);
         ctx.stroke();
       }
+      ctx.restore();
     });
+
+    // Physical spatial same-color synergy energy links between adjacent parcels
+    if (analysis.synergyConnections.length > 0) {
+      const flashBoost = this.packing.lastSynergyFlash > 0 ? 0.35 : 0;
+      const pulse = platform.getReducedMotion() ? 0.75 : 0.7 + 0.3 * Math.sin(this.visualTime * 5);
+      ctx.save();
+      for (const conn of analysis.synergyConnections) {
+        const x1 = centerX + conn.cx1 * unit;
+        const y1 = baseY - conn.cy1 * unit;
+        const x2 = centerX + conn.cx2 * unit;
+        const y2 = baseY - conn.cy2 * unit;
+        const colInfo = ROUTE_COLOR_NAMES[conn.color];
+
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = pk.lw(5.2);
+        ctx.globalAlpha = Math.min(1, 0.75 + flashBoost);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+
+        ctx.strokeStyle = colInfo.primary;
+        ctx.lineWidth = pk.lw(3);
+        ctx.globalAlpha = Math.min(1, 0.85 * pulse + flashBoost);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+
+        const mx = (x1 + x2) * 0.5;
+        const my = (y1 + y2) * 0.5;
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = colInfo.primary;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = pk.lw(1.6);
+        ctx.beginPath();
+        ctx.arc(mx, my, pk.s(8.5), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `900 ${pk.font(8.5, 7.5)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, '⚡', mx, my + pk.s(0.5));
+      }
+      ctx.restore();
+    }
 
     // LIFO pilot: number each parcel by its delivery order (top of the tower first).
     if (levelCfg.mechanics.lifoTower && this.packing.placed.length > 0) {
@@ -12370,27 +14719,65 @@ export class GameCore {
       ctx.restore();
     }
 
-    // Dragged parcel ghost / snap preview
+    // Dragged parcel ghost / smart snap preview
     const activeTrayIdx =
       this.dragTrayIdx !== null ? this.dragTrayIdx : this.isDraggingParcel ? null : this.packing.selectedTrayIndex;
     if (activeTrayIdx !== null && this.packing.tray[activeTrayIdx]) {
       const parcel = this.packing.tray[activeTrayIdx];
-      const x = this.getTowerSnapX(this.pointerCurrent.x || centerX, parcel);
-      const fits = this.packing.canPlaceTower(parcel, x);
-      const landingY = this.packing.getTowerLandingY(parcel, x);
+      const x = this.getPreviewTowerX(parcel, centerX);
+      const check = this.packing.getTowerPlaceCheck(parcel, x);
+      const fits = check.fits;
+      const landingY = check.landingY;
+      const isCantilever = fits && check.supportQuality === 'cantilever';
       const pw = parcel.w * unit - 4;
       const ph = parcel.h * unit - 4;
       const px = centerX + x * unit - pw / 2;
       const py = baseY - landingY * unit - ph;
       ctx.save();
-      ctx.globalAlpha = this.isDraggingParcel ? 0.55 : 0.22;
-      ctx.fillStyle = fits ? 'rgba(74, 222, 128, 0.35)' : 'rgba(248, 113, 113, 0.42)';
-      ctx.strokeStyle = fits ? '#16A34A' : '#DC2626';
+      ctx.globalAlpha = this.isDraggingParcel ? 0.6 : 0.3;
+      ctx.fillStyle = !fits
+        ? 'rgba(248, 113, 113, 0.44)'
+        : isCantilever
+          ? 'rgba(251, 191, 36, 0.36)'
+          : 'rgba(74, 222, 128, 0.35)';
+      ctx.strokeStyle = !fits ? '#DC2626' : isCantilever ? '#D97706' : '#16A34A';
       ctx.lineWidth = pk.lw(2.5);
       ctx.beginPath();
       ctx.roundRect(px, py, pw, ph, pk.s(8));
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
+
+      // Clear status badge directly on the preview box (e.g. 下方悬空 / 半格咬合 / 可放此处)
+      const ghostBadge = !fits
+        ? check.reason === 'UNSUPPORTED_OVERHANG'
+          ? '支撑不足!'
+          : check.reason === 'OUT_OF_HEIGHT'
+            ? '超出限高!'
+            : '超出宽度!'
+        : isCantilever
+          ? '半格咬合!'
+          : this.isDraggingParcel
+            ? '松手放置'
+            : '推荐放置';
+      ctx.save();
+      const gbW = Math.max(pk.s(54), Math.min(pw + pk.s(20), pk.s(76)));
+      const gbH = pk.s(16);
+      const gbX = px + pw * 0.5 - gbW * 0.5;
+      const gbY = Math.max(bayY + pk.s(24), py - gbH - pk.s(3));
+      ctx.fillStyle = !fits
+        ? 'rgba(220, 38, 38, 0.94)'
+        : isCantilever
+          ? 'rgba(217, 119, 6, 0.94)'
+          : 'rgba(22, 163, 74, 0.92)';
+      ctx.beginPath();
+      ctx.roundRect(gbX, gbY, gbW, gbH, pk.s(5));
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `bold ${pk.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, ghostBadge, gbX + gbW * 0.5, gbY + gbH * 0.52, gbW - pk.s(6));
       ctx.restore();
 
       // Finger occlusion: show a chip above the thumb while dragging.
@@ -12400,7 +14787,7 @@ export class GameCore {
         ctx.save();
         ctx.globalAlpha = 0.9;
         ctx.fillStyle = 'rgba(255, 253, 245, 0.9)';
-        ctx.strokeStyle = fits ? '#16A34A' : '#DC2626';
+        ctx.strokeStyle = !fits ? '#DC2626' : isCantilever ? '#D97706' : '#16A34A';
         ctx.lineWidth = pk.lw(2);
         ctx.beginPath();
         ctx.roundRect(fx - pk.s(20), fy - pk.s(20), pk.s(40), pk.s(40), pk.s(12));
@@ -12418,6 +14805,9 @@ export class GameCore {
         ctx.restore();
       }
     }
+
+    // End 0.2s micro-shake transform for the Loading Bay
+    ctx.restore();
 
     // ---------- MOUNT SLOTS ----------
     const mountSel =
@@ -12526,7 +14916,7 @@ export class GameCore {
         tr.w - pk.s(20)
       );
     } else {
-      const maxTray = Math.min(8, this.packing.tray.length);
+      const maxTray = Math.min(12, this.packing.tray.length);
       for (let i = 0; i < maxTray; i++) {
         const p = this.packing.tray[i];
         const r = this.getTowerTrayRect(i);
@@ -12537,6 +14927,17 @@ export class GameCore {
           ctx.fill();
           continue;
         }
+        const canFitCurrent = this.packing.getValidTowerOffsets(p).length > 0;
+        const canMountAny = pk.mountRects.some(
+          (s) => !this.packing.getMount(s.id) && parcelCanMount(p.type, s.kind)
+        );
+        const canFitRotated =
+          !canFitCurrent &&
+          p.w !== p.h &&
+          this.packing.getValidTowerOffsets({ ...p, w: p.h, h: p.w }).length > 0;
+        const trayUnfit = !canFitCurrent && !canMountAny && !canFitRotated;
+        ctx.save();
+        if (trayUnfit) ctx.globalAlpha = 0.58;
         ResourceManager.drawParcelArt(
           ctx,
           r.x,
@@ -12559,18 +14960,49 @@ export class GameCore {
           ctx.textBaseline = 'middle';
           ResourceManager.drawText(ctx, p.urgency === 'express' ? '⚡' : '★', r.x + pk.s(7.5), r.y + pk.s(6));
         }
-        ctx.fillStyle = INK;
-        ctx.font = `bold ${pk.font(maxTray > 6 ? 7.5 : 9, 7.5)}px sans-serif`;
+        ctx.restore();
+        const sizeLabel = canFitRotated
+          ? `${p.w}×${p.h} ↻`
+          : trayUnfit
+            ? `${p.w}×${p.h} 满`
+            : `${p.w}×${p.h}`;
+        ctx.fillStyle = canFitRotated ? '#D97706' : trayUnfit ? '#DC2626' : INK;
+        ctx.font = `bold ${pk.font(maxTray > 6 ? 7.5 : 8.5, 7)}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'alphabetic';
-        ResourceManager.drawText(ctx, `${p.w}×${p.h}`, r.x + r.w / 2, r.y + r.h + pk.s(10));
+        ResourceManager.drawText(ctx, sizeLabel, r.x + r.w / 2, r.y + r.h + pk.s(10));
       }
+    }
+
+    // Floating strategy popups on the loading bay
+    if (this.packingPopups.length > 0) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const pop of this.packingPopups) {
+        const alpha = Math.max(0, Math.min(1, (pop.timer / pop.maxTimer) * 1.4));
+        ctx.globalAlpha = alpha;
+        ctx.font = `900 ${pk.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const twPop = Math.min(pk.stageWidth - pk.s(24), ctx.measureText(pop.text).width + pk.s(18));
+        const thPop = pk.s(22);
+        const clampX = Math.max(pk.stageLeft + twPop * 0.5 + pk.s(8), Math.min(pk.stageRight - twPop * 0.5 - pk.s(8), pop.x));
+        ctx.fillStyle = 'rgba(255, 253, 245, 0.96)';
+        ctx.strokeStyle = pop.color;
+        ctx.lineWidth = pk.lw(1.8);
+        ctx.beginPath();
+        ctx.roundRect(clampX - twPop * 0.5, pop.y - thPop * 0.5, twPop, thPop, pk.s(9));
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = pop.color;
+        ResourceManager.drawText(ctx, pop.text, clampX, pop.y + pk.s(0.5), twPop - pk.s(10));
+      }
+      ctx.restore();
     }
 
     // Bottom actions
     const rot = pk.rotateRect;
     const dep = pk.departRect;
-    ResourceManager.drawCandyButton(ctx, rot.x, rot.y, rot.w, rot.h, '↻ 旋转', 'cream', pk.font(14, 11), false);
+    ResourceManager.drawCandyButton(ctx, rot.x, rot.y, rot.w, rot.h, '↻ 旋转', 'cream', pk.font(13, 10.5), false);
     ResourceManager.drawCandyButton(
       ctx,
       dep.x,
@@ -12579,7 +15011,7 @@ export class GameCore {
       dep.h,
       '出发派送！',
       this.packing.placed.length > 0 ? 'gold' : 'gray',
-      pk.font(18, 13),
+      pk.font(16.5, 12.5),
       false
     );
 
@@ -12848,10 +15280,13 @@ export class GameCore {
         renderBehindPlayer: (layerCtx, splitY) => {
           this.obstacleManager.renderLayer(layerCtx, -Infinity, splitY);
           this.suddenEventManager.renderLayer(layerCtx, -Infinity, splitY);
+          this.parcelPhysics.render(layerCtx, roadBounds.horizonY, logicalH, -Infinity, splitY);
+          this.renderGroundCounterLeanCue(layerCtx);
         },
         renderInFrontOfPlayer: (layerCtx, splitY) => {
           this.obstacleManager.renderLayer(layerCtx, splitY, Infinity);
           this.suddenEventManager.renderLayer(layerCtx, splitY, Infinity);
+          this.parcelPhysics.render(layerCtx, roadBounds.horizonY, logicalH, splitY, Infinity);
         },
       },
       true
@@ -12892,6 +15327,13 @@ export class GameCore {
     ctx.fillRect(0, 0, dl.w, dl.h);
 
     // --- Top Logistics-Ticket HUD via HUDManager (drawn 100% on Canvas) ---
+    const hudPerks: string[] = [];
+    if (this.runSynergyParcelIds.size > 0) hudPerks.push('⚡顺路氮气');
+    if (this.runFragileShieldCharges > 0) hudPerks.push('🛡️护顶气囊');
+    if (this.runTowerHeavyLow) hudPerks.push('⚓重锚稳塔');
+    if (this.runCantileverCount > 0) hudPerks.push('🎪半格×1.5');
+    if (this.runUrgentTopBonus && this.getActiveLevelConfig().level > 4) hudPerks.push('🚀急件+3s');
+
     this.hudManager.renderDrivingHUD(ctx, {
       drivingTime: this.drivingTime,
       maxDrivingTime: this.maxDrivingTime,
@@ -12909,12 +15351,51 @@ export class GameCore {
       phase: this.phase,
       weather: this.weather,
       roadTraction: this.roadTraction,
+      activePerks: hudPerks,
+      synergyDashTimer: this.synergyDashTimer,
       width: dl.w,
       topPad: dl.topPad,
     });
 
     if (this.districtTutorialTimer > 0 && this.departCountdown <= 0) {
       this.renderTutorialHint(ctx, { text: this.districtTutorialText, y: dl.playerY - viewportAdapter.ws(80) });
+    }
+
+    // Dynamic Tutorial Obstacle Collision-Mapped Guidance Arrows (Level 1)
+    if (this.departCountdown <= 0 && this.currentLevel === 1 && this.tutorialActive() && !this.tutorialSwiped) {
+      const playerY = this.driving.getPlayerScreenY();
+      this.obstacleManager.pool.forEachActive((obs) => {
+        if (obs.cleared || obs.y > playerY + 40 || obs.y < dl.horizonY) return;
+        const pos = this.obstacleManager.getPerspectiveTransform(obs);
+        const dist = playerY - pos.y;
+        if (dist > 0 && dist < 320) {
+          const pulse = 0.8 + 0.35 * Math.sin(this.visualTime * 12);
+          const scale = (0.7 + 0.3 * Math.min(1, dist / 250)) * pulse;
+          ctx.save();
+          ctx.translate(pos.x, pos.y - 36 * scale);
+          ctx.scale(scale, scale);
+          ctx.fillStyle = '#DC2626';
+          ctx.strokeStyle = '#FFFDF5';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(0, 16);
+          ctx.lineTo(-14, -6);
+          ctx.lineTo(-5, -6);
+          ctx.lineTo(-5, -20);
+          ctx.lineTo(5, -20);
+          ctx.lineTo(5, -6);
+          ctx.lineTo(14, -6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#FFFDF5';
+          ctx.font = 'bold 9px sans-serif';
+          ctx.textAlign = 'center';
+          ResourceManager.drawText(ctx, '避让!', 0, -28);
+          ctx.restore();
+        }
+      });
     }
 
     // Starting grid checkered line while waiting on the departure countdown
@@ -12999,99 +15480,91 @@ export class GameCore {
       }
     }
 
-    // --- Route-choice banner: two doors, one choice ---
+    // --- Route-choice banner: compact non-occluding header strip ---
     const gate = this.driving.gateBanner;
     if (gate && this.departCountdown <= 0) {
       const alpha = Math.max(0, Math.min(1, gate.timer * 3));
-      const gy = dl.topPad + dl.s(146);
-      const gw = Math.min(dl.stageWidth - dl.s(32), dl.s(327));
-      const gh = dl.s(52);
-      const gx = dl.cx - gw * 0.5;
+      const hasRightTags =
+        this.fragileDurability > 0 ||
+        this.freshTimer > 0 ||
+        this.synergyDashTimer > 0 ||
+        this.runSynergyParcelIds.size > 0 ||
+        this.runFragileShieldCharges > 0 ||
+        this.runTowerHeavyLow ||
+        this.runCantileverCount > 0 ||
+        (this.runUrgentTopBonus && this.getActiveLevelConfig().level > 4);
+      const gy = dl.topPad + dl.s(122);
+      const gw = hasRightTags
+        ? Math.max(dl.s(196), dl.stageWidth - dl.s(122))
+        : Math.min(dl.stageWidth - dl.s(28), dl.s(306));
+      const gh = dl.s(30);
+      const gx = hasRightTags ? dl.stageLeft + dl.s(10) : dl.cx - gw * 0.5;
+      const gcx = gx + gw * 0.5;
       const sideColW = gw * 0.44;
       ctx.save();
       ctx.globalAlpha = alpha;
-      ResourceManager.drawCreamPanel(ctx, gx, gy, gw, gh, dl.s(14));
+      ResourceManager.drawCreamPanel(ctx, gx, gy, gw, gh, dl.s(10));
 
       const singleGate = !gate.left || !gate.right;
-      const pendingCount = this.activeDeliveryOrders.filter((o) => !o.delivered && !o.atRisk).length;
-
       if (singleGate) {
-        // Only one door: fill the whole card instead of leaving half of it blank.
         const only = (gate.left ?? gate.right)!;
         const lane = only.lane;
         const arrow = lane === 0 ? '←' : '→';
         const secs = this.orderPatienceSec(only.orderId);
         const urgency = only.urgency ?? 'normal';
-        const prefix = urgency === 'express' ? '⚡加急 ' : urgency === 'priority' ? '★优先 ' : '';
+        const prefix = urgency === 'express' ? '⚡' : urgency === 'priority' ? '★' : '';
         ctx.textAlign = 'center';
-        ctx.fillStyle = urgency === 'express' ? '#DC2626' : INK;
-        ctx.font = `bold ${dl.font(15, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, 
-          `${arrow} ${prefix}${only.customerName || only.label}`,
-          gx + gw * 0.5,
-          gy + gh * 0.38,
-          gw - dl.s(24)
-        );
-        ctx.fillStyle = secs <= 6 || urgency === 'express' ? '#DC2626' : '#8C6239';
-        ctx.font = `bold ${dl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        const fineTxt = only.timeoutPenalty ? ` 罚-¥${only.timeoutPenalty}` : '';
-        ResourceManager.drawText(ctx, 
-          `${only.parcelName} ¥${only.reward} · ${secs}s${fineTxt}`,
-          gx + gw * 0.5,
-          gy + gh * 0.64,
-          gw - dl.s(24)
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = urgency === 'express' || secs <= 6 ? '#DC2626' : INK;
+        ctx.font = `bold ${dl.font(11.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const arrowLeft = lane === 0 ? `${arrow} ` : '';
+        const arrowRight = lane === 2 ? ` ${arrow}` : '';
+        ResourceManager.drawText(
+          ctx,
+          `${arrowLeft}${prefix}${only.customerName || only.label} · ¥${only.reward} · ${secs}s${arrowRight}`,
+          gcx,
+          gy + gh * 0.52,
+          gw - dl.s(18)
         );
       } else {
+        ctx.textBaseline = 'middle';
         if (gate.left) {
           const leftSecs = this.orderPatienceSec(gate.left.orderId);
           const leftUrgency = gate.left.urgency ?? 'normal';
-          const leftPrefix = leftUrgency === 'express' ? '⚡加急 ' : leftUrgency === 'priority' ? '★优先 ' : '';
+          const leftPrefix = leftUrgency === 'express' ? '⚡' : leftUrgency === 'priority' ? '★' : '';
           ctx.textAlign = 'left';
-          ctx.fillStyle = leftUrgency === 'express' ? '#DC2626' : INK;
-          ctx.font = `bold ${dl.font(14, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-          ResourceManager.drawText(ctx, `← ${leftPrefix}${gate.left.customerName || gate.left.label}`, gx + dl.s(14), gy + gh * 0.38, sideColW);
-          ctx.fillStyle = leftSecs <= 6 || leftUrgency === 'express' ? '#DC2626' : '#8C6239';
-          ctx.font = `bold ${dl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-          const fineTxt = gate.left.timeoutPenalty ? ` 罚-¥${gate.left.timeoutPenalty}` : '';
-          ResourceManager.drawText(ctx, `${gate.left.parcelName} ¥${gate.left.reward} · ${leftSecs}s${fineTxt}`, gx + dl.s(14), gy + gh * 0.69, sideColW);
+          ctx.fillStyle = leftUrgency === 'express' || leftSecs <= 6 ? '#DC2626' : INK;
+          ctx.font = `bold ${dl.font(10.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ResourceManager.drawText(
+            ctx,
+            `← ${leftPrefix}${gate.left.customerName || gate.left.label} ¥${gate.left.reward}·${leftSecs}s`,
+            gx + dl.s(10),
+            gy + gh * 0.52,
+            sideColW
+          );
         }
         if (gate.right) {
           const rightSecs = this.orderPatienceSec(gate.right.orderId);
           const rightUrgency = gate.right.urgency ?? 'normal';
-          const rightPrefix = rightUrgency === 'express' ? '⚡加急 ' : rightUrgency === 'priority' ? '★优先 ' : '';
+          const rightPrefix = rightUrgency === 'express' ? '⚡' : rightUrgency === 'priority' ? '★' : '';
           ctx.textAlign = 'right';
-          ctx.fillStyle = rightUrgency === 'express' ? '#DC2626' : INK;
-          ctx.font = `bold ${dl.font(14, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-          ResourceManager.drawText(ctx, `${rightPrefix}${gate.right.customerName || gate.right.label} →`, gx + gw - dl.s(14), gy + gh * 0.38, sideColW);
-          ctx.fillStyle = rightSecs <= 6 || rightUrgency === 'express' ? '#DC2626' : '#8C6239';
-          ctx.font = `bold ${dl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-          const fineTxt = gate.right.timeoutPenalty ? ` 罚-¥${gate.right.timeoutPenalty}` : '';
-          ResourceManager.drawText(ctx, `${gate.right.parcelName} ¥${gate.right.reward} · ${rightSecs}s${fineTxt}`, gx + gw - dl.s(14), gy + gh * 0.69, sideColW);
+          ctx.fillStyle = rightUrgency === 'express' || rightSecs <= 6 ? '#DC2626' : INK;
+          ctx.font = `bold ${dl.font(10.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ResourceManager.drawText(
+            ctx,
+            `${rightPrefix}${gate.right.customerName || gate.right.label} ¥${gate.right.reward}·${rightSecs}s →`,
+            gx + gw - dl.s(10),
+            gy + gh * 0.52,
+            sideColW
+          );
         }
-
-        // Divider between the two doors
-        ctx.strokeStyle = 'rgba(74, 44, 24, 0.22)';
-        ctx.lineWidth = dl.lw(1.5);
-        ctx.setLineDash([dl.s(3), dl.s(4)]);
+        ctx.strokeStyle = 'rgba(74, 44, 24, 0.24)';
+        ctx.lineWidth = dl.lw(1.4);
         ctx.beginPath();
-        ctx.moveTo(dl.cx, gy + dl.s(10));
-        ctx.lineTo(dl.cx, gy + gh - dl.s(14));
+        ctx.moveTo(gcx, gy + dl.s(6));
+        ctx.lineTo(gcx, gy + gh - dl.s(6));
         ctx.stroke();
-        ctx.setLineDash([]);
       }
-
-      ctx.fillStyle = '#8C6239';
-      ctx.font = `bold ${dl.font(8.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      let hint = '左右变道送货 · 中间跳过';
-      if (singleGate) {
-        const lane = (gate.left ?? gate.right)!.lane;
-        hint =
-          pendingCount <= 1
-            ? '最后一单 · 走对应车道送达'
-            : `变道到${lane === 0 ? '左' : '右'}侧门面 · 还有 ${pendingCount} 单`;
-      }
-      ResourceManager.drawText(ctx, hint, dl.cx, gy + gh - dl.s(5));
       ctx.restore();
     }
 
@@ -13162,7 +15635,8 @@ export class GameCore {
             portrait: (d.recipientPortrait ?? 'staff') as 'guard' | 'vendor' | 'courier' | 'worker' | 'cleaner' | 'staff',
             color: d.recipientColor ?? '#FACC15',
           },
-          1.02 * dl.sf
+          1.02 * dl.sf,
+          this.visualTime
         );
       } else {
         ResourceManager.drawNeighborCharacter(
@@ -13213,32 +15687,65 @@ export class GameCore {
       ctx.restore();
     }
 
-    // Big high-visibility "扑救!" catch rescue CTA when a top parcel is slipping
-    if (this.towerDrop) {
+    // Big high-visibility "扑救!" catch rescue CTA when parcel(s) are slipping
+    if (this.towerDrop && this.departCountdown <= 0) {
       const catchRem = this.towerDrop.timer - (TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow);
-      if (catchRem > 0) {
+      const topSlipItem = this.towerDrop.items[this.towerDrop.items.length - 1];
+      if (catchRem > 0 && topSlipItem) {
         const ratio = Math.max(0, Math.min(1, catchRem / TOWER_PHYSICS.catchWindow));
         const flash = platform.getReducedMotion() ? 1 : 0.85 + Math.sin(this.visualTime * 22) * 0.15;
         const tdy = Math.round(dl.h * 0.37);
-        const tdw = Math.min(dl.stageWidth - dl.s(40), dl.s(247));
-        const tdh = dl.s(50);
+        const tdw = Math.min(dl.stageWidth - dl.s(36), dl.s(264));
+        const tdh = dl.s(52);
         const tdx = dl.cx - tdw * 0.5;
         ctx.save();
         ctx.globalAlpha = flash;
         spriteManager.drawCelPanel(ctx, tdx, tdy, tdw, tdh, dl.s(14), '#FEF08A', '#F59E0B', dl.lw(2.8));
         ctx.fillStyle = '#B91C1C';
-        ctx.font = `bold ${dl.font(15, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.font = `bold ${dl.font(14, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, `🖐 点屏幕扑救！(${this.towerDrop.parcel.name})`, dl.cx, tdy + tdh * 0.38, tdw - dl.s(16));
+        const catchPrompt =
+          this.towerDrop.items.length >= 2
+            ? `🖐 连点两下扑救！(${this.towerDrop.items.length}件连环滑落)`
+            : this.towerDrop.totalCount >= 2
+              ? `⚡ 再点一下完成双连扑救！(${topSlipItem.parcel.name})`
+              : `🖐 点屏幕扑救！(${topSlipItem.parcel.name})`;
+        ResourceManager.drawText(ctx, catchPrompt, dl.cx, tdy + tdh * 0.38, tdw - dl.s(14));
         // Rescue countdown bar
         const barW = tdw - dl.s(40);
         ctx.fillStyle = 'rgba(74, 44, 24, 0.25)';
-        ctx.fillRect(dl.cx - barW * 0.5, tdy + tdh * 0.7, barW, dl.s(6));
+        ctx.fillRect(dl.cx - barW * 0.5, tdy + tdh * 0.72, barW, dl.s(6));
         ctx.fillStyle = '#DC2626';
-        ctx.fillRect(dl.cx - barW * 0.5, tdy + tdh * 0.7, barW * ratio, dl.s(6));
+        ctx.fillRect(dl.cx - barW * 0.5, tdy + tdh * 0.72, barW * ratio, dl.s(6));
         ctx.restore();
       }
+    }
+
+    // Active 1.5s gust/curve counter-lean HUD pill prompt
+    if (this.counterLeanChallenge.active && this.departCountdown <= 0 && !this.towerDrop) {
+      const ch = this.counterLeanChallenge;
+      const counterDir: -1 | 1 = ch.leanDir < 0 ? 1 : -1;
+      const ratio = Math.max(0, Math.min(1, ch.timer / ch.maxTimer));
+      const py = Math.round(dl.h * 0.44);
+      const pw = Math.min(dl.stageWidth - dl.s(44), dl.s(244));
+      const ph = dl.s(42);
+      const px = dl.cx - pw * 0.5;
+      ctx.save();
+      spriteManager.drawCelPanel(ctx, px, py, pw, ph, dl.s(13), '#E0F2FE', '#0284C7', dl.lw(2.5));
+      ctx.fillStyle = '#0369A1';
+      ctx.font = `900 ${dl.font(12.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const kindTitle = ch.kind === 'gust' ? '🌬 阵风侧吹!' : '↩ 急弯甩尾!';
+      const dirCmd = counterDir > 0 ? '向右划压车 ➡ / 刹车' : '⬅ 向左划压车 / 刹车';
+      ResourceManager.drawText(ctx, `${kindTitle} ${dirCmd}`, dl.cx, py + ph * 0.37, pw - dl.s(14));
+      const barW = pw - dl.s(36);
+      ctx.fillStyle = 'rgba(2, 132, 199, 0.2)';
+      ctx.fillRect(dl.cx - barW * 0.5, py + ph * 0.72, barW, dl.s(5));
+      ctx.fillStyle = ratio < 0.35 ? '#DC2626' : '#0284C7';
+      ctx.fillRect(dl.cx - barW * 0.5, py + ph * 0.72, barW * ratio, dl.s(5));
+      ctx.restore();
     }
 
     ctx.save();
@@ -13290,24 +15797,35 @@ export class GameCore {
       }
     }
 
-    // Queued orders: patience is frozen until their gate appears.
+    // Queued orders: only shown between gates/doorstep so banners never stack over road gates.
     const queued = this.activeDeliveryOrders.filter((o) => !o.delivered && !o.patienceStarted);
-    if (queued.length > 0 && this.departCountdown <= 0) {
+    if (queued.length > 0 && this.departCountdown <= 0 && !this.driving.gateBanner && !this.doorstep) {
       const next = queued[0];
-      const qy = dl.topPad + dl.s(this.driving.gateBanner ? 202 : 178);
-      const qw = Math.min(dl.stageWidth - dl.s(36), dl.s(259));
-      const qh = dl.s(22);
-      const qx = dl.cx - qw * 0.5;
-      ctx.fillStyle = 'rgba(74, 44, 24, 0.28)';
+      const hasRightTags =
+        this.fragileDurability > 0 ||
+        this.freshTimer > 0 ||
+        this.synergyDashTimer > 0 ||
+        this.runSynergyParcelIds.size > 0 ||
+        this.runFragileShieldCharges > 0 ||
+        this.runTowerHeavyLow ||
+        this.runCantileverCount > 0 ||
+        (this.runUrgentTopBonus && this.getActiveLevelConfig().level > 4);
+      const qy = dl.topPad + dl.s(154);
+      const qw = hasRightTags
+        ? Math.max(dl.s(188), dl.stageWidth - dl.s(124))
+        : Math.min(dl.stageWidth - dl.s(36), dl.s(250));
+      const qh = dl.s(20);
+      const qx = hasRightTags ? dl.stageLeft + dl.s(10) : dl.cx - qw * 0.5;
+      ctx.fillStyle = 'rgba(74, 44, 24, 0.24)';
       ctx.beginPath();
       ctx.roundRect(qx, qy + dl.s(2), qw, qh, qh * 0.5);
       ctx.fill();
-      spriteManager.drawCelPanel(ctx, qx, qy, qw, qh, qh * 0.5, '#FFFDF5', '#EADBC0', dl.lw(1.8));
+      spriteManager.drawCelPanel(ctx, qx, qy, qw, qh, qh * 0.5, '#FFFDF5', '#EADBC0', dl.lw(1.6));
       ctx.fillStyle = '#78553A';
-      ctx.font = `bold ${dl.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${dl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, `排队中 ${queued.length} 单 · 下一单：${next.customerName}（耐心未开始）`, dl.cx, qy + qh * 0.5, qw - dl.s(14));
+      ResourceManager.drawText(ctx, `排队 ${queued.length} 单 · 下一单：${next.customerName}`, qx + qw * 0.5, qy + qh * 0.5, qw - dl.s(12));
     }
 
     if (this.assistBonusActive && this.departCountdown <= 0) {
@@ -13322,29 +15840,8 @@ export class GameCore {
       ResourceManager.drawText(ctx, '💪 熟练加成 · 本局 +5s', dl.cx, ay + ah * 0.5);
     }
 
-    // Optional spare strap pill button above brake circle
-    if (driveMech.strap && !this.strapBound && this.strapsRemaining > 0 && this.departCountdown <= 0) {
-      const sr = dl.strapRect;
-      ResourceManager.drawCandyButton(
-        ctx,
-        sr.x,
-        sr.y,
-        sr.w,
-        sr.h,
-        `🪢 绑带(${this.strapsRemaining})`,
-        'green',
-        dl.font(11, 9.5),
-        false
-      );
-    }
-
-    if (this.repairOfferTimer > 0 && REWARDED_AD_UNIT_ID && !this.repairAdUsed) {
-      const rr = dl.repairRect;
-      ResourceManager.drawCandyButton(ctx, rr.x, rr.y, rr.w, rr.h, '🎬 修车保货', 'green', dl.font(10.5, 9), false);
-    }
-
-    // Fixed driving controls (L4+): brake is always the primary thumb button.
-    const showControls = !levelCfg.isTutorial;
+    // Shared cel-shaded circular control button builder for both sides
+    const showControls = !levelCfg.isTutorial && this.departCountdown <= 0;
     const drawRoundBtn = (
       bcx: number,
       bcy: number,
@@ -13382,13 +15879,108 @@ export class GameCore {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const big = br > dl.s(32);
-      ctx.font = `bold ${dl.font(big ? 15 : 10, big ? 11 : 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, label, bcx, bcy - (sub ? dl.s(3) : 0));
+      const med = br >= dl.s(28);
+      ctx.font = `bold ${dl.font(big ? 15 : med ? 11.5 : 10, big ? 11 : 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, label, bcx, bcy - (sub ? dl.s(med && !big ? 4 : 3) : 0), br * 1.6);
       if (sub) {
-        ctx.font = `bold ${dl.font(7.5, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, sub, bcx, bcy + dl.s(14));
+        ctx.font = `bold ${dl.font(med && !big ? 8.5 : 7.5, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, sub, bcx, bcy + Math.min(dl.s(14), br * 0.36), br * 1.55);
       }
     };
+
+    // Left-side circular strap icon matching the right-side circular driving controls
+    if (driveMech.strap && this.departCountdown <= 0) {
+      const scx = dl.strapCx;
+      const scy = dl.strapCy;
+      const sr = dl.strapR;
+      if (this.strapBound && this.strapBraceTimer > 0) {
+        drawRoundBtn(scx, scy, sr, '锁稳', `${this.strapBraceTimer.toFixed(1)}s`, '#22C55E', false);
+        const pct = Math.max(0, Math.min(1, this.strapBraceTimer / TOWER_PHYSICS.strapBraceDuration));
+        ctx.save();
+        ctx.strokeStyle = '#FFFDF5';
+        ctx.lineWidth = dl.lw(3.5);
+        ctx.beginPath();
+        ctx.arc(scx, scy, Math.max(4, sr - dl.s(3)), -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+        ctx.stroke();
+        ctx.restore();
+      } else if (this.strapBound) {
+        drawRoundBtn(scx, scy, sr, '已绑', '抗撞', '#4ADE80', false);
+      } else {
+        const hasStraps = this.strapsRemaining > 0;
+        const strapUrgent =
+          this.towerRisk >= 0.42 ||
+          this.strapSuggestTimer > 0 ||
+          !!this.towerDrop ||
+          this.collisionPenalty.active;
+        if (strapUrgent) {
+          const pulse = platform.getReducedMotion() ? 0.65 : 0.45 + 0.55 * Math.abs(Math.sin(this.visualTime * 7));
+          ctx.save();
+          ctx.strokeStyle = hasStraps ? `rgba(239, 68, 68, ${pulse})` : `rgba(245, 158, 11, ${pulse})`;
+          ctx.lineWidth = dl.lw(3);
+          ctx.beginPath();
+          ctx.arc(scx, scy, sr + dl.s(4), 0, Math.PI * 2);
+          ctx.stroke();
+
+          const tipW = dl.s(118);
+          const tipH = dl.s(20);
+          const tipX = Math.max(dl.stageLeft + dl.s(8), scx - tipW * 0.42);
+          const repairOfferVisible = this.repairOfferTimer > 0 && !this.repairAdUsed && !this.reviveOfferActive;
+          const tipY = repairOfferVisible
+            ? dl.repairRect.y - tipH - dl.s(6)
+            : scy - sr - tipH - dl.s(8);
+          spriteManager.drawCelPanel(
+            ctx,
+            tipX,
+            tipY,
+            tipW,
+            tipH,
+            dl.s(9),
+            hasStraps ? '#FEF2F2' : '#FFFBEB',
+            hasStraps ? '#EF4444' : '#F59E0B',
+            dl.lw(1.6)
+          );
+          ctx.fillStyle = hasStraps ? '#B91C1C' : '#B45309';
+          ctx.font = `bold ${dl.font(8.8, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const tipText = hasStraps
+            ? this.towerDrop
+              ? '滑件了·点此扑救锁稳'
+              : this.strapSuggestTimer > 0
+                ? '绑带已断·点此急绑 [E]'
+                : '货塔晃了·急绑稳塔 [E]'
+            : '没绑带·看广告+2 [E]';
+          ResourceManager.drawText(ctx, tipText, tipX + tipW * 0.5, tipY + tipH * 0.5, tipW - dl.s(8));
+          ctx.restore();
+        }
+        if (hasStraps) {
+          drawRoundBtn(
+            scx,
+            scy,
+            sr,
+            strapUrgent ? '急绑' : '绑带',
+            `×${this.strapsRemaining}`,
+            strapUrgent ? '#F59E0B' : '#22C55E',
+            false
+          );
+        } else {
+          drawRoundBtn(scx, scy, sr, '领绑带', '看广告', '#F59E0B', false);
+        }
+      }
+    }
+
+    if (this.departCountdown <= 0 && this.repairOfferTimer > 0 && !this.repairAdUsed && !this.reviveOfferActive) {
+      const rr = dl.repairRect;
+      const pulse = platform.getReducedMotion() ? 0.5 : 0.5 + 0.5 * Math.sin(this.visualTime * 6);
+      ctx.save();
+      ctx.strokeStyle = `rgba(250, 204, 21, ${0.45 + pulse * 0.55})`;
+      ctx.lineWidth = dl.lw(2.5);
+      ctx.beginPath();
+      ctx.roundRect(rr.x - dl.s(2), rr.y - dl.s(2), rr.w + dl.s(4), rr.h + dl.s(4), rr.h * 0.5);
+      ctx.stroke();
+      ctx.restore();
+      ResourceManager.drawCandyButton(ctx, rr.x, rr.y, rr.w, rr.h, '🎬 紧急救援 (+10s)', 'gold', dl.font(11.5, 9), false);
+    }
 
     if (showControls) {
       drawRoundBtn(dl.brakeCx, dl.brakeCy, dl.brakeR, '刹车', '长按', '#DC2626', this.holdBrakePointer);
@@ -13438,17 +16030,19 @@ export class GameCore {
       }
     }
 
-    ctx.font = `bold ${dl.font(12, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.lineWidth = dl.lw(3);
-    ctx.strokeStyle = INK;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    const cruiseText = showControls
-      ? '自动巡航 · 左右滑切道 · 长按刹车'
-      : '自动巡航 · 左右滑切道';
-    ResourceManager.drawStrokeText(ctx, cruiseText, dl.cx, dl.cruiseY, dl.stageWidth - dl.s(24));
-    ctx.fillStyle = '#FFFDF5';
-    ResourceManager.drawText(ctx, cruiseText, dl.cx, dl.cruiseY, dl.stageWidth - dl.s(24));
+    if (this.departCountdown <= 0 && !this.reviveOfferActive && !this.pendingPickup.active) {
+      ctx.font = `bold ${dl.font(12, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.lineWidth = dl.lw(3);
+      ctx.strokeStyle = INK;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      const cruiseText = showControls
+        ? '自动巡航 · 左右滑切道 · 长按刹车'
+        : '自动巡航 · 左右滑切道';
+      ResourceManager.drawStrokeText(ctx, cruiseText, dl.cx, dl.cruiseY, dl.stageWidth - dl.s(24));
+      ctx.fillStyle = '#FFFDF5';
+      ResourceManager.drawText(ctx, cruiseText, dl.cx, dl.cruiseY, dl.stageWidth - dl.s(24));
+    }
 
     // Bullet-time Pickup Popup Modal
     if (this.pendingPickup.active) {
@@ -13476,6 +16070,68 @@ export class GameCore {
       ResourceManager.drawCandyButton(ctx, pr.x, pr.y, pr.w, pr.h, '跳过', 'cream', dl.font(15, 11), false);
     }
 
+    // Emergency accident rescue revive modal
+    if (this.reviveOfferActive && this.reviveCountdown > 0) {
+      ctx.fillStyle = 'rgba(26, 16, 12, 0.72)';
+      ctx.fillRect(0, 0, dl.w, dl.h);
+
+      ResourceManager.drawCreamPanel(ctx, dl.reviveX, dl.reviveY, dl.reviveW, dl.reviveH, dl.s(18));
+
+      ctx.save();
+      ctx.strokeStyle = '#EF4444';
+      ctx.lineWidth = dl.lw(2.2);
+      ctx.beginPath();
+      ctx.roundRect(dl.reviveX, dl.reviveY, dl.reviveW, dl.reviveH, dl.s(18));
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#DC2626';
+      ctx.font = `900 ${dl.font(16.5, 12.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ResourceManager.drawText(ctx, '🚨 事故救援 · 配送告急！', dl.cx, dl.reviveY + dl.reviveH * 0.20, dl.reviveW - dl.s(20));
+
+      const shortfall = Math.max(1, this.getActiveLevelConfig().goalDeliveries - this.runDeliveries);
+      ctx.fillStyle = INK;
+      ctx.font = `bold ${dl.font(13, 10)}px sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        this.challengeMode === 'endless'
+          ? '呼叫应急救援队立即复活 (+15s · 满血修复)'
+          : `差 ${shortfall} 单达标！呼叫救援队立即复活 (+15s · 满血修复)`,
+        dl.cx,
+        dl.reviveY + dl.reviveH * 0.35,
+        dl.reviveW - dl.s(24)
+      );
+
+      const secLeft = Math.ceil(this.reviveCountdown);
+      ctx.fillStyle = '#B45309';
+      ctx.font = `${dl.font(11.5, 9)}px sans-serif`;
+      ResourceManager.drawText(ctx, `⏱ 倒计时 ${secLeft} 秒后自动放弃结算`, dl.cx, dl.reviveY + dl.reviveH * 0.46, dl.reviveW - dl.s(24));
+
+      ResourceManager.drawCandyButton(
+        ctx,
+        dl.reviveAcceptRect.x,
+        dl.reviveAcceptRect.y,
+        dl.reviveAcceptRect.w,
+        dl.reviveAcceptRect.h,
+        '🎬 观看视频 · 满血复活 (+15s)',
+        'gold',
+        dl.font(14, 10.5),
+        false
+      );
+      ResourceManager.drawCandyButton(
+        ctx,
+        dl.reviveRejectRect.x,
+        dl.reviveRejectRect.y,
+        dl.reviveRejectRect.w,
+        dl.reviveRejectRect.h,
+        '放弃本次配送 (结算)',
+        'cream',
+        dl.font(12.5, 9.5),
+        false
+      );
+    }
+
     // Three-level feedback language: delivery = soft green, drop/crash = red, catch = green.
     if (this.feedbackFlash.timer > 0) {
       const a = (this.feedbackFlash.timer / this.feedbackFlash.max) * 0.24;
@@ -13483,6 +16139,63 @@ export class GameCore {
       ctx.fillRect(0, 0, dl.w, dl.h);
     }
 
+    // Bullet-time parcel drop edge vignette red glow flash
+    if (this.dropRedEdgeFlash > 0) {
+      const edgeT = Math.min(1, this.dropRedEdgeFlash / 0.35);
+      const pulse = 0.72 + 0.28 * Math.sin(this.visualTime * 26);
+      const rMax = Math.max(dl.w, dl.h) * 0.72;
+      const grad = ctx.createRadialGradient(dl.cx, dl.h * 0.5, dl.w * 0.28, dl.cx, dl.h * 0.5, rMax);
+      grad.addColorStop(0, 'rgba(239, 68, 68, 0)');
+      grad.addColorStop(0.68, `rgba(239, 68, 68, ${(0.12 * edgeT * pulse).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(220, 38, 38, ${(0.52 * edgeT * pulse).toFixed(3)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, dl.w, dl.h);
+    }
+
+    ctx.restore();
+  }
+
+  /** Renders bright on-road perspective chevrons ahead of the scooter for the 1.5s counter-lean prompt. */
+  private renderGroundCounterLeanCue(ctx: CanvasRenderingContext2D): void {
+    if (!this.counterLeanChallenge.active || this.departCountdown > 0 || this.towerDrop) return;
+    const ch = this.counterLeanChallenge;
+    const counterDir: -1 | 1 = ch.leanDir < 0 ? 1 : -1;
+    const ws = viewportAdapter.worldScale;
+    const px = this.driving.renderLaneX;
+    const py = this.driving.getPlayerScreenY();
+    const pulse = platform.getReducedMotion() ? 0.9 : 0.65 + 0.35 * Math.sin(this.visualTime * 18);
+    const slideShift = platform.getReducedMotion() ? 0 : ((this.visualTime * 5) % 1) * counterDir * 18 * ws;
+
+    ctx.save();
+    ctx.globalAlpha = pulse;
+    // Ground perspective lane glow pad right under/ahead of scooter
+    ctx.fillStyle = ch.kind === 'gust' ? 'rgba(56, 189, 248, 0.24)' : 'rgba(250, 204, 21, 0.24)';
+    ctx.beginPath();
+    ctx.ellipse(px + counterDir * 24 * ws, py - 10 * ws, 68 * ws, 26 * ws, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Animated directional chevrons pointing in the required counter-lean direction
+    for (let i = 0; i < 3; i++) {
+      const cx = px + counterDir * (-8 + i * 26) * ws + slideShift * 0.55;
+      const cy = py - (18 + i * 2) * ws;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 5.5 * ws;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - counterDir * 9 * ws, cy - 10 * ws);
+      ctx.lineTo(cx + counterDir * 9 * ws, cy);
+      ctx.lineTo(cx - counterDir * 9 * ws, cy + 10 * ws);
+      ctx.stroke();
+
+      ctx.strokeStyle = i === 2 ? '#FACC15' : '#38BDF8';
+      ctx.lineWidth = 3 * ws;
+      ctx.beginPath();
+      ctx.moveTo(cx - counterDir * 9 * ws, cy - 10 * ws);
+      ctx.lineTo(cx + counterDir * 9 * ws, cy);
+      ctx.lineTo(cx - counterDir * 9 * ws, cy + 10 * ws);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -13835,20 +16548,23 @@ export class GameCore {
     ctx.rotate(leanAngle);
     ctx.scale(squashX, squashY);
 
-    // 2. Cargo bed behind the hull (trike / truck only)
-    this.drawVehicleBed25D(ctx, vehicle, outline);
-
-    // 2b. 2.5D Electric Scooter Hull (High-Luminance Bright Yellow)
-    this.drawScooter25D(ctx, vehicle.id, brightYellow, yellowShadow, accentColor, isAccel, isBrake, time, outline);
+    // 2. 2.5D Vehicle Chassis (Scooter / Trike / Mini-Truck)
+    if (vehicle.vehicleClass === 'truck') {
+      this.drawTruck25D(ctx, vehicle, brightYellow, yellowShadow, accentColor, isAccel, isBrake, time, outline);
+    } else if (vehicle.vehicleClass === 'trike') {
+      this.drawTrike25D(ctx, vehicle, brightYellow, yellowShadow, accentColor, isAccel, isBrake, time, outline);
+    } else {
+      this.drawScooter25D(ctx, vehicle.id, brightYellow, yellowShadow, accentColor, isAccel, isBrake, time, outline);
+    }
 
     // 3. 2.5D Courier Rider + Path-Drawn Fluttering Scarf
-    this.drawCourierRider25D(ctx, accentColor, leanAngle, speedFactor, time, outline);
+    this.drawCourierRider25D(ctx, accentColor, leanAngle, speedFactor, time, outline, vehicle.vehicleClass);
 
     // 4. 2.5D Swaying Parcel Cargo Stack (reflects dynamically remaining delivered packages!)
     const activeLuggage = this.remainingParcels.length > 0 ? this.remainingParcels : packedParcels;
     this.drawCargoTower25D(ctx, swayOffset, activeLuggage, outline);
     this.drawHookParcel25D(ctx, outline, time);
-    this.drawSideMounts25D(ctx, outline, time);
+    this.drawSideMounts25D(ctx, outline, time, vehicle.vehicleClass);
 
     ctx.restore();
   }
@@ -13859,16 +16575,20 @@ export class GameCore {
     const danger = Math.min(1, this.hookRisk);
     this.hookParcels.forEach((parcel, i) => {
       const swing = Math.sin(time * 9 + i * 0.7) * (1.4 + this.hookSwing * 7);
-      const px = -27 + i * 9 + swing * 0.5;
-      const py = -6 - i * 7 + Math.abs(swing) * 0.12;
+      const px = -29 + i * 9 + swing * 0.5;
+      const py = -8 - i * 8 + Math.abs(swing) * 0.12;
 
       ctx.save();
       ctx.translate(px, py);
       ctx.rotate((swing * Math.PI) / 180);
 
-      // Bungee cord up to the handlebar
+      // Handlebar clip + bungee cord
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.arc(0, -13, 2.6, 0, Math.PI * 2);
+      ctx.fill();
       ctx.strokeStyle = danger > 0.5 ? '#DC2626' : outline;
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.moveTo(0, -13);
       ctx.lineTo(0, -5);
@@ -13882,12 +16602,12 @@ export class GameCore {
             : parcel.type === 'long'
               ? { top: '#F5D6A8', front: '#B0793A' }
               : { top: '#FDE68A', front: '#F59E0B' };
-      spriteManager.drawCelPanel(ctx, -6.5, -5, 13, 13, 3, pal.top, pal.front, 1.8);
+      spriteManager.drawCelPanel(ctx, -7, -5.5, 14, 14, 3, pal.top, pal.front, 1.8);
       ResourceManager.drawParcelFace(
         ctx,
         0,
         1.5,
-        8,
+        8.2,
         danger > 0.6 ? 'cry' : danger > 0.3 ? 'scared' : 'happy',
         outline
       );
@@ -13895,72 +16615,334 @@ export class GameCore {
     });
   }
 
-  /** Side-rail long parcels: they hang outside the tower and add sway. */
-  private drawSideMounts25D(ctx: CanvasRenderingContext2D, outline: string, time: number): void {
+  /** Side-rail long parcels: hang clearly outboard of scooter, trike, or truck racks. */
+  private drawSideMounts25D(
+    ctx: CanvasRenderingContext2D,
+    outline: string,
+    time: number,
+    vehicleClass: VehicleClass
+  ): void {
+    const latDist = vehicleClass === 'truck' ? 44 : vehicleClass === 'trike' ? 38 : 31;
+    const rackEdge = vehicleClass === 'truck' ? 34 : vehicleClass === 'trike' ? 28 : 21;
     this.sideParcels.forEach((parcel, i) => {
-      const side = i % 2 === 0 ? -1 : 1;
+      const side =
+        parcel.mountKind === 'side_right'
+          ? 1
+          : parcel.mountKind === 'side_left'
+            ? -1
+            : i % 2 === 0
+              ? -1
+              : 1;
       const swing = Math.sin(time * 5.2 + i * 1.3) * 2.2;
-      ctx.save();
-      ctx.translate(side * 31 + swing * 0.5, -28 - Math.floor(i / 2) * 24);
-      ctx.rotate(side * 0.14 + (swing * Math.PI) / 180);
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 1.5;
+      const cy = -29 - Math.floor(i / 2) * 24;
+      // Steel mounting bracket connecting cargo frame to side parcel
+      ctx.strokeStyle = '#64748B';
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(0, -16);
-      ctx.lineTo(0, -8);
+      ctx.moveTo(side * rackEdge, cy - 6);
+      ctx.lineTo(side * latDist, cy - 6);
+      ctx.moveTo(side * rackEdge, cy + 10);
+      ctx.lineTo(side * latDist, cy + 10);
       ctx.stroke();
+
+      ctx.save();
+      ctx.translate(side * latDist + swing * 0.45, cy);
+      ctx.rotate(side * 0.12 + (swing * Math.PI) / 180);
       const pal =
         parcel.type === 'long'
           ? { top: '#F5D6A8', front: '#B0793A' }
           : { top: '#F3D3A4', front: '#C99A62' };
-      spriteManager.drawCelPanel(ctx, -6, -8, 12, 30, 3, pal.top, pal.front, 1.8);
-      ResourceManager.drawParcelFace(ctx, 0, 5, 7, 'worried', outline);
+      spriteManager.drawCelPanel(ctx, -6.5, -12, 13, 32, 3, pal.top, pal.front, 1.8);
+      // Horizontal bungee straps
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-7.5, -4);
+      ctx.lineTo(7.5, -4);
+      ctx.moveTo(-7.5, 11);
+      ctx.lineTo(7.5, 11);
+      ctx.stroke();
+      ResourceManager.drawParcelFace(ctx, 0, 3.5, 7.2, 'worried', outline);
       ctx.restore();
     });
   }
 
-  /** Rear cargo bed for trike / truck bodies. */
-  private drawVehicleBed25D(ctx: CanvasRenderingContext2D, vehicle: VehicleUpgrade, outline: string): void {
-    if (vehicle.bedCapacity <= 0) return;
-    const isTruck = vehicle.vehicleClass === 'truck';
-    const bedW = isTruck ? 44 : 32;
-    const bedH = isTruck ? 24 : 15;
+  /** Helper to draw visible parcels stowed inside trike/truck cargo beds, peeking cleanly above tailgate. */
+  private drawBedParcels25D(
+    ctx: CanvasRenderingContext2D,
+    bedHalfW: number,
+    bedTopY: number,
+    outline: string
+  ): void {
+    const bedItems = this.bedParcels;
+    if (bedItems.length === 0) return;
+    bedItems.slice(0, 4).forEach((p, idx) => {
+      const col = idx % 2 === 0 ? -1 : 1;
+      const row = Math.floor(idx / 2);
+      const px = col * (bedHalfW * 0.66);
+      const py = bedTopY - 6 - row * 12;
+      const pal =
+        p.type === 'fan'
+          ? { top: '#F1F5F9', front: '#94A3B8' }
+          : p.type === 'fragile'
+          ? { top: '#F9B6C4', front: '#E86A7A' }
+          : p.type === 'fresh'
+          ? { top: '#BFE4FA', front: '#5DAEE8' }
+          : { top: '#F3D3A4', front: '#C99A62' };
+      spriteManager.drawCelPanel(ctx, px - 9.5, py - 7.5, 19, 15, 3, pal.top, pal.front, 1.8);
+      ResourceManager.drawParcelFace(ctx, px, py, 7.5, p.type === 'fragile' ? 'scared' : 'happy', outline);
+    });
+  }
+
+  /** Rear-view 2.5D Electric Cargo Trike (v4 老街三轮车) */
+  private drawTrike25D(
+    ctx: CanvasRenderingContext2D,
+    vehicle: VehicleUpgrade,
+    bodyColor: string,
+    shadeColor: string,
+    accentColor: string,
+    isAccel: boolean,
+    isBrake: boolean,
+    time: number,
+    outline: string
+  ): void {
+    const treadPhase = (time * (isAccel ? 28 : isBrake ? 6 : 16)) % 1;
+    const drawTire = (tx: number, ty: number, tw: number, th: number) => {
+      ctx.fillStyle = '#252730';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(tx, ty, tw, th, 6);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = '#4B505E';
+      for (let k = -1; k < 4; k++) {
+        ctx.fillRect(tx, ty + (k + treadPhase) * 7, tw, 2.4);
+      }
+      ctx.restore();
+      ctx.beginPath();
+      ctx.roundRect(tx, ty, tw, th, 6);
+      ctx.stroke();
+    };
+
+    // Front steering fairing peeking ahead of rider knees
+    ctx.fillStyle = bodyColor;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.roundRect(-19, -22, 38, 19, 9);
+    ctx.fill();
+    ctx.stroke();
+
+    // Heavy steel rear axle & twin outboard rear wheels
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 4.6;
+    ctx.beginPath();
+    ctx.moveTo(-29, 25);
+    ctx.lineTo(29, 25);
+    ctx.stroke();
+    drawTire(-33, 16, 13, 21);
+    drawTire(20, 16, 13, 21);
+
+    // Parcels sitting visibly inside the left/right edges of the cargo bed
+    this.drawBedParcels25D(ctx, 26, -7, outline);
+
+    // Wide slatted rear cargo bed
+    ctx.strokeStyle = 'rgba(255, 253, 240, 0.65)';
+    ctx.lineWidth = 5.4;
+    ctx.beginPath();
+    ctx.roundRect(-30, -7, 60, 27, 6);
+    ctx.stroke();
+
+    ctx.fillStyle = bodyColor;
+    ctx.beginPath();
+    ctx.roundRect(-30, -7, 60, 27, 6);
+    ctx.fill();
     ctx.save();
-    ctx.translate(26, 2);
-    ctx.fillStyle = vehicle.color;
+    ctx.clip();
+    ctx.fillStyle = shadeColor;
+    ctx.fillRect(-30, 8, 60, 13);
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(-30, -7, 60, 5.5);
+    ctx.restore();
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(-30, -7, 60, 27, 6);
+    ctx.stroke();
+
+    // Vertical bed slats
+    ctx.strokeStyle = 'rgba(58, 33, 17, 0.35)';
+    ctx.lineWidth = 1.5;
+    for (const rx of [-17, -6, 6, 17]) {
+      ctx.beginPath();
+      ctx.moveTo(rx, -3);
+      ctx.lineTo(rx, 17);
+      ctx.stroke();
+    }
+
+    // Twin corner brake lights & plate
+    ctx.fillStyle = isBrake ? '#FF3B30' : '#E11D48';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-26, 11, 9, 5.5, 2);
+    ctx.roundRect(17, 11, 9, 5.5, 2);
+    ctx.fill();
+    ctx.stroke();
+    if (isBrake) {
+      ctx.fillStyle = 'rgba(255, 59, 48, 0.38)';
+      ctx.beginPath();
+      ctx.arc(-21, 14, 13, 0, Math.PI * 2);
+      ctx.arc(21, 14, 13, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = '#E0F2FE';
+    ctx.beginPath();
+    ctx.roundRect(-8, 17, 16, 6.5, 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  /** Rear-view 2.5D Kei Mini Cargo Truck (v5 微型小货车) */
+  private drawTruck25D(
+    ctx: CanvasRenderingContext2D,
+    vehicle: VehicleUpgrade,
+    bodyColor: string,
+    shadeColor: string,
+    accentColor: string,
+    isAccel: boolean,
+    isBrake: boolean,
+    time: number,
+    outline: string
+  ): void {
+    const treadPhase = (time * (isAccel ? 28 : isBrake ? 6 : 16)) % 1;
+    const drawTire = (tx: number, ty: number, tw: number, th: number) => {
+      ctx.fillStyle = '#252730';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(tx, ty, tw, th, 6);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = '#4B505E';
+      for (let k = -1; k < 4; k++) {
+        ctx.fillRect(tx, ty + (k + treadPhase) * 7, tw, 2.4);
+      }
+      ctx.restore();
+      ctx.beginPath();
+      ctx.roundRect(tx, ty, tw, th, 6);
+      ctx.stroke();
+    };
+
+    // Forward Kei-truck cab roof & rear window rising ahead of cargo bay
+    ctx.fillStyle = '#FFFDF2';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.roundRect(-27, -64, 54, 42, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Wide truck side mirrors
     ctx.strokeStyle = outline;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
-    ctx.roundRect(-4, -bedH, bedW, bedH + 8, 5);
+    ctx.moveTo(-26, -46);
+    ctx.lineTo(-34, -48);
+    ctx.moveTo(26, -46);
+    ctx.lineTo(34, -48);
+    ctx.stroke();
+    ctx.fillStyle = '#E0F2FE';
+    ctx.beginPath();
+    ctx.roundRect(-38, -54, 6, 12, 2.5);
+    ctx.roundRect(32, -54, 6, 12, 2.5);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = vehicle.accentColor;
-    ctx.fillRect(-1, -bedH + 3, bedW - 6, 3);
-    // Slat lines
+
+    // Rear cab glass window
+    ctx.fillStyle = '#BAE6FD';
+    ctx.beginPath();
+    ctx.roundRect(-18, -57, 36, 15, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Wide dual rear tires + steel under-bumper
+    drawTire(-33, 16, 15, 22);
+    drawTire(18, 16, 15, 22);
+
+    ctx.fillStyle = '#334155';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect(-34, 14, 68, 9, 3.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bed cargo peeking over tailgate sides
+    this.drawBedParcels25D(ctx, 31, -18, outline);
+
+    // Wide ribbed cargo truck bed & drop-side tailgate
+    ctx.strokeStyle = 'rgba(255, 253, 240, 0.7)';
+    ctx.lineWidth = 5.6;
+    ctx.beginPath();
+    ctx.roundRect(-36, -18, 72, 35, 6);
+    ctx.stroke();
+
+    ctx.fillStyle = bodyColor;
+    ctx.beginPath();
+    ctx.roundRect(-36, -18, 72, 35, 6);
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = shadeColor;
+    ctx.fillRect(-36, 3, 72, 14);
+    ctx.fillStyle = accentColor;
+    ctx.fillRect(-36, -8, 72, 5.5);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.fillRect(-34, -17, 68, 4);
+    ctx.restore();
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.roundRect(-36, -18, 72, 35, 6);
+    ctx.stroke();
+
+    // Tailgate ribs
     ctx.strokeStyle = 'rgba(58, 33, 17, 0.35)';
-    ctx.lineWidth = 1.2;
-    for (let i = 1; i < 4; i++) {
+    ctx.lineWidth = 1.6;
+    for (const rx of [-21, -7, 7, 21]) {
       ctx.beginPath();
-      ctx.moveTo(-2 + (bedW / 4) * i, -bedH + 5);
-      ctx.lineTo(-2 + (bedW / 4) * i, 4);
+      ctx.moveTo(rx, -14);
+      ctx.lineTo(rx, 13);
       ctx.stroke();
     }
-    // Extra wheels for the heavier bodies
-    ctx.fillStyle = '#2B2B2B';
+
+    // Tail-light bars & plate
+    ctx.fillStyle = isBrake ? '#FF3B30' : '#E11D48';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 2;
-    [6, bedW - 8].forEach((wx) => {
+    ctx.beginPath();
+    ctx.roundRect(-33, 7, 12, 6, 2);
+    ctx.roundRect(21, 7, 12, 6, 2);
+    ctx.fill();
+    ctx.stroke();
+    if (isBrake) {
+      ctx.fillStyle = 'rgba(255, 59, 48, 0.42)';
       ctx.beginPath();
-      ctx.arc(wx, 9, 6.5, 0, Math.PI * 2);
+      ctx.arc(-27, 10, 14, 0, Math.PI * 2);
+      ctx.arc(27, 10, 14, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#6B7280';
-      ctx.beginPath();
-      ctx.arc(wx, 9, 2.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#2B2B2B';
-    });
-    ctx.restore();
+    }
+
+    ctx.fillStyle = '#E0F2FE';
+    ctx.beginPath();
+    ctx.roundRect(-9, 17, 18, 7, 2);
+    ctx.fill();
+    ctx.stroke();
   }
 
   private drawScooter25D(
@@ -13974,10 +16956,11 @@ export class GameCore {
     time: number,
     outline: string
   ): void {
-    // Vehicle Upgrade v1 / v3: Aerodynamic Transparent Windshield Screen atop front
-    if (vehicleId === 'v1' || vehicleId === 'v3') {
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.48)';
-      ctx.strokeStyle = '#38BDF8';
+    const isFlagship = vehicleId === 'v6';
+    // Vehicle Upgrade v1 / v3 / v6: Aerodynamic Transparent Windshield Screen atop front
+    if (vehicleId === 'v1' || vehicleId === 'v3' || isFlagship) {
+      ctx.fillStyle = isFlagship ? 'rgba(254, 240, 138, 0.45)' : 'rgba(186, 230, 253, 0.48)';
+      ctx.strokeStyle = isFlagship ? '#F59E0B' : '#38BDF8';
       ctx.lineWidth = 1.8;
       ctx.beginPath();
       ctx.roundRect(-21, -36, 42, 18, 5);
@@ -14043,8 +17026,8 @@ export class GameCore {
     ctx.roundRect(-9, 17, 18, 22, 7);
     ctx.stroke();
 
-    // Vehicle Upgrade v2 / v3: Heavy-duty rear spring shock absorber coils flanking rear tire
-    if (vehicleId === 'v2' || vehicleId === 'v3') {
+    // Vehicle Upgrade v2 / v3 / v6: Heavy-duty rear spring shock absorber coils flanking rear tire
+    if (vehicleId === 'v2' || vehicleId === 'v3' || isFlagship) {
       for (const sx of [-14, 14]) {
         ctx.strokeStyle = '#94A3B8';
         ctx.lineWidth = 3.6;
@@ -14074,7 +17057,7 @@ export class GameCore {
     ctx.stroke();
 
     // Higher-tier side panniers
-    if (vehicleId === 'v2' || vehicleId === 'v3') {
+    if (vehicleId === 'v2' || vehicleId === 'v3' || isFlagship) {
       ctx.fillStyle = accentColor;
       ctx.beginPath();
       ctx.roundRect(-27, 1, 9, 17, 4);
@@ -14083,9 +17066,9 @@ export class GameCore {
       ctx.stroke();
     }
 
-    // Vehicle Upgrade v3: Carbon Racing Spoiler Wings extending on left & right rear
-    if (vehicleId === 'v3') {
-      ctx.fillStyle = '#1E293B';
+    // Vehicle Upgrade v3 / v6: Racing Spoiler Wings extending on left & right rear
+    if (vehicleId === 'v3' || isFlagship) {
+      ctx.fillStyle = isFlagship ? accentColor : '#1E293B';
       ctx.strokeStyle = outline;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
@@ -14195,51 +17178,54 @@ export class GameCore {
     leanAngle: number,
     speedFactor: number,
     time: number,
-    outline: string
+    outline: string,
+    vehicleClass: VehicleUpgrade['vehicleClass'] = 'scooter'
   ): void {
     ctx.save();
-    ctx.translate(0, -14);
+    ctx.translate(0, vehicleClass === 'truck' ? -20 : vehicleClass === 'trike' ? -17 : -14);
 
-    // Handlebars & round rearview mirrors
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(-24, -15);
-    ctx.lineTo(-14, -10);
-    ctx.moveTo(24, -15);
-    ctx.lineTo(14, -10);
-    ctx.stroke();
+    if (vehicleClass !== 'truck') {
+      // Handlebars & round rearview mirrors (scooter & trike)
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-24, -15);
+      ctx.lineTo(-14, -10);
+      ctx.moveTo(24, -15);
+      ctx.lineTo(14, -10);
+      ctx.stroke();
 
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(-21, -15);
-    ctx.lineTo(-26, -26);
-    ctx.moveTo(21, -15);
-    ctx.lineTo(26, -26);
-    ctx.stroke();
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-21, -15);
+      ctx.lineTo(-26, -26);
+      ctx.moveTo(21, -15);
+      ctx.lineTo(26, -26);
+      ctx.stroke();
 
-    ctx.fillStyle = '#E0F2FE';
-    ctx.beginPath();
-    ctx.arc(-27, -28, 4.6, 0, Math.PI * 2);
-    ctx.arc(27, -28, 4.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+      ctx.fillStyle = '#E0F2FE';
+      ctx.beginPath();
+      ctx.arc(-27, -28, 4.6, 0, Math.PI * 2);
+      ctx.arc(27, -28, 4.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-    // Denim jeans & orange sneakers
-    ctx.fillStyle = '#3B6D9C';
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.roundRect(-16, 1, 32, 14, 6);
-    ctx.fill();
-    ctx.stroke();
+      // Denim jeans & orange sneakers
+      ctx.fillStyle = '#3B6D9C';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(-16, 1, 32, 14, 6);
+      ctx.fill();
+      ctx.stroke();
 
-    ctx.fillStyle = '#FF6B1A';
-    ctx.beginPath();
-    ctx.roundRect(-21, 7, 8, 7, 3);
-    ctx.roundRect(13, 7, 8, 7, 3);
-    ctx.fill();
-    ctx.stroke();
+      ctx.fillStyle = '#FF6B1A';
+      ctx.beginPath();
+      ctx.roundRect(-21, 7, 8, 7, 3);
+      ctx.roundRect(13, 7, 8, 7, 3);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     // White tee sleeves
     ctx.fillStyle = '#FFFDF7';
@@ -14487,13 +17473,26 @@ export class GameCore {
       const pal = palettes[parcel.type];
       const bw = 30 + (parcel.w - 1) * 7;
       const bh = 12 + (parcel.h - 1) * 7;
-      const tierWhip = sway * (0.12 + i * 0.16);
+      const isUpperTier = i >= Math.max(0, stack.length - 2);
+      const tiltExag =
+        this.physicalExaggerateTimer > 0
+          ? isUpperTier
+            ? 1.15
+            : 1.07
+          : isUpperTier
+            ? 1.05
+            : 1.0;
+      const springBounce =
+        this.physicalExaggerateTimer > 0
+          ? Math.sin(this.animTime * 28 + i * 0.9) * Math.min(1, this.physicalExaggerateTimer * 2) * (0.5 + i * 0.35)
+          : 0;
+      const tierWhip = sway * (0.12 + i * 0.16) * tiltExag;
       const pitchWhip = pitch * i * 1.4;
       const jitterX = Math.sin(i * 2.3) * 3;
       const shake = risk > 0.5 ? Math.sin(this.animTime * 42 + i * 1.7) * (0.6 + risk * 2.4) : 0;
       const baseOffset = (parcel.towerX ?? 0) * 7;
       const bx = -bw / 2 + jitterX + tierWhip + shake + baseOffset;
-      const by = -yCursor - bh + pitchWhip;
+      const by = -yCursor - bh + pitchWhip + springBounce;
       topCX = bx + bw / 2;
 
       const matchingOrder = this.activeDeliveryOrders.find(
@@ -14517,7 +17516,7 @@ export class GameCore {
       ctx.save();
       ctx.translate(topCX, by + bh / 2);
       ctx.rotate(
-        (i % 2 === 0 ? 1 : -1) * 0.05 + (sway * (0.28 + i * 0.14) * Math.PI) / 180
+        (i % 2 === 0 ? 1 : -1) * 0.05 + (sway * (0.28 + i * 0.14) * tiltExag * Math.PI) / 180
       );
       spriteManager.drawCelPanel(ctx, -bw / 2, -bh / 2, bw, bh, 3.5, pal.top, pal.front, 2.1);
 
@@ -14651,41 +17650,51 @@ export class GameCore {
       ctx.globalAlpha = 1;
     }
 
-    // Slipping parcel: teeter inside the generous catch window, then tumble away
-    if (drop) {
+    // Slipping parcel(s): teeter inside the generous catch window, then tumble away
+    if (drop && drop.items.length > 0) {
       const t = 1 - drop.timer / TOWER_PHYSICS.slipDuration;
       const catchable = drop.timer > TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow;
-      const pal = palettes[drop.parcel.type];
-      const bw = 30 + (drop.parcel.w - 1) * 7;
-      const bh = 12 + (drop.parcel.h - 1) * 7;
       const teeter = Math.min(0.5, t) * drop.side * 0.9;
       const fallT = Math.max(0, t - 0.58);
-      const dx = drop.side * (catchable ? Math.sin(t * 28) * 3.5 : fallT * 52);
-      const dy = catchable ? 0 : fallT * fallT * 210;
+      let dropYCursor = yCursor;
+      let topDropH = 14;
 
-      ctx.save();
-      ctx.translate(topCX + dx, -yCursor - bh / 2 + dy);
-      ctx.rotate(teeter + (catchable ? 0 : fallT * 2.4));
-      spriteManager.drawCelPanel(ctx, -bw / 2, -bh / 2, bw, bh, 3.5, pal.top, pal.front, 2.1);
-      ResourceManager.drawParcelFace(ctx, 0, 0, Math.min(bw * 0.7, bh), 'cry', outline);
-      ctx.restore();
+      for (let di = 0; di < drop.items.length; di++) {
+        const dropItem = drop.items[di];
+        const pal = palettes[dropItem.parcel.type];
+        const bw = 30 + (dropItem.parcel.w - 1) * 7;
+        const bh = 12 + (dropItem.parcel.h - 1) * 7;
+        const dx = drop.side * (catchable ? Math.sin(t * 28 + di * 0.9) * (3.5 + di * 1.4) : fallT * (52 + di * 18));
+        const dy = catchable ? 0 : fallT * fallT * (210 + di * 35);
+
+        ctx.save();
+        ctx.translate(topCX + dx + di * drop.side * 3, -dropYCursor - bh / 2 + dy);
+        ctx.rotate(teeter * (1 + di * 0.2) + (catchable ? 0 : fallT * (2.4 + di * 0.5)));
+        spriteManager.drawCelPanel(ctx, -bw / 2, -bh / 2, bw, bh, 3.5, pal.top, pal.front, 2.1);
+        ResourceManager.drawParcelFace(ctx, 0, 0, Math.min(bw * 0.7, bh), 'cry', outline);
+        ctx.restore();
+        dropYCursor += bh + 1.5;
+        topDropH = bh;
+      }
 
       if (catchable) {
-        const dropLine = PARCEL_QUIPS[drop.parcel.type].drop;
+        const leadItem = drop.items[drop.items.length - 1];
+        const dropLine =
+          drop.items.length >= 2 ? '连环滑脱×2!' : PARCEL_QUIPS[leadItem.parcel.type].drop;
         const pulse = 0.78 + Math.sin(this.visualTime * 18) * 0.22;
         ctx.globalAlpha = pulse;
         ctx.fillStyle = '#FACC15';
         ctx.strokeStyle = outline;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.roundRect(topCX - 34, -yCursor - bh - 20, 68, 15, 7);
+        ctx.roundRect(topCX - 36, -dropYCursor - 20 + (topDropH * 0.1), 72, 15, 7);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#B91C1C';
         ctx.font = 'bold 8px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, dropLine, topCX, -yCursor - bh - 12.2, 62);
+        ResourceManager.drawText(ctx, dropLine, topCX, -dropYCursor - 12.2 + (topDropH * 0.1), 66);
         ctx.globalAlpha = 1;
       }
     }
@@ -14938,7 +17947,7 @@ export class GameCore {
             ? `第 ${levelCfg.level} 关 通关！`
             : `第 ${levelCfg.level} 关 未达标`,
       sm.cx,
-      ry + sm.s(34),
+      ry + sm.s(32),
       rw - sm.s(24)
     );
 
@@ -14946,60 +17955,185 @@ export class GameCore {
     ctx.strokeStyle = '#B59E7A';
     ctx.lineWidth = sm.lw(2);
     ctx.beginPath();
-    ctx.moveTo(rx + sm.s(18), ry + sm.s(80));
-    ctx.lineTo(rx + rw - sm.s(18), ry + sm.s(80));
+    ctx.moveTo(rx + sm.s(18), ry + sm.s(74));
+    ctx.lineTo(rx + rw - sm.s(18), ry + sm.s(74));
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const silScale = Math.max(0.55, Math.min(sm.sf, ky * 1.08));
-    this.drawSummaryTowerSilhouette(ctx, rx + Math.max(sm.s(36), rw * 0.13), ry + sm.s(151), silScale);
+    const silScale = Math.max(0.55, Math.min(sm.sf, ky * 1.05));
+    this.drawSummaryTowerSilhouette(ctx, rx + Math.max(sm.s(36), rw * 0.13), ry + sm.s(146), silScale);
+
+    const animProgress = Math.min(1, this.summaryAnimTime / 0.8);
+    const easeProgress = 1 - Math.pow(1 - animProgress, 3);
+    const displayEarnings = Math.round(this.getRunTotal() * easeProgress);
+    const displayCoins = Math.round(this.lastCoinReward * easeProgress);
 
     ctx.fillStyle = '#D97706';
-    ctx.font = `900 ${Math.max(18, Math.min(sm.font(34, 22), 34 * ky))}px sans-serif`;
-    ResourceManager.drawText(ctx, `+¥${this.getRunTotal()}`, sm.cx + sm.s(8), ry + sm.s(118));
+    ctx.font = `900 ${Math.max(18, Math.min(sm.font(32, 22), 32 * ky))}px sans-serif`;
+    ResourceManager.drawText(ctx, `+¥${displayEarnings}`, sm.cx + sm.s(6), ry + sm.s(112));
 
     const starR = Math.max(4.5, Math.min(sm.s(8), 8 * ky));
     const starStep = starR * 3.1;
     for (let i = 0; i < 3; i++) {
-      this.drawRatingStar(ctx, sm.cx + (i - 1) * starStep, ry + sm.s(60), starR, i < this.runRating);
+      const starDelay = 0.2 + i * 0.25;
+      const starT = Math.max(0, Math.min(1, (this.summaryAnimTime - starDelay) / 0.3));
+      if (starT > 0) {
+        ctx.save();
+        const starX = sm.cx + (i - 1) * starStep;
+        const starY = ry + sm.s(55);
+        ctx.translate(starX, starY);
+        const scale = starT >= 1 ? 1 : (starT < 0.75 ? starT * 1.33 : 1 + 0.25 * Math.sin((starT - 0.75) * Math.PI * 4));
+        ctx.scale(Math.max(0.01, scale), Math.max(0.01, scale));
+        this.drawRatingStar(ctx, 0, 0, starR, i < this.runRating);
+        ctx.restore();
+      }
     }
 
     ctx.fillStyle = '#6B4226';
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
     // Only money here: the task count lives above the divider.
     ResourceManager.drawText(ctx,
-      `金币 +${this.lastCoinReward}`,
+      `金币 +${displayCoins}`,
       sm.cx,
-      ry + sm.s(142),
+      ry + sm.s(136),
       Math.max(80, rw - sm.s(170))
     );
 
-    // Lower stack is measured from the score block down: cause -> neighbour -> rows.
-    let lowerTop = ry + sm.s(180);
+    // Courier Rank Badge Card (based on cumulative earned coins)
+    const { current: courierRank, next: nextCourierRank } = getRiderRank(this.totalEarnedCoins);
+    const rankX = rx + sm.s(18);
+    const rankW = rw - sm.s(36);
+    const rankY = ry + sm.s(160);
+    const rankH = sm.s(36);
+    ctx.save();
+    ctx.fillStyle = courierRank.badgeBg;
+    ctx.strokeStyle = courierRank.badgeBorder;
+    ctx.lineWidth = sm.lw(1.6);
+    ctx.beginPath();
+    ctx.roundRect(rankX, rankY, rankW, rankH, sm.s(9));
+    ctx.fill();
+    ctx.stroke();
+
+    // Rank medal emblem on left
+    const emblemR = sm.s(11.5);
+    const emblemCx = rankX + sm.s(18);
+    const emblemCy = rankY + rankH * 0.5;
+    ctx.fillStyle = courierRank.badgeColor;
+    ctx.beginPath();
+    ctx.arc(emblemCx, emblemCy, emblemR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FFFDF7';
+    ctx.lineWidth = sm.lw(1.2);
+    ctx.beginPath();
+    ctx.arc(emblemCx, emblemCy, emblemR * 0.76, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 ${sm.font(8, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, `Lv${courierRank.level}`, emblemCx, emblemCy + sm.s(0.5));
+
+    // Rank title + optional promotion pill
+    const titleX = emblemCx + emblemR + sm.s(7);
+    const rankedUp = this.runRankUpFrom !== null && courierRank.level > this.runRankUpFrom;
+    const rightColW = Math.min(sm.s(106), rankW * 0.41);
+    const titleMaxW = rankW - (titleX - rankX) - rightColW - sm.s(10);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = courierRank.badgeColor;
+    ctx.font = `900 ${sm.font(12, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, courierRank.title, titleX, rankY + sm.s(16), titleMaxW);
+
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `${sm.font(8.5, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      rankedUp ? '恭喜晋升!' : '快递员段位',
+      titleX,
+      rankY + sm.s(29),
+      titleMaxW
+    );
+    if (rankedUp) {
+      const tagW = sm.s(30);
+      const tagH = sm.s(13);
+      const tagX = Math.min(rankX + rankW - rightColW - tagW - sm.s(6), titleX + sm.s(44));
+      const tagY = rankY + sm.s(18.5);
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.roundRect(tagX, tagY, tagW, tagH, tagH * 0.5);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `900 ${sm.font(7.5, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '晋升', tagX + tagW * 0.5, tagY + tagH * 0.52);
+    }
+
+    // Right side: cumulative earned coins + mini progress bar to next tier
+    const rightEdge = rankX + rankW - sm.s(10);
+    const barTrackW = Math.min(sm.s(90), rightColW - sm.s(6));
+    const barTrackX = rightEdge - barTrackW;
+    const barTrackY = rankY + sm.s(23);
+    const barTrackH = sm.s(5.5);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = courierRank.badgeColor;
+    ctx.font = `bold ${sm.font(8.5, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      nextCourierRank
+        ? `累计 ${this.totalEarnedCoins}/${nextCourierRank.minCoins}币`
+        : `累计 ${this.totalEarnedCoins}币·宗师`,
+      rightEdge,
+      rankY + sm.s(16),
+      rightColW
+    );
+    ctx.fillStyle = 'rgba(120, 85, 58, 0.16)';
+    ctx.beginPath();
+    ctx.roundRect(barTrackX, barTrackY, barTrackW, barTrackH, barTrackH * 0.5);
+    ctx.fill();
+    const rankRatio = nextCourierRank
+      ? Math.max(
+          0.06,
+          Math.min(
+            1,
+            (this.totalEarnedCoins - courierRank.minCoins) /
+              Math.max(1, nextCourierRank.minCoins - courierRank.minCoins)
+          )
+        )
+      : 1;
+    ctx.fillStyle = courierRank.badgeColor;
+    ctx.beginPath();
+    ctx.roundRect(barTrackX, barTrackY, barTrackW * rankRatio, barTrackH, barTrackH * 0.5);
+    ctx.fill();
+    ctx.restore();
+
+    // Lower stack is measured below the courier rank card: cause -> neighbour -> rows.
+    let lowerTop = rankY + rankH + sm.s(10);
     // Packing-cause card: give the causal sentence its own visual weight.
     if (this.settlementCause) {
       const ccX = rx + sm.s(18);
       const ccW = rw - sm.s(36);
       const ccY = lowerTop;
-      const ccH = sm.s(38);
+      const ccH = sm.s(36);
       ResourceManager.drawCreamPanel(ctx, ccX, ccY, ccW, ccH, sm.s(9));
       // Gold spine ties the cause card to the neighbour story card.
       ctx.fillStyle = '#FACC15';
       ctx.strokeStyle = '#B45309';
       ctx.lineWidth = sm.lw(1.2);
       ctx.beginPath();
-      ctx.roundRect(ccX + sm.s(6), ccY + sm.s(7), sm.s(4), ccH - sm.s(14), sm.s(2));
+      ctx.roundRect(ccX + sm.s(6), ccY + sm.s(6), sm.s(4), ccH - sm.s(12), sm.s(2));
       ctx.fill();
       ctx.stroke();
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#92400E';
-      ctx.font = `900 ${Math.max(8.5, Math.min(sm.font(10, 8), 10 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `900 ${Math.max(8, Math.min(sm.font(9.5, 8), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(ctx, '装车复盘', ccX + sm.s(12), ccY + sm.s(11));
       ctx.fillStyle = '#7C2D12';
-      ctx.font = `bold ${Math.max(9, Math.min(sm.font(11, 9), 11 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, this.settlementCause, ccX + sm.s(12), ccY + sm.s(27), ccW - sm.s(24));
-      lowerTop = ccY + ccH + sm.s(16);
+      ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(10.5, 8.5), 10.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, this.settlementCause, ccX + sm.s(12), ccY + sm.s(25), ccW - sm.s(24));
+      lowerTop = ccY + ccH + sm.s(8);
     }
 
     // Neighbour story card: carry the codex content into the receipt.
@@ -15007,9 +18141,9 @@ export class GameCore {
       const cardX = rx + sm.s(18);
       const cardW = rw - sm.s(36);
       const cardY = lowerTop;
-      const cardH = sm.s(50);
+      const cardH = sm.s(46);
       ResourceManager.drawCreamPanel(ctx, cardX, cardY, cardW, cardH, sm.s(10));
-      const avR = sm.s(13);
+      const avR = sm.s(12);
       const avX = cardX + sm.s(18);
       const avY = cardY + cardH * 0.5;
       ctx.fillStyle = '#FACC15';
@@ -15020,32 +18154,103 @@ export class GameCore {
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = INK;
-      ctx.font = `900 ${sm.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `900 ${sm.font(10.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(ctx, sm.neighborCard.name.slice(0, 1), avX, avY + 1);
       ctx.textAlign = 'left';
       ctx.fillStyle = '#7C4A21';
-      ctx.font = `900 ${sm.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `900 ${sm.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
         `${sm.neighborCard.name} · ${sm.neighborCard.chapterTitle}`,
-        cardX + sm.s(38),
-        cardY + sm.s(17),
-        cardW - sm.s(46)
+        cardX + sm.s(36),
+        cardY + sm.s(15),
+        cardW - sm.s(44)
       );
       ctx.fillStyle = '#6B4226';
-      ctx.font = `${sm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, sm.neighborCard.line, cardX + sm.s(38), cardY + sm.s(34), cardW - sm.s(46));
-      lowerTop = cardY + cardH + sm.s(16);
+      ctx.font = `${sm.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, sm.neighborCard.line, cardX + sm.s(36), cardY + sm.s(31), cardW - sm.s(44));
+      lowerTop = cardY + cardH + sm.s(8);
+    }
+
+    // Bottom barcode & optional unlock badge — compute first so rows clamp safely above them
+    const barMargin = Math.min(rw * 0.22, sm.s(65));
+    const barStep = Math.max(3, sm.s(6));
+    const barH = Math.max(8, sm.s(16));
+    const barY = ry + sm.rh - sm.s(34);
+    ctx.fillStyle = INK;
+    for (let bx = rx + barMargin; bx < rx + rw - barMargin; bx += barStep) {
+      ctx.fillRect(
+        bx,
+        barY,
+        Math.round(bx) % 2 === 0 ? sm.s(3) : sm.s(1.5),
+        barH
+      );
+    }
+
+    const badgeMaxW = rw - sm.s(46);
+    let rowsBottomLimit = barY - sm.s(8);
+    if (this.newlyUnlockedNames.length > 0) {
+      const names = this.newlyUnlockedNames;
+      const twoLine = names.length > 1;
+      const badgeH = twoLine ? Math.max(28, sm.s(38)) : Math.max(18, sm.s(26));
+      const badgeY = barY - badgeH - sm.s(8);
+      rowsBottomLimit = badgeY - sm.s(8);
+      ctx.fillStyle = '#DCFCE7';
+      ctx.strokeStyle = '#16A34A';
+      ctx.lineWidth = sm.lw(1.5);
+      ctx.beginPath();
+      ctx.roundRect(rx + sm.s(18), badgeY, rw - sm.s(36), badgeH, sm.s(8));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#15803D';
+      ctx.textAlign = 'center';
+      if (!twoLine) {
+        ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 8.5), 11.5 * ky))}px sans-serif`;
+        ResourceManager.drawText(ctx, `🎉 解锁街坊图鉴：${names[0]}`, sm.cx, badgeY + badgeH * 0.62, badgeMaxW);
+      } else {
+        ctx.font = `bold ${Math.max(8, Math.min(sm.font(10.5, 8), 10.5 * ky))}px sans-serif`;
+        ResourceManager.drawText(ctx, `🎉 解锁 ${names.length} 位新街坊`, sm.cx, badgeY + badgeH * 0.34, badgeMaxW);
+        let namesLine = names.slice(0, 3).join('、');
+        if (ctx.measureText(namesLine).width > badgeMaxW) {
+          namesLine = `${names.slice(0, 2).join('、')} 等 ${names.length} 位`;
+        }
+        if (ctx.measureText(namesLine).width > badgeMaxW) {
+          namesLine = `${names[0]} 等 ${names.length} 位`;
+        }
+        ctx.font = `${Math.max(8, Math.min(sm.font(9.5, 7.5), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, namesLine, sm.cx, badgeY + badgeH * 0.72, badgeMaxW);
+      }
+    } else if (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode) {
+      const badgeH = Math.max(18, sm.s(26));
+      const badgeY = barY - badgeH - sm.s(8);
+      rowsBottomLimit = badgeY - sm.s(8);
+      ctx.fillStyle = '#FEF3C7';
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = sm.lw(1.5);
+      ctx.beginPath();
+      ctx.roundRect(rx + sm.s(18), badgeY, rw - sm.s(36), badgeH, sm.s(8));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#92400E';
+      ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11, 8.5), 11 * ky))}px sans-serif`;
+      ctx.textAlign = 'center';
+      ResourceManager.drawText(ctx, 
+        `🔓 已解锁第 ${levelCfg.level + 1} 关 · 难度升级`,
+        sm.cx,
+        badgeY + badgeH * 0.64,
+        badgeMaxW
+      );
     }
 
     const rows = this.getSummaryRows();
-
-    const rowsTop = lowerTop;
-    const rowSpacing = sm.s(30);
-    const rowFont = Math.max(8, Math.min(sm.font(13, 9), rowSpacing * 0.78));
+    const rowsTop = lowerTop + sm.s(8);
+    const availRowsH = Math.max(sm.s(24), rowsBottomLimit - rowsTop + sm.s(6));
+    const rowSpacing = Math.min(sm.s(25), availRowsH / Math.max(1, rows.length));
+    const rowFont = Math.max(8, Math.min(sm.font(12, 8.5), rowSpacing * 0.74));
     const rowPadX = Math.max(sm.s(18), rw * 0.08);
+    ctx.textBaseline = 'alphabetic';
     rows.forEach(([label, val], idx) => {
       const y = rowsTop + idx * rowSpacing;
       ctx.textAlign = 'left';
@@ -15058,76 +18263,9 @@ export class GameCore {
       ResourceManager.drawText(ctx, val, rx + rw - rowPadX, y, rw * 0.42);
     });
 
-    // Keep the receipt barcode. Badges sit above it, never on top of it.
-    const barMargin = Math.min(rw * 0.22, sm.s(65));
-    const barStep = Math.max(3, sm.s(6));
-    const barH = Math.max(8, 22 * ky);
-    const barY = ry + sm.rh - sm.s(46);
-    ctx.fillStyle = INK;
-    for (let bx = rx + barMargin; bx < rx + rw - barMargin; bx += barStep) {
-      ctx.fillRect(
-        bx,
-        barY,
-        Math.round(bx) % 2 === 0 ? sm.s(3) : sm.s(1.5),
-        barH
-      );
-    }
-
-    const badgeMaxW = rw - sm.s(46);
-    if (this.newlyUnlockedNames.length > 0) {
-      const names = this.newlyUnlockedNames;
-      const twoLine = names.length > 1;
-      const badgeH = twoLine ? Math.max(30, sm.s(42)) : Math.max(18, 30 * ky);
-      const badgeY = barY - badgeH - sm.s(10);
-      ctx.fillStyle = '#DCFCE7';
-      ctx.strokeStyle = '#16A34A';
-      ctx.lineWidth = sm.lw(1.5);
-      ctx.beginPath();
-      ctx.roundRect(rx + sm.s(18), badgeY, rw - sm.s(36), badgeH, sm.s(8));
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#15803D';
-      ctx.textAlign = 'center';
-      if (!twoLine) {
-        ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(12, 9), 12 * ky))}px sans-serif`;
-        ResourceManager.drawText(ctx, `🎉 解锁街坊图鉴：${names[0]}`, sm.cx, badgeY + badgeH * 0.62, badgeMaxW);
-      } else {
-        ctx.font = `bold ${Math.max(8, Math.min(sm.font(11, 8.5), 11 * ky))}px sans-serif`;
-        ResourceManager.drawText(ctx, `🎉 解锁 ${names.length} 位新街坊`, sm.cx, badgeY + badgeH * 0.34, badgeMaxW);
-        let namesLine = names.slice(0, 3).join('、');
-        if (ctx.measureText(namesLine).width > badgeMaxW) {
-          namesLine = `${names.slice(0, 2).join('、')} 等 ${names.length} 位`;
-        }
-        if (ctx.measureText(namesLine).width > badgeMaxW) {
-          namesLine = `${names[0]} 等 ${names.length} 位`;
-        }
-        ctx.font = `${Math.max(8, Math.min(sm.font(10, 8), 10 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, namesLine, sm.cx, badgeY + badgeH * 0.72, badgeMaxW);
-      }
-    } else if (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode) {
-      const badgeH = Math.max(18, 30 * ky);
-      const badgeY = barY - badgeH - sm.s(10);
-      ctx.fillStyle = '#FEF3C7';
-      ctx.strokeStyle = '#D97706';
-      ctx.lineWidth = sm.lw(1.5);
-      ctx.beginPath();
-      ctx.roundRect(rx + sm.s(18), badgeY, rw - sm.s(36), badgeH, sm.s(8));
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#92400E';
-      ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
-      ctx.textAlign = 'center';
-      ResourceManager.drawText(ctx, 
-        `🔓 已解锁第 ${levelCfg.level + 1} 关 · 难度升级`,
-        sm.cx,
-        badgeY + badgeH * 0.64,
-        badgeMaxW
-      );
-    }
-
     ctx.save();
-    const stampR = Math.max(14, Math.min(sm.s(25), 25 * ky));
-    ctx.translate(rx + rw - sm.s(44), ry + 130 * ky);
+    const stampR = Math.max(14, Math.min(sm.s(24), 24 * ky));
+    ctx.translate(rx + rw - sm.s(42), ry + sm.s(120));
     ctx.rotate(-0.22);
     const profitLabel = this.runProfitGrade === 3 ? 'S' : this.runProfitGrade === 2 ? 'A' : 'B';
     const profitColor =
@@ -15137,12 +18275,12 @@ export class GameCore {
           ? 'rgba(29, 78, 216, 0.82)'
           : 'rgba(107, 114, 128, 0.82)';
     ctx.strokeStyle = profitColor;
-    ctx.lineWidth = sm.lw(3);
+    ctx.lineWidth = sm.lw(2.8);
     ctx.beginPath();
     ctx.arc(0, 0, stampR, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = profitColor;
-    ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(13, 9.5), stampR * 0.52))}px sans-serif`;
+    ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(12.5, 9), stampR * 0.52))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ResourceManager.drawText(ctx, `${profitLabel} 收益`, 0, 0);
@@ -15190,8 +18328,8 @@ export class GameCore {
         adBtnRect.y,
         adBtnRect.w,
         adBtnRect.h,
-        '🎬 看广告 · 本单小费 +60%',
-        'cream',
+        '🎬 看视频 · 本局收益直接翻倍 (×2)',
+        'gold',
         sm.font(13.5, 10),
         false
       );
@@ -15228,6 +18366,77 @@ export class GameCore {
     if (this.showReceiptPoster) {
       this.renderReceiptPoster(ctx);
     }
+  }
+
+  private getShortDistrictLabel(): string {
+    const id = this.getActiveDistrict().id;
+    switch (id) {
+      case 'starter_zone':
+        return '新手驿站';
+      case 'old_street':
+        return '清风老街';
+      case 'cbd_night':
+        return 'CBD夜市';
+      case 'cyber_city':
+        return '未来赛博城';
+      case 'river_dock':
+        return '江边码头';
+      case 'mountain_station':
+        return '山城坡道';
+      default:
+        return '清风老街';
+    }
+  }
+
+  private getSharePostCopy(): {
+    viralLine: string;
+    shareTitle: string;
+    shareDesc: string;
+    challengeHook: string;
+  } {
+    const district = this.getShortDistrictLabel();
+    const units = Math.max(1, this.runTowerUnits);
+    const parcels = Math.max(1, this.runParcelCount);
+    const earned = this.getRunTotal();
+
+    if (this.runTowerUnits >= 7) {
+      return {
+        viralLine: `我在${district}顶了 ${units} 层危楼送外卖，交警看了都沉默！`,
+        shareTitle: `我在${district}顶了 ${units} 层危楼送外卖，交警看了都沉默！你能顶几层？`,
+        shareDesc: `【老街速递 · 骑手战报】${district} ${this.runRatingLabel}级评级 · 净收 ¥${earned} · 货塔 ${units} 格 (${parcels} 件)`,
+        challengeHook: '你能顶几层不翻车？',
+      };
+    }
+    if (this.towerCatchCount >= 1) {
+      return {
+        viralLine: `货箱半空起飞？我在${district}极限慢放神扑救，稳稳保住 ${parcels} 件快递！`,
+        shareTitle: `差点当场翻车！我在${district}触发神之扑救稳送 ${parcels} 件货，净赚 ¥${earned}！`,
+        shareDesc: `【老街速递 · 神级扑救】${district} ${this.runRatingLabel}级评级 · 净收 ¥${earned} · 货塔 ${units} 格`,
+        challengeHook: '这波神扑救你能接住吗？',
+      };
+    }
+    if (this.packingStats.isFull) {
+      return {
+        viralLine: `我在${district}把 ${parcels} 件奇葩快递死塞进货箱，连条缝都没留，交警直呼内行！`,
+        shareTitle: `强迫症极度舒适！我在${district}把 ${parcels} 件货严丝合缝塞满箱子，赚了 ¥${earned}！`,
+        shareDesc: `【老街速递 · 空间收纳鬼才】${district} ${this.runRatingLabel}级评级 · 净收 ¥${earned}`,
+        challengeHook: '换你来装能塞几件？',
+      };
+    }
+    if (this.runCollisions === 0 && this.runDeliveries >= 3) {
+      return {
+        viralLine: `我在${district}零碰撞丝滑送达 ${this.runDeliveries} 单，草莓蛋糕奶油尖都没歪！`,
+        shareTitle: `老街秋名山车神！我在${district}零失误送达 ${this.runDeliveries} 单狂赚 ¥${earned}！`,
+        shareDesc: `【老街速递 · 无伤跑单王】${district} ${this.runRatingLabel}级评级 · 净收 ¥${earned}`,
+        challengeHook: '敢来比比谁更稳吗？',
+      };
+    }
+    return {
+      viralLine: `我在${district}顶着 ${units} 层快递塔一路狂飙，净赚 ¥${earned}，路人全看呆！`,
+      shareTitle: `这单真装不下了！我在${district}叠了 ${units} 层货塔送达 ${parcels} 件，净收 ¥${earned}！`,
+      shareDesc: `【老街速递 · 骑手小票】${district} ${this.runRatingLabel}级评级 · 净收 ¥${earned} · 货塔 ${units} 格`,
+      challengeHook: '你能叠几层不塌房？',
+    };
   }
 
   private getComedicReceiptTitle(): { title: string; tag: string; quip: string } {
@@ -15281,387 +18490,523 @@ export class GameCore {
     const catHijacks = Math.max(1, this.catHijackCount || catCafe);
 
     return [
-      `• 给敷面膜女生送蛋糕 ${Math.max(1, maskGirl)} 次，被猫咖胖橘抢走包裹 ${catHijacks} 次`,
-      `• 为通宵程序员派送 ${Math.max(1, prog)} 杯冰奶茶，代码行行无Bug！`,
-      `• 听急躁遛鸟大爷在凉亭侃大山 ${Math.max(1, grandpa)} 次，喇叭比鸟更威风`,
+      `给敷面膜女生送蛋糕 ${Math.max(1, maskGirl)} 次，被猫咖胖橘盯上 ${catHijacks} 次`,
+      `为通宵程序员派送 ${Math.max(1, prog)} 杯冰奶茶，代码行行无Bug！`,
+      `听遛鸟大爷在凉亭侃大山 ${Math.max(1, grandpa)} 次，喇叭比鸟更威风`,
     ];
+  }
+
+  private drawWrappedText(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    x: number,
+    y: number,
+    maxWidth: number,
+    lineHeight: number,
+    maxLines: number = 2
+  ): number {
+    const chars = Array.from(text);
+    const lines: string[] = [];
+    let current = '';
+    for (let i = 0; i < chars.length; i++) {
+      const next = current + chars[i];
+      if (ctx.measureText(next).width > maxWidth && current.length > 0) {
+        lines.push(current);
+        current = chars[i];
+        if (lines.length >= maxLines) break;
+      } else {
+        current = next;
+      }
+    }
+    if (current && lines.length < maxLines) {
+      lines.push(current);
+    } else if (current && lines.length === maxLines) {
+      const lastIdx = lines.length - 1;
+      let trimmed = lines[lastIdx];
+      while (trimmed.length > 1 && ctx.measureText(trimmed + '…').width > maxWidth) {
+        trimmed = trimmed.slice(0, -1);
+      }
+      lines[lastIdx] = trimmed + '…';
+    }
+    for (let i = 0; i < lines.length; i++) {
+      ResourceManager.drawText(ctx, lines[i], x, y + i * lineHeight);
+    }
+    return lines.length;
+  }
+
+  /**
+   * Procedural WeChat Mini-Program Sunburst Code (太阳码) rendered purely on Canvas.
+   * Zero DOM / image dependencies, crisp at any resolution.
+   */
+  private drawWeChatMiniProgramCode(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number
+  ): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    // Outer white badge disc
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = '#D6C2A3';
+    ctx.lineWidth = Math.max(1, r * 0.045);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Outer sunburst radial rays (36 deterministic capsules around perimeter)
+    const rayCount = 36;
+    const outerR = r * 0.89;
+    const innerR = r * 0.71;
+    const rayWidth = Math.max(1.2, r * 0.055);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < rayCount; i++) {
+      const ang = (i / rayCount) * Math.PI * 2 - Math.PI * 0.5;
+      const hash = ((i * 17 + 7) % 11) / 11;
+      const segStart = innerR + (hash > 0.68 ? r * 0.05 : 0);
+      const segEnd = outerR - (hash < 0.25 ? r * 0.05 : 0);
+      ctx.strokeStyle = i % 6 === 0 ? '#07C160' : '#1F2937';
+      ctx.lineWidth = rayWidth;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ang) * segStart, Math.sin(ang) * segStart);
+      ctx.lineTo(Math.cos(ang) * segEnd, Math.sin(ang) * segEnd);
+      ctx.stroke();
+    }
+
+    // Middle concentric data arcs
+    ctx.lineWidth = Math.max(1.1, r * 0.05);
+    const ringRadii = [r * 0.61, r * 0.5];
+    for (let ring = 0; ring < ringRadii.length; ring++) {
+      const rr = ringRadii[ring];
+      const segs = 10 + ring * 2;
+      for (let s = 0; s < segs; s++) {
+        if ((s + ring) % 3 === 0) continue;
+        const a0 = (s / segs) * Math.PI * 2 + ring * 0.22;
+        const a1 = a0 + (Math.PI * 2) / segs * 0.58;
+        ctx.strokeStyle = (s + ring) % 4 === 1 ? '#07C160' : '#1F2937';
+        ctx.beginPath();
+        ctx.arc(0, 0, rr, a0, a1);
+        ctx.stroke();
+      }
+    }
+
+    // 3 classic circular finder eyes (top-left, top-right, bottom-left)
+    const eyeDist = r * 0.43;
+    const eyeAngles = [-Math.PI * 0.75, -Math.PI * 0.25, Math.PI * 0.75];
+    for (let e = 0; e < eyeAngles.length; e++) {
+      const ex = Math.cos(eyeAngles[e]) * eyeDist;
+      const ey = Math.sin(eyeAngles[e]) * eyeDist;
+      const er = r * 0.13;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(ex, ey, er * 1.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#1F2937';
+      ctx.lineWidth = Math.max(1, r * 0.042);
+      ctx.beginPath();
+      ctx.arc(ex, ey, er, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#07C160';
+      ctx.beginPath();
+      ctx.arc(ex, ey, er * 0.48, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Center Courier Rush parcel emblem
+    const coreR = r * 0.31;
+    ctx.fillStyle = '#FFF9EC';
+    ctx.strokeStyle = '#D97706';
+    ctx.lineWidth = Math.max(1, r * 0.045);
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const bw = coreR * 0.92;
+    const bh = coreR * 0.78;
+    ctx.fillStyle = '#F59E0B';
+    ctx.strokeStyle = '#78350F';
+    ctx.lineWidth = Math.max(0.8, r * 0.03);
+    ctx.beginPath();
+    ctx.roundRect(-bw * 0.5, -bh * 0.45, bw, bh, Math.max(1.5, r * 0.06));
+    ctx.fill();
+    ctx.stroke();
+    // Tape stripe across mini parcel
+    ctx.fillStyle = '#FEF3C7';
+    ctx.fillRect(-bw * 0.16, -bh * 0.45, bw * 0.32, bh * 0.45);
+
+    ctx.restore();
   }
 
   private renderReceiptPoster(ctx: CanvasRenderingContext2D): void {
     const rp = this.getReceiptPosterLayout();
+    const { px: posterX, py: posterY, pw: posterW, ph: posterH, closeRect } = rp;
+    const copy = this.getSharePostCopy();
+    const funny = this.getComedicReceiptTitle();
+    const districtName = this.getShortDistrictLabel();
+    const notes = this.getSpecialReceiptNotes();
+    const earned = this.getRunTotal();
+    const ratingStr = ['B', 'A', 'S'][Math.max(0, this.runRating - 1)];
+
     ctx.save();
-    // Poster-only share layer: poster + share/save buttons right below it.
-    {
-      const { px, py, pw, ph, closeRect } = rp;
-      ctx.fillStyle = 'rgba(24, 14, 8, 0.92)';
-      ctx.fillRect(0, 0, rp.w, rp.h);
-      const pad = rp.s(18);
-      const posterW = pw - pad * 2;
-      const posterH = posterW * 0.8;
-      const posterX = px + pad;
-      const posterY = py + pad;
-      this.sharePosterRect = { x: posterX, y: posterY, w: posterW, h: posterH };
-
-      ctx.fillStyle = '#FFF9EC';
-      ctx.strokeStyle = '#B45309';
-      ctx.lineWidth = rp.lw(2);
-      ctx.beginPath();
-      ctx.roundRect(posterX, posterY, posterW, posterH, rp.s(14));
-      ctx.fill();
-      ctx.stroke();
-
-      const box = this.getCurrentBox();
-      ctx.fillStyle = '#92400E';
-      ctx.font = `900 ${rp.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ResourceManager.drawText(ctx, '这单真装不下了', posterX + rp.s(20), posterY + rp.s(26));
-      ctx.fillStyle = '#B45309';
-      ctx.font = `bold ${rp.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, '老街速递 · 今日单王', posterX + rp.s(20), posterY + rp.s(42));
-
-      ctx.fillStyle = '#7C2D12';
-      ctx.font = `900 ${rp.font(34, 26)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, `${this.runDeliveredUnits} 件`, posterX + rp.s(20), posterY + rp.s(82));
-      ctx.fillStyle = '#6B4226';
-      ctx.font = `bold ${rp.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, `塞进 ${box.cols}×${box.rows} 的箱子`, posterX + rp.s(20), posterY + rp.s(100));
-
-      // Narrow rotated receipt with content, barcode and a stamp pressed on it.
-      const miniW = Math.min(rp.s(160), posterW * 0.46);
-      const miniH = rp.s(84);
-      const miniX = posterX + rp.s(20);
-      const miniY = posterY + rp.s(118);
-      ctx.save();
-      ctx.translate(miniX + miniW * 0.5, miniY + miniH * 0.5);
-      ctx.rotate(-0.02);
-      ctx.translate(-(miniX + miniW * 0.5), -(miniY + miniH * 0.5));
-      ctx.fillStyle = '#FFFDF7';
-      ctx.strokeStyle = '#B59E7A';
-      ctx.lineWidth = rp.lw(1.2);
-      ctx.beginPath();
-      ctx.roundRect(miniX, miniY, miniW, miniH, rp.s(5));
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#B45309';
-      ctx.font = `900 ${rp.font(7.5, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'left';
-      ResourceManager.drawText(ctx, '老街快递 · 本局小票', miniX + rp.s(7), miniY + rp.s(11));
-      ctx.strokeStyle = '#D6C2A3';
-      ctx.setLineDash([rp.s(2), rp.s(2)]);
-      ctx.beginPath();
-      ctx.moveTo(miniX + rp.s(7), miniY + rp.s(15));
-      ctx.lineTo(miniX + miniW - rp.s(7), miniY + rp.s(15));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#15803D';
-      ctx.font = `900 ${rp.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, `本局净收 +¥${this.getRunTotal()}`, miniX + rp.s(7), miniY + rp.s(28), miniW - rp.s(14));
-      ctx.fillStyle = '#6B4226';
-      ctx.font = `${rp.font(7.5, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, `${this.runDeliveries} 单 · 货塔 ${this.runTowerUnits} 格`, miniX + rp.s(7), miniY + rp.s(40), miniW - rp.s(14));
-      ResourceManager.drawText(ctx, `评级 ${['B', 'A', 'S'][Math.max(0, this.runRating - 1)]} · 准时 ${this.runDeliveries} 单`, miniX + rp.s(7), miniY + rp.s(51), miniW - rp.s(14));
-      // Barcode instead of a text code.
-      const barX = miniX + rp.s(7);
-      const barY = miniY + rp.s(58);
-      const barMax = miniW - rp.s(14);
-      let bx = barX;
-      let bi = 0;
-      while (bx < barX + barMax - rp.s(2)) {
-        const bw = (bi % 3 === 0 ? 2 : 1) * rp.lw(1);
-        ctx.fillStyle = '#3A2111';
-        ctx.fillRect(bx, barY, bw, rp.s(11));
-        bx += bw + rp.s(1.2);
-        bi++;
-      }
-      ctx.fillStyle = '#A8835A';
-      ctx.font = `${rp.font(6, 5)}px monospace`;
-      const code = `${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${String(this.getRunTotal()).padStart(4, '0')}`;
-      ResourceManager.drawText(ctx, `NO.${code}`, miniX + rp.s(7), miniY + rp.s(80), miniW - rp.s(14));
-      ctx.restore();
-
-      // Stamp pressed onto the receipt.
-      ctx.save();
-      ctx.translate(miniX + miniW - rp.s(20), miniY + rp.s(30));
-      ctx.rotate(-0.14);
-      const stampR = rp.s(21);
-      ctx.strokeStyle = 'rgba(220, 38, 38, 0.82)';
-      ctx.lineWidth = rp.lw(1.8);
-      ctx.beginPath();
-      ctx.arc(0, 0, stampR, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(220, 38, 38, 0.82)';
-      ctx.font = `900 ${rp.font(7, 6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, '老街单王', 0, -stampR * 0.26);
-      ResourceManager.drawText(ctx, '官方认证', 0, stampR * 0.26);
-      ctx.restore();
-
-      // Big decorative "?" on the right; the middle gap is reduced by moving it left.
-      const qx = posterX + posterW * 0.73;
-      const qy = posterY + rp.s(78);
-      ctx.strokeStyle = 'rgba(180, 83, 9, 0.32)';
-      ctx.lineWidth = rp.lw(1.4);
-      ctx.beginPath();
-      ctx.arc(qx, qy, rp.s(34), 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(qx, qy, rp.s(27), 0.3, Math.PI * 1.7);
-      ctx.stroke();
-      ctx.fillStyle = '#F59E0B';
-      ctx.font = `900 ${rp.font(52, 40)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, '?', qx, qy - rp.s(2));
-
-      this.drawSummaryTowerSilhouette(
-        ctx,
-        posterX + posterW - rp.s(46),
-        posterY + posterH - rp.s(30),
-        rp.s(1.0)
-      );
-
-      ctx.fillStyle = '#92400E';
-      ctx.font = `900 ${rp.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ResourceManager.drawText(ctx, '你能塞几件？', posterX + rp.s(20), posterY + posterH - rp.s(16));
-
-      // Buttons sit right below the poster; no emoji icons.
-      const btnH = rp.s(40);
-      const btnGap = rp.s(10);
-      const btnY = posterY + posterH + rp.s(14);
-      const shareW = Math.round((posterW - btnGap) * 0.56);
-      const saveW = posterW - btnGap - shareW;
-      this.sharePosterShareRect = { x: posterX, y: btnY, w: shareW, h: btnH };
-      this.sharePosterSaveRect = { x: posterX + shareW + btnGap, y: btnY, w: saveW, h: btnH };
-      ResourceManager.drawCandyButton(ctx, this.sharePosterShareRect.x, btnY, shareW, btnH, '分享给好友', 'gold', rp.font(14, 10.5), false);
-      ResourceManager.drawCandyButton(ctx, this.sharePosterSaveRect.x, btnY, saveW, btnH, '保存海报', 'green', rp.font(14, 10.5), false);
-      ResourceManager.drawBackButton(ctx, closeRect.x, closeRect.y, closeRect.w);
-      ctx.restore();
-      return;
-    }
-    // (legacy receipt render kept below but unreachable)
-    ctx.fillStyle = 'rgba(24, 14, 8, 0.88)';
+    // Dim modal backdrop
+    ctx.fillStyle = 'rgba(20, 12, 6, 0.9)';
     ctx.fillRect(0, 0, rp.w, rp.h);
 
-    const { px, py, pw, ph, closeRect, shareBtnRect, saveBtnRect } = rp;
-    const ky = ph / 488;
-    const jagStep = Math.max(8, rp.s(15));
-    const jagDepth = Math.max(2.5, Math.min(rp.s(5), 5 * ky));
+    // Record exact 3:4 poster bounds (close button sits cleanly outside above posterY)
+    this.sharePosterRect = { x: posterX, y: posterY, w: posterW, h: posterH };
 
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-    ctx.fillRect(px + rp.s(4), py + rp.s(6), pw, ph);
-
-    ctx.fillStyle = '#FFFDF7';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = rp.lw(2.5);
+    // Drop shadow behind 3:4 poster
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
     ctx.beginPath();
-    ctx.moveTo(px, py);
-    for (let x = px; x < px + pw; x += jagStep) {
-      const nextX = Math.min(px + pw, x + jagStep);
-      ctx.lineTo((x + nextX) * 0.5, py + jagDepth);
-      ctx.lineTo(nextX, py);
-    }
-    ctx.lineTo(px + pw, py + ph);
-    for (let x = px + pw; x > px; x -= jagStep) {
-      const prevX = Math.max(px, x - jagStep);
-      ctx.lineTo((x + prevX) * 0.5, py + ph - jagDepth);
-      ctx.lineTo(prevX, py + ph);
-    }
-    ctx.closePath();
+    ctx.roundRect(posterX + rp.s(4), posterY + rp.s(6), posterW, posterH, rp.s(14));
+    ctx.fill();
+
+    // Base 3:4 thermal receipt poster card
+    ctx.fillStyle = '#FFF9EC';
+    ctx.strokeStyle = '#B45309';
+    ctx.lineWidth = rp.lw(2.2);
+    ctx.beginPath();
+    ctx.roundRect(posterX, posterY, posterW, posterH, rp.s(14));
     ctx.fill();
     ctx.stroke();
 
-    // Close button (✖) at top right
-    spriteManager.drawCelPanel(
-      ctx,
-      closeRect.x,
-      closeRect.y,
-      closeRect.w,
-      closeRect.h,
-      rp.s(8),
-      '#FEE2E2',
-      '#DC2626',
-      rp.lw(1.8)
+    // Inner receipt border
+    const inset = rp.s(7);
+    ctx.strokeStyle = 'rgba(180, 83, 9, 0.22)';
+    ctx.lineWidth = rp.lw(1);
+    ctx.beginPath();
+    ctx.roundRect(
+      posterX + inset,
+      posterY + inset,
+      posterW - inset * 2,
+      posterH - inset * 2,
+      rp.s(10)
     );
-    ctx.fillStyle = '#DC2626';
-    ctx.font = `bold ${rp.font(15, 11)}px sans-serif`;
+    ctx.stroke();
+
+    // Proportional vertical ruler based on 3:4 height (posterH)
+    const padX = rp.s(16);
+    const contentW = posterW - padX * 2;
+    const u = posterH / 448; // 1.0 at standard 336x448 layout
+
+    // 1. Header Banner (top 0% - 13% -> inside 5:4 share crop)
+    const headerH = Math.round(56 * u);
+    ctx.fillStyle = '#7C2D12';
+    ctx.beginPath();
+    ctx.roundRect(posterX + rp.s(10), posterY + rp.s(10), posterW - rp.s(20), headerH, rp.s(10));
+    ctx.fill();
+
+    ctx.fillStyle = '#FCD34D';
+    ctx.font = `900 ${Math.max(8.5, rp.font(10, 8.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ResourceManager.drawText(
+      ctx,
+      `老街速递 · ${districtName}战报`,
+      posterX + rp.s(20),
+      posterY + rp.s(10) + 21 * u,
+      contentW * 0.66
+    );
+
+    // Level & order pill on header right
+    const pillW = Math.min(rp.s(82), contentW * 0.34);
+    const pillH = Math.round(18 * u);
+    const pillX = posterX + posterW - rp.s(18) - pillW;
+    const pillY = posterY + rp.s(10) + 8 * u;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.beginPath();
+    ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
+    ctx.fill();
+    ctx.fillStyle = '#FEF3C7';
+    ctx.font = `bold ${Math.max(7.5, rp.font(8.5, 7.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, '✕', closeRect.x + closeRect.w * 0.5, closeRect.y + closeRect.h * 0.52);
-
-    // Receipt Brand Header
-    ctx.fillStyle = '#B45309';
-    ctx.font = `900 ${Math.max(9, Math.min(rp.font(12, 9.5), 12 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ResourceManager.drawText(ctx, '★ 老街速递 · 骑手账单 ★', rp.cx, py + 24 * ky, pw - rp.s(84));
-
-    ctx.fillStyle = '#78553A';
-    ctx.font = `${Math.max(8, Math.min(rp.font(10, 8.5), 10 * ky))}px sans-serif`;
-    ResourceManager.drawText(ctx, 
-      `单号: EXP-${this.todayDate.replace(/-/g, '')}-${1000 + (this.todayRuns % 9000)} · 真实签收`,
-      rp.cx,
-      py + 40 * ky,
-      pw - rp.s(40)
+    ResourceManager.drawText(
+      ctx,
+      `第${this.getActiveLevelConfig().level}关 · ${ratingStr}级`,
+      pillX + pillW * 0.5,
+      pillY + pillH * 0.52,
+      pillW - rp.s(6)
     );
 
-    const barMargin = Math.min(pw * 0.14, rp.s(40));
-    const barStep = Math.max(3, rp.s(5));
-    const barH = Math.max(6, 14 * ky);
-    for (let bx = px + barMargin; bx < px + pw - barMargin; bx += barStep) {
-      ctx.fillStyle = Math.round(bx) % 2 === 0 ? INK : '#8C6239';
-      ctx.fillRect(bx, py + 48 * ky, Math.round(bx) % 3 === 0 ? rp.s(2.5) : rp.s(1.2), barH);
-    }
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `900 ${Math.max(11, rp.font(14, 11))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ResourceManager.drawText(
+      ctx,
+      `${this.getPlayerShareName()} · ${funny.title}`,
+      posterX + rp.s(20),
+      posterY + rp.s(10) + 45 * u,
+      contentW - rp.s(12)
+    );
 
-    ctx.setLineDash([rp.s(4), rp.s(4)]);
-    ctx.strokeStyle = '#D6C2A3';
-    ctx.lineWidth = rp.lw(1.4);
+    // 2. Highlighted Viral Comedic Quote Box (15% - 28% -> inside 5:4 share crop)
+    const quoteY = posterY + Math.round(74 * u);
+    const quoteH = Math.round(54 * u);
+    ctx.fillStyle = '#FEF3C7';
+    ctx.strokeStyle = '#D97706';
+    ctx.lineWidth = rp.lw(1.5);
     ctx.beginPath();
-    ctx.moveTo(px + rp.s(14), py + 70 * ky);
-    ctx.lineTo(px + pw - rp.s(14), py + 70 * ky);
+    ctx.roundRect(posterX + padX, quoteY, contentW, quoteH, rp.s(10));
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#B45309';
+    ctx.font = `900 ${Math.max(12, rp.font(16, 12))}px Georgia, serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ResourceManager.drawText(ctx, '“', posterX + padX + rp.s(8), quoteY + 19 * u);
+
+    ctx.fillStyle = '#7C2D12';
+    ctx.font = `900 ${Math.max(9.5, rp.font(11.5, 9.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    this.drawWrappedText(
+      ctx,
+      copy.viralLine,
+      posterX + padX + rp.s(22),
+      quoteY + 21 * u,
+      contentW - rp.s(32),
+      18 * u,
+      2
+    );
+
+    // 3. Centerpiece Split: Left Mini Receipt + Stamp, Right 2.5D Cargo Tower Silhouette (30% - 58% -> inside 5:4 share crop)
+    const midY = posterY + Math.round(138 * u);
+    const midH = Math.round(122 * u);
+    const miniW = Math.round(contentW * 0.59);
+    const miniX = posterX + padX;
+    const miniY = midY;
+
+    ctx.save();
+    ctx.translate(miniX + miniW * 0.5, miniY + midH * 0.5);
+    ctx.rotate(-0.018);
+    ctx.translate(-(miniX + miniW * 0.5), -(miniY + midH * 0.5));
+    ctx.fillStyle = '#FFFDF7';
+    ctx.strokeStyle = '#B59E7A';
+    ctx.lineWidth = rp.lw(1.3);
+    ctx.beginPath();
+    ctx.roundRect(miniX, miniY, miniW, midH, rp.s(8));
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#B45309';
+    ctx.font = `900 ${Math.max(8, rp.font(9, 7.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ResourceManager.drawText(ctx, '骑手运费小票', miniX + rp.s(10), miniY + 18 * u);
+    ctx.fillStyle = '#9A7B56';
+    ctx.font = `${Math.max(7, rp.font(7.5, 6.5))}px monospace`;
+    ctx.textAlign = 'right';
+    ResourceManager.drawText(ctx, `#${1000 + (this.todayRuns % 9000)}`, miniX + miniW - rp.s(10), miniY + 18 * u);
+
+    ctx.strokeStyle = '#D6C2A3';
+    ctx.setLineDash([rp.s(3), rp.s(2)]);
+    ctx.beginPath();
+    ctx.moveTo(miniX + rp.s(10), miniY + 24 * u);
+    ctx.lineTo(miniX + miniW - rp.s(10), miniY + 24 * u);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const funny = this.getComedicReceiptTitle();
-    ctx.fillStyle = INK;
-    ctx.font = `900 ${Math.max(10, Math.min(rp.font(13.5, 10), 13.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ResourceManager.drawText(ctx, 
-      `当前骑手：${this.getPlayerShareName()}（${funny.title}）`,
-      rp.cx,
-      py + 86 * ky,
-      pw - rp.s(28)
-    );
-
-    ctx.fillStyle = '#B45309';
-    ctx.font = `bold ${Math.max(9.5, Math.min(rp.font(12, 9.5), 12 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, 
-      `本局货塔 ${this.runTowerUnits} 格 · ${this.runParcelCount} 件`,
-      rp.cx,
-      py + 102 * ky,
-      pw - rp.s(28)
-    );
-
-    ctx.fillStyle = '#78553A';
-    ctx.font = `${Math.max(8, Math.min(rp.font(9.5, 7.5), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, 
-      `今日最佳 ${this.todayBestTowerUnits} 格 · ${this.todayMaxTower} 件`,
-      rp.cx,
-      py + 116 * ky,
-      pw - rp.s(28)
-    );
-
-    const padX = rp.s(16);
-    const quipY = py + 126 * ky;
-    const quipH = Math.max(20, 28 * ky);
-    ctx.fillStyle = '#FEF3C7';
-    ctx.strokeStyle = '#D97706';
-    ctx.lineWidth = rp.lw(1.4);
-    ctx.beginPath();
-    ctx.roundRect(px + padX, quipY, pw - padX * 2, quipH, rp.s(10));
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#92400E';
-    ctx.font = `bold ${Math.max(8, Math.min(rp.font(9.5, 8), 9.5 * ky))}px sans-serif`;
-    ResourceManager.drawText(ctx, `“${funny.quip}”`, rp.cx, quipY + quipH * 0.52, pw - padX * 2 - rp.s(12));
-
-    const notesBoxY = py + 162 * ky;
-    const notesBoxH = Math.max(54, 92 * ky);
-    ctx.fillStyle = '#FFF8E6';
-    ctx.strokeStyle = '#B45309';
-    ctx.lineWidth = rp.lw(1.6);
-    ctx.beginPath();
-    ctx.roundRect(px + padX, notesBoxY, pw - padX * 2, notesBoxH, rp.s(10));
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#B45309';
-    ctx.font = `bold ${Math.max(8.5, Math.min(rp.font(11, 9), 11 * ky))}px sans-serif`;
     ctx.textAlign = 'left';
-    ResourceManager.drawText(ctx, '🏮 老街特别记录', px + padX + rp.s(8), notesBoxY + notesBoxH * 0.18);
+    ctx.fillStyle = '#15803D';
+    ctx.font = `900 ${Math.max(15, rp.font(21, 16))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, `+¥${earned}`, miniX + rp.s(10), miniY + 50 * u, miniW - rp.s(20));
 
-    const notes = this.getSpecialReceiptNotes();
-    const noteFont = Math.max(8, Math.min(rp.font(10.5, 8.5), notesBoxH * 0.15));
-    notes.forEach((note, idx) => {
-      ctx.fillStyle = INK;
-      ctx.font = `${noteFont}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, 
-        note,
-        px + padX + rp.s(8),
-        notesBoxY + notesBoxH * (0.4 + idx * 0.21),
-        pw - padX * 2 - rp.s(16)
-      );
-    });
-
-    // 2.5D Cargo Tower Silhouette & Scooter Centerpiece
-    const silScale = Math.max(0.55, Math.min(rp.sf, ky * 1.08));
-    this.drawSummaryTowerSilhouette(ctx, px + Math.max(rp.s(44), pw * 0.18), py + 338 * ky, silScale);
-
-    // Stat Breakdown beside Tower Silhouette
-    const statX = px + Math.max(rp.s(92), pw * 0.34);
-    const statMaxW = pw - (statX - px) - rp.s(74);
-    ctx.textAlign = 'left';
+    ctx.fillStyle = '#5C3A21';
+    ctx.font = `bold ${Math.max(8.5, rp.font(10, 8.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `货塔 ${this.runTowerUnits} 格 · ${this.runParcelCount} 件`,
+      miniX + rp.s(10),
+      miniY + 70 * u,
+      miniW - rp.s(20)
+    );
     ctx.fillStyle = '#78553A';
-    ctx.font = `${Math.max(8.5, Math.min(rp.font(11, 9), 11 * ky))}px sans-serif`;
-    ResourceManager.drawText(ctx, '本局净收运费:', statX, py + 286 * ky);
-    ctx.fillStyle = '#D97706';
-    ctx.font = `900 ${Math.max(14, Math.min(rp.font(22, 16), 22 * ky))}px sans-serif`;
-    ResourceManager.drawText(ctx, `+¥${this.getRunTotal()}`, statX, py + 310 * ky, statMaxW);
+    ctx.font = `${Math.max(8, rp.font(9, 7.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `准时送达 ${this.runDeliveries} 单 · 零撞 ${this.runCollisions === 0 ? '达成' : `${this.runCollisions}次`}`,
+      miniX + rp.s(10),
+      miniY + 88 * u,
+      miniW - rp.s(20)
+    );
+    ResourceManager.drawText(
+      ctx,
+      `今日最佳 ${this.todayBestTowerUnits} 格 · ¥${this.todayEarnings}`,
+      miniX + rp.s(10),
+      miniY + 106 * u,
+      miniW - rp.s(20)
+    );
+    ctx.restore();
 
-    ctx.fillStyle = '#78553A';
-    ctx.font = `${Math.max(8, Math.min(rp.font(10.5, 8.5), 10.5 * ky))}px sans-serif`;
-    ResourceManager.drawText(ctx, `今日最佳: ${this.todayBestTowerUnits} 格 · ${this.todayMaxTower} 件`, statX, py + 330 * ky, statMaxW + rp.s(30));
-    ResourceManager.drawText(ctx, `今日营收: ¥${this.todayEarnings} · ${this.todayDeliveries}单`, statX, py + 346 * ky, statMaxW + rp.s(30));
-    ResourceManager.drawText(ctx, `准时履约评级: ${this.runRatingLabel} 级神速`, statX, py + 362 * ky, statMaxW + rp.s(30));
-
-    // Red Rubber Official Certification Stamp
+    // Red official stamp overlapping mini receipt top-right
     ctx.save();
-    const stampR = Math.max(16, Math.min(rp.s(30), 30 * ky));
-    ctx.translate(px + pw - rp.s(48), py + 324 * ky);
+    const stampR = Math.round(22 * u);
+    ctx.translate(miniX + miniW - rp.s(14), miniY + 34 * u);
     ctx.rotate(-0.18);
-    ctx.strokeStyle = 'rgba(220, 38, 38, 0.85)';
-    ctx.lineWidth = rp.lw(2.4);
+    ctx.strokeStyle = 'rgba(220, 38, 38, 0.84)';
+    ctx.lineWidth = rp.lw(1.8);
     ctx.beginPath();
     ctx.arc(0, 0, stampR, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = 'rgba(220, 38, 38, 0.85)';
-    ctx.font = `bold ${Math.max(8, Math.min(rp.font(10.5, 8.5), stampR * 0.36))}px sans-serif`;
+    ctx.beginPath();
+    ctx.arc(0, 0, stampR * 0.78, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(220, 38, 38, 0.86)';
+    ctx.font = `900 ${Math.max(6.5, rp.font(7.5, 6.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ResourceManager.drawText(ctx, '老街单王', 0, -stampR * 0.24);
     ResourceManager.drawText(ctx, '官方认证', 0, stampR * 0.26);
     ctx.restore();
 
-    ctx.setLineDash([rp.s(3), rp.s(3)]);
-    ctx.strokeStyle = '#D6C2A3';
+    // Right tower panel inside centerpiece
+    const towerAreaX = miniX + miniW + rp.s(10);
+    const towerAreaW = posterX + padX + contentW - towerAreaX;
+    const towerCenterX = towerAreaX + towerAreaW * 0.5;
+    ctx.fillStyle = '#FFFDF7';
+    ctx.strokeStyle = '#E5D3B3';
+    ctx.lineWidth = rp.lw(1.2);
     ctx.beginPath();
-    ctx.moveTo(px + rp.s(14), py + 384 * ky);
-    ctx.lineTo(px + pw - rp.s(14), py + 384 * ky);
+    ctx.roundRect(towerAreaX, midY, towerAreaW, midH, rp.s(8));
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#B45309';
+    ctx.font = `900 ${Math.max(8, rp.font(9.5, 8))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ResourceManager.drawText(
+      ctx,
+      `${this.runTowerUnits} 格危楼`,
+      towerCenterX,
+      midY + 18 * u,
+      towerAreaW - rp.s(8)
+    );
+    this.drawSummaryTowerSilhouette(
+      ctx,
+      towerCenterX,
+      midY + midH - 22 * u,
+      Math.max(0.75, Math.min(1.1, rp.sf * u * 0.95))
+    );
+
+    // 4. Special Old-Street Note + Barcode Strip (60% - 72%)
+    const divY = posterY + Math.round(274 * u);
+    // Ticket notches on left and right edges
+    ctx.fillStyle = 'rgba(20, 12, 6, 0.9)';
+    ctx.beginPath();
+    ctx.arc(posterX, divY, rp.s(6), -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(posterX + posterW, divY, rp.s(6), Math.PI * 0.5, Math.PI * 1.5);
+    ctx.fill();
+
+    ctx.strokeStyle = '#D6C2A3';
+    ctx.lineWidth = rp.lw(1.2);
+    ctx.setLineDash([rp.s(4), rp.s(3)]);
+    ctx.beginPath();
+    ctx.moveTo(posterX + rp.s(12), divY);
+    ctx.lineTo(posterX + posterW - rp.s(12), divY);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    ctx.fillStyle = '#8C6239';
-    ctx.font = `${Math.max(8, Math.min(rp.font(9, 8), 9 * ky))}px sans-serif`;
-    ctx.textAlign = 'center';
-    ResourceManager.drawText(ctx, 
-      '凭此小票可在老街凉亭向大爷兑换画眉叫声一声，猫咖可吸橘猫一口',
-      rp.cx,
-      py + 398 * ky,
-      pw - rp.s(28)
-    );
+    const noteY = divY + Math.round(10 * u);
+    ctx.fillStyle = '#FFFDF7';
+    ctx.strokeStyle = '#E5D3B3';
+    ctx.lineWidth = rp.lw(1);
+    ctx.beginPath();
+    ctx.roundRect(posterX + padX, noteY, contentW, Math.round(44 * u), rp.s(8));
+    ctx.fill();
+    ctx.stroke();
 
+    ctx.fillStyle = '#92400E';
+    ctx.font = `bold ${Math.max(8, rp.font(9, 7.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ResourceManager.drawText(ctx, `街道花絮：${notes[0]}`, posterX + padX + rp.s(8), noteY + 17 * u, contentW - rp.s(16));
+
+    // Thermal barcode inside the note card
+    const barX = posterX + padX + rp.s(8);
+    const barY = noteY + 24 * u;
+    const barEnd = posterX + padX + contentW * 0.6;
+    let bx = barX;
+    let bi = 0;
+    while (bx < barEnd) {
+      const bw = (bi % 4 === 0 ? 2.2 : 1.1) * rp.lw(1);
+      ctx.fillStyle = '#3A2111';
+      ctx.fillRect(bx, barY, bw, 11 * u);
+      bx += bw + rp.s(1.6);
+      bi++;
+    }
+    ctx.fillStyle = '#8C6239';
+    ctx.font = `${Math.max(6.5, rp.font(7.5, 6.5))}px monospace`;
+    ctx.textAlign = 'right';
+    const serial = `${this.todayDate.replace(/-/g, '')}-${String(earned).padStart(4, '0')}`;
+    ResourceManager.drawText(ctx, `NO.${serial}`, posterX + padX + contentW - rp.s(8), barY + 9 * u);
+
+    // 5. Bottom Footer: Challenge Hook + WeChat Mini-Program Sun Code (75% - 98%)
+    const footY = posterY + Math.round(338 * u);
+    const footH = posterY + posterH - footY - rp.s(12);
+    const qrR = Math.max(rp.s(26), Math.min(rp.s(38), footH * 0.43));
+    const qrCx = posterX + posterW - padX - qrR - rp.s(4);
+    const qrCy = footY + footH * 0.44;
+
+    const ctaW = qrCx - qrR - (posterX + padX) - rp.s(10);
+    ctx.fillStyle = '#7C2D12';
+    ctx.font = `900 ${Math.max(12, rp.font(16, 12))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ResourceManager.drawText(ctx, copy.challengeHook, posterX + padX, footY + 24 * u, ctaW);
+
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `bold ${Math.max(8, rp.font(9.5, 8))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, '长按识别右侧小程序码', posterX + padX, footY + 44 * u, ctaW);
+
+    ctx.fillStyle = '#B45309';
+    ctx.font = `${Math.max(7.5, rp.font(8.5, 7.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, '微信搜一搜「老街速递」即玩', posterX + padX, footY + 60 * u, ctaW);
+
+    // Small tag pill
+    const tagW = Math.min(ctaW, rp.s(128));
+    const tagH = Math.round(18 * u);
+    const tagY = footY + 68 * u;
+    ctx.fillStyle = '#DCFCE7';
+    ctx.strokeStyle = '#16A34A';
+    ctx.lineWidth = rp.lw(1);
+    ctx.beginPath();
+    ctx.roundRect(posterX + padX, tagY, tagW, tagH, tagH * 0.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#15803D';
+    ctx.font = `bold ${Math.max(7.5, rp.font(8, 7))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '单手开电驴 · 极限叠高高', posterX + padX + tagW * 0.5, tagY + tagH * 0.52, tagW - rp.s(8));
+
+    // Procedural WeChat Mini-Program Sun Code on bottom-right
+    this.drawWeChatMiniProgramCode(ctx, qrCx, qrCy, qrR);
+    ctx.fillStyle = '#78553A';
+    ctx.font = `bold ${Math.max(6.5, rp.font(7.5, 6.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ResourceManager.drawText(ctx, '微信小程序码', qrCx, qrCy + qrR + Math.round(11 * u));
+
+    // External action buttons below poster + close button above poster
+    const { shareBtnRect, saveBtnRect } = rp;
+    this.sharePosterShareRect = { ...shareBtnRect };
+    this.sharePosterSaveRect = { ...saveBtnRect };
     ResourceManager.drawCandyButton(
       ctx,
       shareBtnRect.x,
       shareBtnRect.y,
       shareBtnRect.w,
       shareBtnRect.h,
-      '📤 分享群聊/朋友圈',
+      '分享战绩给好友',
       'gold',
-      rp.font(14, 10.5),
+      rp.font(13.5, 10),
       false
     );
     ResourceManager.drawCandyButton(
@@ -15670,125 +19015,30 @@ export class GameCore {
       saveBtnRect.y,
       saveBtnRect.w,
       saveBtnRect.h,
-      '💾 保存海报',
+      '保存3:4海报',
       'green',
-      rp.font(14, 10.5),
+      rp.font(13.5, 10),
       false
     );
 
-    // 5:4 share poster: big number + mini receipt (left), stamp above the tower (right).
-    {
-      const pad = rp.s(14);
-      const posterW = pw - pad * 2;
-      const posterH = posterW * 0.8;
-      const posterX = px + pad;
-      const posterY = py + pad;
-      this.sharePosterRect = { x: posterX, y: posterY, w: posterW, h: posterH };
-      ctx.fillStyle = '#FFF9EC';
-      ctx.strokeStyle = '#B45309';
-      ctx.lineWidth = rp.lw(2);
-      ctx.beginPath();
-      ctx.roundRect(posterX, posterY, posterW, posterH, rp.s(14));
-      ctx.fill();
-      ctx.stroke();
+    // Close button outside poster top-right
+    spriteManager.drawCelPanel(
+      ctx,
+      closeRect.x,
+      closeRect.y,
+      closeRect.w,
+      closeRect.h,
+      closeRect.w * 0.5,
+      '#FEF2F2',
+      '#DC2626',
+      rp.lw(1.8)
+    );
+    ctx.fillStyle = '#DC2626';
+    ctx.font = `bold ${rp.font(14, 10.5)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '✕', closeRect.x + closeRect.w * 0.5, closeRect.y + closeRect.h * 0.52);
 
-      const box = this.getCurrentBox();
-      ctx.fillStyle = '#92400E';
-      ctx.font = `900 ${rp.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
-      ResourceManager.drawText(ctx, '这单真装不下了', posterX + rp.s(16), posterY + rp.s(26));
-      ctx.fillStyle = '#B45309';
-      ctx.font = `bold ${rp.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, '老街速递 · 今日单王', posterX + rp.s(16), posterY + rp.s(40));
-
-      ctx.fillStyle = '#7C2D12';
-      ctx.font = `900 ${rp.font(34, 26)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, `${this.runDeliveredUnits} 件`, posterX + rp.s(16), posterY + rp.s(76));
-      ctx.fillStyle = '#6B4226';
-      ctx.font = `bold ${rp.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(
-        ctx,
-        `塞进 ${box.cols}×${box.rows} 的箱子`,
-        posterX + rp.s(16),
-        posterY + rp.s(94)
-      );
-
-      // Mini receipt in the left blank area.
-      const miniX = posterX + rp.s(14);
-      const miniY = posterY + rp.s(112);
-      const miniW = Math.min(rp.s(170), posterW * 0.52);
-      const miniH = posterH - rp.s(132);
-      ctx.fillStyle = '#FFFDF7';
-      ctx.strokeStyle = '#B59E7A';
-      ctx.lineWidth = rp.lw(1.2);
-      ctx.beginPath();
-      ctx.roundRect(miniX, miniY, miniW, miniH, rp.s(6));
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#B45309';
-      ctx.font = `900 ${rp.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'left';
-      ResourceManager.drawText(ctx, '老街快递 · 本局小票', miniX + rp.s(8), miniY + rp.s(13));
-      ctx.strokeStyle = '#D6C2A3';
-      ctx.setLineDash([rp.s(2), rp.s(2)]);
-      ctx.beginPath();
-      ctx.moveTo(miniX + rp.s(8), miniY + rp.s(18));
-      ctx.lineTo(miniX + miniW - rp.s(8), miniY + rp.s(18));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#15803D';
-      ctx.font = `900 ${rp.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, `本局净收 +¥${this.getRunTotal()}`, miniX + rp.s(8), miniY + rp.s(33), miniW - rp.s(16));
-      ctx.fillStyle = '#6B4226';
-      ctx.font = `${rp.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(
-        ctx,
-        `${this.runDeliveries} 单 · 货塔 ${this.runTowerUnits} 格`,
-        miniX + rp.s(8),
-        miniY + rp.s(47),
-        miniW - rp.s(16)
-      );
-      ResourceManager.drawText(
-        ctx,
-        `评级 ${['B', 'A', 'S'][Math.max(0, this.runRating - 1)]} · 准时 ${this.runDeliveries} 单`,
-        miniX + rp.s(8),
-        miniY + rp.s(60),
-        miniW - rp.s(16)
-      );
-
-      // Stamp above the tower on the right.
-      const stampCx = posterX + posterW - rp.s(52);
-      const stampCy = posterY + rp.s(62);
-      const stampR = rp.s(26);
-      ctx.save();
-      ctx.translate(stampCx, stampCy);
-      ctx.rotate(-0.16);
-      ctx.strokeStyle = 'rgba(220, 38, 38, 0.85)';
-      ctx.lineWidth = rp.lw(2);
-      ctx.beginPath();
-      ctx.arc(0, 0, stampR, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(220, 38, 38, 0.85)';
-      ctx.font = `900 ${rp.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, '老街单王', 0, -stampR * 0.26);
-      ResourceManager.drawText(ctx, '官方认证', 0, stampR * 0.26);
-      ctx.restore();
-
-      this.drawSummaryTowerSilhouette(
-        ctx,
-        posterX + posterW - rp.s(48),
-        posterY + posterH - rp.s(26),
-        rp.s(1.05)
-      );
-
-      ctx.fillStyle = '#92400E';
-      ctx.font = `900 ${rp.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'left';
-      ResourceManager.drawText(ctx, '你能塞几件？', posterX + rp.s(16), posterY + posterH - rp.s(8));
-    }
     ctx.restore();
   }
 
@@ -15814,19 +19064,33 @@ export class GameCore {
       y >= shareRect.y - rp.s(2) &&
       y <= shareRect.y + shareRect.h + rp.s(2)
     ) {
-      const box = this.getCurrentBox();
-      const title = `我把 ${this.runDeliveredUnits} 件货塞进 ${box.cols}×${box.rows} 的箱子，你行吗？`;
-      const desc = `【这单真装不下了】本局 ¥${this.getRunTotal()} · 货塔 ${this.runTowerUnits} 格，来抢！`;
-      track('share_click', { level: this.currentLevel, tower: this.runTowerUnits, runTotal: this.getRunTotal() });
+      const copy = this.getSharePostCopy();
+      const query = `level=${this.currentLevel}&tower=${this.runTowerUnits}&parcels=${this.runParcelCount}`;
+      track('share_click', {
+        level: this.currentLevel,
+        tower: this.runTowerUnits,
+        parcels: this.runParcelCount,
+        runTotal: this.getRunTotal(),
+      });
       const rect = this.sharePosterRect;
       const onCaptured = (imagePath: string) => {
-        const shared = platform.shareContent(title, desc, imagePath);
+        const shared = platform.shareContent(copy.shareTitle, copy.shareDesc, imagePath, query);
         track('share_result', { ok: shared, withImage: !!imagePath });
         platform.playSound('victory');
-        this.showNotice(shared ? '🎉 分享卡已生成，发给好友来挑战！' : '分享未完成，请重试');
+        this.showNotice(shared ? '🎉 分享卡已生成，快发给好友比比谁能顶！' : '分享未完成，请重试');
       };
-      if (rect) platform.captureCanvasToTempRect(onCaptured, rect);
-      else platform.captureCanvasToTemp(onCaptured);
+      if (rect) {
+        // WeChat share bubble uses 5:4 crop: capture the top 5:4 hero zone of the 3:4 poster
+        const shareCropRect = {
+          x: rect.x,
+          y: rect.y,
+          w: rect.w,
+          h: Math.round(rect.w * 0.8),
+        };
+        platform.captureCanvasToTempRect(onCaptured, shareCropRect, { w: 500, h: 400 });
+      } else {
+        platform.captureCanvasToTemp(onCaptured);
+      }
       return;
     }
     if (
@@ -15839,7 +19103,7 @@ export class GameCore {
       track('save_poster_click', { level: this.currentLevel, runTotal: this.getRunTotal() });
       platform.saveImagePosterRect(this.sharePosterRect, (ok) => {
         track('save_poster_result', { ok });
-        this.showNotice(ok ? '💾 海报已保存到相册！' : '保存取消或失败，请检查相册权限');
+        this.showNotice(ok ? '💾 3:4 海报已保存！去朋友圈晒一晒吧' : '保存取消或失败，请检查相册权限');
       });
       return;
     }
@@ -16015,6 +19279,8 @@ export class GameCore {
       specText: string;
       swatchColor?: string;
       swatchAccent?: string;
+      vehicleClass?: VehicleUpgrade['vehicleClass'];
+      vehicleId?: string;
       festivalId?: FestivalId;
       festivalName?: string;
       streakLocked?: boolean;
@@ -16050,6 +19316,8 @@ export class GameCore {
             specText: `极速 ×${v.speedMult.toFixed(2)}${v.frontSlots > 0 ? ` · 挂钩 ${v.frontSlots}` : ''}${v.bedCapacity > 0 ? ` · 车斗 ${v.bedCapacity}` : ''}`,
             swatchColor: v.color,
             swatchAccent: v.accentColor,
+            vehicleClass: v.vehicleClass,
+            vehicleId: v.id,
           }))
         : this.garageTab === 'skin'
         ? SCOOTER_SKINS.map((s) => ({
@@ -16148,7 +19416,78 @@ export class GameCore {
       ctx.restore();
 
       let titleX = cardX + gl.s(12);
-      if (item.swatchColor) {
+      if (item.vehicleClass && item.swatchColor) {
+        const vx = cardX + gl.s(12);
+        const vy = iy + gl.s(29);
+        const vw = gl.s(28);
+        const vh = gl.s(18);
+        ctx.save();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = gl.lw(1.5);
+        if (item.vehicleClass === 'truck') {
+          // Mini truck thumbnail: cream cab + cargo bed + dual wheels
+          ctx.fillStyle = '#FFFDF2';
+          ctx.beginPath();
+          ctx.roundRect(vx, vy + vh * 0.1, vw * 0.36, vh * 0.65, gl.s(3));
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#BAE6FD';
+          ctx.fillRect(vx + gl.s(1.5), vy + vh * 0.18, vw * 0.2, vh * 0.28);
+          ctx.fillStyle = item.swatchColor;
+          ctx.beginPath();
+          ctx.roundRect(vx + vw * 0.34, vy + vh * 0.22, vw * 0.64, vh * 0.52, gl.s(2.5));
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#2B2B2B';
+          ctx.beginPath();
+          ctx.arc(vx + vw * 0.22, vy + vh * 0.82, gl.s(3.2), 0, Math.PI * 2);
+          ctx.arc(vx + vw * 0.78, vy + vh * 0.82, gl.s(3.2), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else if (item.vehicleClass === 'trike') {
+          // Trike thumbnail: front cowl + open cargo bed + wheels
+          ctx.fillStyle = item.swatchColor;
+          ctx.beginPath();
+          ctx.roundRect(vx + gl.s(2), vy + vh * 0.26, vw * 0.32, vh * 0.45, gl.s(3));
+          ctx.roundRect(vx + vw * 0.34, vy + vh * 0.22, vw * 0.62, vh * 0.48, gl.s(2.5));
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = item.swatchAccent ?? INK;
+          ctx.fillRect(vx + vw * 0.36, vy + vh * 0.24, vw * 0.56, gl.s(2.5));
+          ctx.fillStyle = '#2B2B2B';
+          ctx.beginPath();
+          ctx.arc(vx + vw * 0.18, vy + vh * 0.82, gl.s(2.8), 0, Math.PI * 2);
+          ctx.arc(vx + vw * 0.74, vy + vh * 0.82, gl.s(3.2), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          // Scooter thumbnail (+ windshield/star badge on v1/v3/v6)
+          if (item.vehicleId === 'v1' || item.vehicleId === 'v3' || item.vehicleId === 'v6') {
+            ctx.fillStyle = item.vehicleId === 'v6' ? '#FEF08A' : '#BAE6FD';
+            ctx.beginPath();
+            ctx.roundRect(vx + gl.s(3), vy + gl.s(0.5), gl.s(6), gl.s(6), gl.s(2));
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.fillStyle = item.swatchColor;
+          ctx.beginPath();
+          ctx.roundRect(vx + gl.s(2), vy + vh * 0.3, vw - gl.s(4), vh * 0.44, gl.s(5));
+          ctx.fill();
+          ctx.stroke();
+          if (item.swatchAccent) {
+            ctx.fillStyle = item.swatchAccent;
+            ctx.fillRect(vx + gl.s(7), vy + vh * 0.44, vw - gl.s(14), gl.s(3));
+          }
+          ctx.fillStyle = '#2B2B2B';
+          ctx.beginPath();
+          ctx.arc(vx + vw * 0.22, vy + vh * 0.82, gl.s(3), 0, Math.PI * 2);
+          ctx.arc(vx + vw * 0.78, vy + vh * 0.82, gl.s(3), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+        titleX = cardX + gl.s(46);
+      } else if (item.swatchColor) {
         ctx.fillStyle = item.swatchColor;
         ctx.strokeStyle = INK;
         ctx.lineWidth = gl.lw(1.8);
@@ -17242,7 +20581,7 @@ export class GameCore {
       if (dailySystem.needsSignIn()) {
         const r = dailySystem.signIn();
         if (!r.ok) return;
-        this.coins += r.reward;
+        this.addEarnedCoins(r.reward);
         if (r.skin) {
           this.unlockStreakSkin();
           this.showNotice(`累计签到 7 天！解锁限定涂装「七日同行」+${r.reward} 金币`);

@@ -358,6 +358,27 @@ function evaluateNpcSkeleton(
         depth: 'front',
         handPose: 'grip',
       };
+    } else if (id === 'fishmonger' || id === 'porter' || id === 'dockworker') {
+      pose.rightArm = {
+        upperAngle: -0.42,
+        elbowAngle: 1.55,
+        depth: 'front',
+        handPose: 'grip',
+      };
+    } else if (id === 'tower_guard' || id === 'station_attendant') {
+      pose.rightArm = {
+        upperAngle: -0.46,
+        elbowAngle: 1.38,
+        depth: 'front',
+        handPose: 'grip',
+      };
+    } else if (id === 'esports_manager' || id === 'drone_pilot') {
+      pose.rightArm = {
+        upperAngle: -0.48,
+        elbowAngle: 1.72,
+        depth: 'front',
+        handPose: 'grip',
+      };
     } else {
       // office_lady: raises iced coffee slightly in greeting
       pose.rightArm = {
@@ -542,6 +563,51 @@ function evaluateNpcSkeleton(
         depth: 'front',
         handPose: 'grip',
       };
+      break;
+    }
+    case 'fishmonger': {
+      // Holding bamboo fish basket steadily with both hands + cheerful nod
+      const sway = Math.sin(t * 3.4) * 0.05;
+      pose.torsoTilt = sway;
+      pose.eyeMode = isBlinking ? 'blink' : 'happy';
+      pose.leftArm = { upperAngle: 0.44, elbowAngle: -1.68, depth: 'front', handPose: 'grip' };
+      pose.rightArm = { upperAngle: -0.44, elbowAngle: 1.68, depth: 'front', handPose: 'grip' };
+      break;
+    }
+    case 'dockworker':
+    case 'porter': {
+      // Strong stance hauling rope/crate with rhythmic heave
+      const heave = isSig ? Math.sin(t * 4.5) * 0.08 : 0;
+      pose.torsoTilt = -0.04 + heave;
+      pose.torsoScaleX = 1.03;
+      pose.leftArm = { upperAngle: 0.42, elbowAngle: -1.55 - heave, depth: 'front', handPose: 'grip' };
+      pose.rightArm = { upperAngle: -0.42, elbowAngle: 1.55 + heave, depth: 'front', handPose: 'grip' };
+      break;
+    }
+    case 'station_attendant':
+    case 'tower_guard': {
+      // Alert posture with clipboard in left hand, stamp/baton in right
+      pose.torsoTilt = 0.02;
+      pose.eyeMode = isBlinking ? 'blink' : isSig ? 'happy' : 'open';
+      pose.leftArm = { upperAngle: 0.38, elbowAngle: -1.62, depth: 'front', handPose: 'grip' };
+      pose.rightArm = { upperAngle: -0.42, elbowAngle: 1.38 + (isSig ? Math.sin(t * 5) * 0.14 : 0), depth: 'front', handPose: 'grip' };
+      break;
+    }
+    case 'esports_manager': {
+      // Hype gamer gesture with energy drink
+      const hype = isSig ? Math.sin(t * 7) * 0.15 : 0;
+      pose.headTilt = -0.06 + hype * 0.2;
+      pose.eyeMode = isBlinking ? 'blink' : 'happy';
+      pose.leftArm = { upperAngle: 0.36, elbowAngle: -0.75, depth: 'front', handPose: 'peace' };
+      pose.rightArm = { upperAngle: -0.46, elbowAngle: 1.75 + hype, depth: 'front', handPose: 'grip' };
+      break;
+    }
+    case 'drone_pilot': {
+      // Operating dual-stick drone controller while watching hovering drone
+      pose.headPitch = -0.14;
+      pose.eyeMode = isBlinking ? 'blink' : 'open';
+      pose.leftArm = { upperAngle: 0.45, elbowAngle: -1.9, depth: 'front', handPose: 'grip' };
+      pose.rightArm = { upperAngle: -0.35, elbowAngle: 1.35 + Math.sin(t * 3.5) * 0.08, depth: 'front', handPose: 'open' };
       break;
     }
   }
@@ -974,6 +1040,93 @@ function drawHead25D(
     // Small red cap logo patch
     ctx.fillStyle = '#E11D48';
     ctx.fillRect(faceX - 2, -9.5 + faceY * 0.25, 4.2, 2.8);
+  } else if (id === 'fishmonger') {
+    // Cozy weathered fisherman cap + warm smile & whiskers
+    ctx.fillStyle = '#0F766E';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -3 + faceY * 0.25, 11.4, Math.PI * 1.02, Math.PI * 2.04);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#115E59';
+    ctx.beginPath();
+    ctx.roundRect(-12 + faceX * 0.5, -4 + faceY * 0.25, 22, 3.6, 1.8);
+    ctx.fill();
+    ctx.stroke();
+  } else if (id === 'dockworker') {
+    // Knit dockworker beanie + sturdy brows
+    ctx.fillStyle = '#F59E0B';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, -3.5 + faceY * 0.25, 11.4, Math.PI, 0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#D97706';
+    ctx.beginPath();
+    ctx.roundRect(-11.8, -5.5 + faceY * 0.25, 23.6, 4.5, 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (id === 'station_attendant' || id === 'tower_guard') {
+    // Crisp peaked uniform cap with gold emblem
+    ctx.fillStyle = '#1E3A8A';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-11.5, -13.5 + faceY * 0.25, 23, 8.5, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#0F172A';
+    ctx.beginPath();
+    ctx.roundRect(-13 + faceX * 0.4, -6 + faceY * 0.25, 26, 3.5, 1.8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.arc(faceX * 0.3, -9.2 + faceY * 0.25, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (id === 'porter') {
+    // Tied orange work headband over short dark hair
+    ctx.fillStyle = '#292524';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.arc(0, -2.5 + faceY * 0.25, 11.2, Math.PI * 1.02, Math.PI * 1.98);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F97316';
+    ctx.beginPath();
+    ctx.roundRect(-11.4, -7 + faceY * 0.25, 22.8, 3.6, 1.6);
+    ctx.fill();
+    ctx.stroke();
+  } else if (id === 'esports_manager') {
+    // Stylish violet-dark parted hair
+    ctx.fillStyle = '#1E1B4B';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.arc(0, -2 + faceY * 0.25, 11.4, Math.PI * 0.96, Math.PI * 2.04);
+    ctx.lineTo(10, 2);
+    ctx.quadraticCurveTo(faceX, -5.5 + faceY * 0.35, -10, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (id === 'drone_pilot') {
+    // Wind-swept brown hair + pushed-up cyan flight goggles
+    ctx.fillStyle = '#451A03';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.arc(0, -2.5 + faceY * 0.25, 11.2, Math.PI, 0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#38BDF8';
+    ctx.beginPath();
+    ctx.roundRect(-9.5 + faceX * 0.3, -9.5 + faceY * 0.25, 8.2, 4.8, 2);
+    ctx.roundRect(1.3 + faceX * 0.3, -9.5 + faceY * 0.25, 8.2, 4.8, 2);
+    ctx.fill();
+    ctx.stroke();
   } else {
     // office_lady: sleek dark executive bob + gold pearl earring
     ctx.fillStyle = '#18181B';
@@ -1281,6 +1434,80 @@ function drawTorsoOutfit(
     ctx.roundRect(5.6, -15, 3.6, 5.2, 1.5);
     ctx.fill();
     ctx.stroke();
+  } else if (id === 'fishmonger') {
+    // Mint shirt + waterproof dark-teal market apron
+    ctx.fillStyle = '#99F6E4';
+    ctx.beginPath();
+    ctx.roundRect(-12, -18, 24, 26, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#0F766E';
+    ctx.beginPath();
+    ctx.roundRect(-9.5, -13, 19, 21, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#5EEAD4';
+    ctx.fillRect(-5, -3, 10, 5);
+  } else if (id === 'dockworker') {
+    // Warm khaki work shirt + navy high-vis dock vest
+    ctx.fillStyle = '#FDE68A';
+    ctx.beginPath();
+    ctx.roundRect(-12.5, -18, 25, 26, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#1E3A5F';
+    ctx.beginPath();
+    ctx.roundRect(-10.5, -18, 21, 24, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(-10.5, -7, 21, 3.2);
+  } else if (id === 'station_attendant' || id === 'tower_guard') {
+    // Uniform jacket with crisp shirt collar & gold pocket badge
+    ctx.fillStyle = '#1D4ED8';
+    ctx.beginPath();
+    ctx.roundRect(-11.5, -18, 23, 26, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFFDF5';
+    ctx.beginPath();
+    ctx.moveTo(-4.5, -18);
+    ctx.lineTo(0, -10);
+    ctx.lineTo(4.5, -18);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#FACC15';
+    ctx.fillRect(-7.5, -12, 4.5, 3);
+  } else if (id === 'porter') {
+    // Orange courier work vest + white towel draped over shoulder
+    ctx.fillStyle = '#F97316';
+    ctx.beginPath();
+    ctx.roundRect(-12, -18, 24, 26, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFFDF5';
+    ctx.beginPath();
+    ctx.roundRect(3, -18.5, 5.5, 16, 2.5);
+    ctx.fill();
+    ctx.stroke();
+  } else if (id === 'esports_manager') {
+    // Deep violet esports jersey + cyan lightning stripe
+    ctx.fillStyle = '#7C3AED';
+    ctx.beginPath();
+    ctx.roundRect(-11.5, -18, 23, 26, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#22D3EE';
+    ctx.fillRect(-10, -8, 20, 3.4);
+  } else if (id === 'drone_pilot') {
+    // Sky-blue technical jacket + yellow utility chest strap
+    ctx.fillStyle = '#0EA5E9';
+    ctx.beginPath();
+    ctx.roundRect(-11.5, -18, 23, 26, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FDE68A';
+    ctx.fillRect(-10.5, -12, 21, 3.2);
   } else {
     // office_lady: sleek navy executive blazer + silk scarf/blouse + gold brooch
     ctx.fillStyle = '#0F172A';
@@ -1626,6 +1853,70 @@ function drawFrontProps(
         ctx.ellipse(dx + side * 7.5, dy - 3.6, 3.4, 1.3, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
+      break;
+    }
+    case 'fishmonger': {
+      // Woven fish basket with cheerful blue fish tail
+      const fx = pose.action === 'wave' ? rightFK.hand.x - 1 : midX;
+      const fy = pose.action === 'wave' ? rightFK.hand.y - 1 : midY - 1;
+      ctx.fillStyle = '#D97706';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(fx - 9, fy - 4, 18, 10, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.ellipse(fx + 2, fy - 6, 5.5, 3, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'dockworker': {
+      // Coiled hemp dock rope in hand
+      const rx = pose.action === 'wave' ? rightFK.hand.x : midX;
+      const ry = pose.action === 'wave' ? rightFK.hand.y : midY;
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 6.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#FDE68A';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      break;
+    }
+    case 'station_attendant': {
+      // Railway signal paddle / whistle baton
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(rightFK.hand.x, rightFK.hand.y + 4);
+      ctx.lineTo(rightFK.hand.x + 2, rightFK.hand.y - 10);
+      ctx.stroke();
+      ctx.fillStyle = '#22C55E';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(rightFK.hand.x + 2, rightFK.hand.y - 13, 4.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+    case 'porter': {
+      // Compact strapped parcel box carried cleanly
+      const px = pose.action === 'wave' ? rightFK.hand.x - 1 : midX;
+      const py = pose.action === 'wave' ? rightFK.hand.y - 2 : midY - 2;
+      ctx.fillStyle = '#F3D3A4';
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(px - 8, py - 6, 16, 12, 2.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#F59E0B';
+      ctx.fillRect(px - 8, py - 1.5, 16, 3);
       break;
     }
   }

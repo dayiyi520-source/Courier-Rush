@@ -561,105 +561,299 @@ export class SpriteManager {
     ctx.rotate(leanAngle);
     ctx.scale(squashX, squashY);
 
-    // 2.5D Front Cowl Wing / Fender visible ahead of knees (gives genuine 3D scooter silhouette)
-    ctx.fillStyle = heroYellow;
-    ctx.strokeStyle = this.inkColor;
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.roundRect(-24, -18, 48, 22, 11);
-    ctx.fill();
-    ctx.save();
-    ctx.clip();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-    ctx.fillRect(-20, -17, 14, 18);
-    ctx.restore();
-    ctx.stroke();
-
-    // Amber front turn indicators on outer cowl
-    ctx.fillStyle = '#FF7A1A';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(-20, -9, 3.8, 0, Math.PI * 2);
-    ctx.arc(20, -9, 3.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Rear tire with animated spinning tread bars
-    ctx.fillStyle = '#252730';
-    ctx.strokeStyle = this.inkColor;
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.roundRect(-9, 17, 18, 22, 7);
-    ctx.fill();
-    ctx.save();
-    ctx.clip();
+    const isTrike = vehicleId === 'v4';
+    const isTruck = vehicleId === 'v5';
+    const isFlagship = vehicleId === 'v6';
     const treadPhase = (time * (isAccelerating ? 28 : isBraking ? 6 : 16)) % 1;
-    ctx.fillStyle = '#4B505E';
-    for (let k = -1; k < 4; k++) {
-      const ty = 17 + ((k + treadPhase) * 7);
-      ctx.fillRect(-9, ty, 18, 2.5);
-    }
-    ctx.restore();
-    ctx.beginPath();
-    ctx.roundRect(-9, 17, 18, 22, 7);
-    ctx.stroke();
 
-    // Side footboards & chrome footrest pegs
-    ctx.fillStyle = '#4A4E5A';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.roundRect(-27, 8, 9, 7, 3);
-    ctx.roundRect(18, 8, 9, 7, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    // Vehicle tier silhouette extras (side pannier pods / twin shocks for upgraded tiers)
-    if (vehicleId === 'v2' || vehicleId === 'v3') {
-      ctx.fillStyle = accentColor;
+    const drawTreadTire = (tx: number, ty: number, tw: number, th: number) => {
+      ctx.fillStyle = '#252730';
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.roundRect(-27, 1, 9, 17, 4);
-      ctx.roundRect(18, 1, 9, 17, 4);
+      ctx.roundRect(tx, ty, tw, th, 6);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = '#4B505E';
+      for (let k = -1; k < 4; k++) {
+        ctx.fillRect(tx, ty + (k + treadPhase) * 7, tw, 2.4);
+      }
+      ctx.restore();
+      ctx.beginPath();
+      ctx.roundRect(tx, ty, tw, th, 6);
+      ctx.stroke();
+    };
+
+    if (isTruck) {
+      // === v5 微型小货车 (2.5D Rear-3/4 Kei Cargo Truck) ===
+      // Forward cab roof & rear window towering slightly ahead of the cargo bay
+      ctx.fillStyle = '#FFFDF2';
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(-27, -64, 54, 42, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      // Wide truck side-mirrors
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-26, -46);
+      ctx.lineTo(-34, -48);
+      ctx.moveTo(26, -46);
+      ctx.lineTo(34, -48);
+      ctx.stroke();
+      ctx.fillStyle = '#E0F2FE';
+      ctx.beginPath();
+      ctx.roundRect(-38, -54, 6, 12, 2.5);
+      ctx.roundRect(32, -54, 6, 12, 2.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Rear cab observation window
+      ctx.fillStyle = '#BAE6FD';
+      ctx.beginPath();
+      ctx.roundRect(-18, -57, 36, 15, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Wide dual rear tires + mudflaps
+      drawTreadTire(-32, 16, 15, 22);
+      drawTreadTire(17, 16, 15, 22);
+
+      // Rear under-chassis & steel bumper
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(-33, 14, 66, 9, 3.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Wide ribbed cargo truck bed & drop-side tailgate
+      ctx.fillStyle = heroYellow;
+      ctx.beginPath();
+      ctx.roundRect(-35, -18, 70, 35, 6);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = heroYellowShade;
+      ctx.fillRect(-35, 3, 70, 14);
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(-35, -8, 70, 5.5);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.fillRect(-33, -17, 66, 4);
+      ctx.restore();
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.roundRect(-35, -18, 70, 35, 6);
+      ctx.stroke();
+
+      // Tailgate vertical ribs
+      ctx.strokeStyle = 'rgba(58, 33, 17, 0.35)';
+      ctx.lineWidth = 1.6;
+      for (const rx of [-20, -7, 7, 20]) {
+        ctx.beginPath();
+        ctx.moveTo(rx, -14);
+        ctx.lineTo(rx, 13);
+        ctx.stroke();
+      }
+
+      // Twin tail-light bars + truck license plate
+      ctx.fillStyle = isBraking ? '#FF3B30' : '#E11D48';
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-32, 7, 12, 6, 2);
+      ctx.roundRect(20, 7, 12, 6, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#E0F2FE';
+      ctx.beginPath();
+      ctx.roundRect(-9, 17, 18, 7, 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (isTrike) {
+      // === v4 老街三轮车 (2.5D Rear-3/4 Electric Cargo Trike) ===
+      // Front steering cowl peeking ahead of rider
+      ctx.fillStyle = heroYellow;
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(-18, -22, 36, 18, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      // Twin outboard rear tires + horizontal rear axle
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(-28, 25);
+      ctx.lineTo(28, 25);
+      ctx.stroke();
+      drawTreadTire(-32, 16, 13, 21);
+      drawTreadTire(19, 16, 13, 21);
+
+      // Slatted open cargo bed behind saddle
+      ctx.fillStyle = heroYellow;
+      ctx.beginPath();
+      ctx.roundRect(-29, -8, 58, 28, 6);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = heroYellowShade;
+      ctx.fillRect(-29, 8, 58, 13);
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(-29, -8, 58, 6);
+      ctx.restore();
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(-29, -8, 58, 28, 6);
+      ctx.stroke();
+
+      // Slat grooves
+      ctx.strokeStyle = 'rgba(58, 33, 17, 0.32)';
+      ctx.lineWidth = 1.5;
+      for (const rx of [-16, -5, 5, 16]) {
+        ctx.beginPath();
+        ctx.moveTo(rx, -4);
+        ctx.lineTo(rx, 17);
+        ctx.stroke();
+      }
+
+      // Twin corner brake lamps + license plate
+      ctx.fillStyle = isBraking ? '#FF3B30' : '#E11D48';
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(-25, 11, 9, 5.5, 2);
+      ctx.roundRect(16, 11, 9, 5.5, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#E0F2FE';
+      ctx.beginPath();
+      ctx.roundRect(-7, 17, 14, 6.5, 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // === Scooter Family (v0 / v1 / v2 / v3 / v6 联名款) ===
+      if (vehicleId === 'v1' || vehicleId === 'v3' || isFlagship) {
+        ctx.fillStyle = isFlagship ? 'rgba(254, 240, 138, 0.45)' : 'rgba(186, 230, 253, 0.48)';
+        ctx.strokeStyle = isFlagship ? '#F59E0B' : '#38BDF8';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.roundRect(-21, -36, 42, 18, 5);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // 2.5D Front Cowl Wing / Fender visible ahead of knees
+      ctx.fillStyle = heroYellow;
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(-24, -18, 48, 22, 11);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.fillRect(-20, -17, 14, 18);
+      ctx.restore();
+      ctx.stroke();
+
+      // Amber front turn indicators on outer cowl
+      ctx.fillStyle = '#FF7A1A';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(-20, -9, 3.8, 0, Math.PI * 2);
+      ctx.arc(20, -9, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Rear tire with animated spinning tread bars
+      drawTreadTire(-9, 17, 18, 22);
+
+      // Side footboards & chrome footrest pegs
+      ctx.fillStyle = '#4A4E5A';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.roundRect(-27, 8, 9, 7, 3);
+      ctx.roundRect(18, 8, 9, 7, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Vehicle tier silhouette extras (side pannier pods / twin shocks for upgraded tiers)
+      if (vehicleId === 'v2' || vehicleId === 'v3' || isFlagship) {
+        ctx.fillStyle = accentColor;
+        ctx.beginPath();
+        ctx.roundRect(-27, 1, 9, 17, 4);
+        ctx.roundRect(18, 1, 9, 17, 4);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      if (vehicleId === 'v3' || isFlagship) {
+        ctx.fillStyle = isFlagship ? accentColor : '#1E293B';
+        ctx.strokeStyle = this.inkColor;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-23, 1);
+        ctx.lineTo(-37, -7);
+        ctx.lineTo(-35, 3);
+        ctx.lineTo(-23, 8);
+        ctx.closePath();
+        ctx.moveTo(23, 1);
+        ctx.lineTo(37, -7);
+        ctx.lineTo(35, 3);
+        ctx.lineTo(23, 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // 2.5D Cel-Shaded Scooter Rear Hull
+      ctx.fillStyle = heroYellow;
+      ctx.beginPath();
+      ctx.roundRect(-23, -3, 46, 27, 13);
+      ctx.fill();
+
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = heroYellowShade;
+      ctx.fillRect(-23, 13, 46, 12);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
+      ctx.beginPath();
+      ctx.roundRect(-18, -0.5, 24, 5.5, 3);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.roundRect(-23, -3, 46, 27, 13);
+      ctx.stroke();
+
+      // Rear license plate & ruby tail lamp
+      ctx.fillStyle = '#E0F2FE';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(-7, 20, 14, 7, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isBraking ? '#FF3B30' : '#E11D48';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.roundRect(-9, 11, 18, 7, 3.5);
       ctx.fill();
       ctx.stroke();
     }
-
-    // 2.5D Cel-Shaded High-Luminance Bright Yellow Scooter Rear Hull
-    ctx.fillStyle = heroYellow;
-    ctx.beginPath();
-    ctx.roundRect(-23, -3, 46, 27, 13);
-    ctx.fill();
-
-    // Hard cel-shadow band + bright cream rim highlight
-    ctx.save();
-    ctx.clip();
-    ctx.fillStyle = heroYellowShade;
-    ctx.fillRect(-23, 13, 46, 12);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
-    ctx.beginPath();
-    ctx.roundRect(-18, -0.5, 24, 5.5, 3);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.strokeStyle = this.inkColor;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.roundRect(-23, -3, 46, 27, 13);
-    ctx.stroke();
-
-    // Rear license plate & ruby tail lamp
-    ctx.fillStyle = '#E0F2FE';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.roundRect(-7, 20, 14, 7, 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = isBraking ? '#FF3B30' : '#E11D48';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.roundRect(-9, 11, 18, 7, 3.5);
-    ctx.fill();
-    ctx.stroke();
 
     if (isBraking) {
       ctx.fillStyle = 'rgba(255, 59, 48, 0.42)';
@@ -670,50 +864,52 @@ export class SpriteManager {
 
     // --- 2.5D Courier Rider (Dynamic Lean + Fluttering Scarf + Bright Yellow Helmet) ---
     ctx.save();
-    ctx.translate(0, -14);
+    ctx.translate(0, isTruck ? -20 : isTrike ? -17 : -14);
 
-    // Twin handlebars & round chrome rearview mirrors ahead of rider
-    ctx.strokeStyle = this.inkColor;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(-24, -15);
-    ctx.lineTo(-14, -10);
-    ctx.moveTo(24, -15);
-    ctx.lineTo(14, -10);
-    ctx.stroke();
+    if (!isTruck) {
+      // Twin handlebars & round chrome rearview mirrors ahead of rider (scooter & trike)
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-24, -15);
+      ctx.lineTo(-14, -10);
+      ctx.moveTo(24, -15);
+      ctx.lineTo(14, -10);
+      ctx.stroke();
 
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(-21, -15);
-    ctx.lineTo(-26, -26);
-    ctx.moveTo(21, -15);
-    ctx.lineTo(26, -26);
-    ctx.stroke();
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-21, -15);
+      ctx.lineTo(-26, -26);
+      ctx.moveTo(21, -15);
+      ctx.lineTo(26, -26);
+      ctx.stroke();
 
-    ctx.fillStyle = '#E0F2FE';
-    ctx.beginPath();
-    ctx.arc(-27, -28, 4.6, 0, Math.PI * 2);
-    ctx.arc(27, -28, 4.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+      ctx.fillStyle = '#E0F2FE';
+      ctx.beginPath();
+      ctx.arc(-27, -28, 4.6, 0, Math.PI * 2);
+      ctx.arc(27, -28, 4.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-    // Denim legs straddling the scooter + sneakers
-    ctx.fillStyle = '#3B6D9C';
-    ctx.strokeStyle = this.inkColor;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.roundRect(-16, 1, 32, 14, 6);
-    ctx.fill();
-    ctx.stroke();
+      // Denim legs straddling the scooter + sneakers
+      ctx.fillStyle = '#3B6D9C';
+      ctx.strokeStyle = this.inkColor;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(-16, 1, 32, 14, 6);
+      ctx.fill();
+      ctx.stroke();
 
-    ctx.fillStyle = '#FF6B1A';
-    ctx.beginPath();
-    ctx.roundRect(-21, 7, 8, 7, 3);
-    ctx.roundRect(13, 7, 8, 7, 3);
-    ctx.fill();
-    ctx.stroke();
+      ctx.fillStyle = '#FF6B1A';
+      ctx.beginPath();
+      ctx.roundRect(-21, 7, 8, 7, 3);
+      ctx.roundRect(13, 7, 8, 7, 3);
+      ctx.fill();
+      ctx.stroke();
+    }
 
-    // White tee sleeves reaching forward to handlebars
+    // White tee sleeves
     ctx.fillStyle = '#FFFDF7';
     ctx.beginPath();
     ctx.roundRect(-21, -16, 9, 11, 4.5);

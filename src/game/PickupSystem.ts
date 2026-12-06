@@ -44,21 +44,24 @@ export class PickupSystem {
     levelCfg?: LevelConfig,
     allowUrgency: boolean = true,
     rng: () => number = Math.random,
-    destinations?: NeighborId[]
+    destinations?: NeighborId[],
+    capacityBonus: number = 0
   ): void {
     const lv = levelCfg?.level ?? 1;
     this.minSelect = lv === 1 ? 1 : 2;
     // Teaching levels give a small, curated shelf instead of the full rank spread.
+    // Lv.5+ scales maxSelect with both Rider Rank AND purchased vehicle/rack capacity upgrades.
     this.maxSelect =
       lv <= 4
         ? Math.max(1, Math.min(levelCfg?.goalDeliveries ?? 2, lv === 1 ? 1 : 2))
-        : rank.maxSelect;
+        : Math.min(12, rank.maxSelect + Math.max(0, capacityBonus));
+    const desiredShelf = Math.max(rank.shelfCount, this.maxSelect + 2);
     const targetShelfCount =
       levelCfg?.level === 1
         ? levelCfg.shelfMix?.length ?? 3
         : levelCfg?.shelfMix
-          ? Math.max(levelCfg.shelfMix.length, Math.min(12, rank.shelfCount))
-          : Math.max(6, Math.min(12, rank.shelfCount));
+          ? Math.max(levelCfg.shelfMix.length, Math.min(14, desiredShelf))
+          : Math.max(6, Math.min(14, desiredShelf));
 
     const awkwardPool: ParcelType[] = ['fragile', 'fresh', 'long', 'fragile', 'fresh', 'fan'];
     const calmPool: ParcelType[] = ['normal', 'fresh', 'fragile', 'normal', 'long', 'fresh'];
@@ -66,19 +69,25 @@ export class PickupSystem {
 
     let types: ParcelType[];
     if (levelCfg?.shelfMix) {
-      const extraNeeded = Math.max(0, targetShelfCount - levelCfg.shelfMix.length);
       const fillPool = levelCfg.level === 1 ? calmPool : awkwardPool;
-      types = [...levelCfg.shelfMix, ...fillPool.slice(0, extraNeeded)];
+      types = [...levelCfg.shelfMix];
+      let k = 0;
+      while (types.length < targetShelfCount) {
+        types.push(fillPool[k % fillPool.length]);
+        k++;
+      }
     } else if (targetShelfCount <= PICKUP_CANDIDATE_TYPES.length) {
       const rest = PICKUP_CANDIDATE_TYPES.slice(1, targetShelfCount);
       types = ['fan', ...rest];
     } else {
       const extraPool: ParcelType[] =
         awkwardRate >= 0.55 ? awkwardPool : ['normal', 'fresh', 'fragile', 'long', 'fresh', 'normal'];
-      types = [
-        ...PICKUP_CANDIDATE_TYPES,
-        ...extraPool.slice(0, targetShelfCount - PICKUP_CANDIDATE_TYPES.length),
-      ];
+      types = [...PICKUP_CANDIDATE_TYPES];
+      let k = 0;
+      while (types.length < targetShelfCount) {
+        types.push(extraPool[k % extraPool.length]);
+        k++;
+      }
     }
 
     // Teaching shelves stay at "needed + 1" so the lesson is a choice, not a wall of cards.
@@ -98,10 +107,12 @@ export class PickupSystem {
       }
     }
 
-    // Fisher-Yates shuffle so the shelf never reads the same twice.
-    for (let i = types.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [types[i], types[j]] = [types[j], types[i]];
+    // Fisher-Yates shuffle so the shelf never reads the same twice (keep L3 fixed as 电扇 + 信件).
+    if (lv !== 3) {
+      for (let i = types.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [types[i], types[j]] = [types[j], types[i]];
+      }
     }
 
     // Roll urgencies combining Rider Rank perks and Level difficulty overrides
@@ -137,7 +148,12 @@ export class PickupSystem {
         : getNeighborsForLevel(INITIAL_NEIGHBORS, level).map((n) => n.id);
     this.candidates = types.map((type, idx) => {
       const tpl = PARCEL_TEMPLATES[type];
-      const variant = pickParcelVariant(type, rng);
+      const variant =
+        lv === 3
+          ? type === 'fan'
+            ? { id: 'fan', name: '电扇', emoji: '🌀', accent: '#94A3B8' }
+            : { id: 'letter', name: '信件', emoji: '✉️', accent: '#F59E0B' }
+          : pickParcelVariant(type, rng);
       const urgency = urgencies[idx];
       const uProf = URGENCY_PROFILES[urgency];
       const destId = this.pickDestination(type, destUsage, allDestinations);

@@ -7,7 +7,7 @@ export type ParcelType = 'normal' | 'fresh' | 'fragile' | 'long' | 'fan';
 export type ParcelUrgency = 'normal' | 'priority' | 'express';
 export type RouteColor = 'red' | 'blue' | 'green' | 'yellow';
 export type DistrictPhase = 'phase1' | 'phase2';
-export type WeatherType = 'sunny' | 'dusk' | 'rainy' | 'gale' | 'sandstorm' | 'rush_hour';
+export type WeatherType = 'sunny' | 'dusk' | 'rainy' | 'snowy' | 'gale' | 'sandstorm' | 'rush_hour';
 
 export interface ParcelTemplate {
   type: ParcelType;
@@ -183,7 +183,7 @@ export function mountRejectionReason(type: ParcelType, slot: MountSlotId): strin
     if (type === 'fragile') return '易碎件别挂侧边';
     return '侧挂只放吉他/长件';
   }
-  if (slot === 'bed') return '车斗只放大件/重物（风扇、蛋糕）';
+  if (slot === 'bed') return '车斗只放大件/重物（风扇、易碎件）';
   return '这个件不能挂这里';
 }
 
@@ -973,11 +973,19 @@ export const WEATHER_MODIFIERS: Record<
   },
   rainy: {
     label: '暴雨积水',
-    desc: '雨幕模糊视线，路面湿滑增阻 +22%',
+    desc: '路面湿滑难控，变道易甩尾滑行 +22%',
     tipBonus: 0.22,
-    swayMult: 1.36,
-    traction: 0.56,
-    gripLabel: '湿滑 56%',
+    swayMult: 1.4,
+    traction: 0.5,
+    gripLabel: '湿滑 50%',
+  },
+  snowy: {
+    label: '大雪纷飞',
+    desc: '风雪限制远方视野，积雪打滑 +26%',
+    tipBonus: 0.26,
+    swayMult: 1.32,
+    traction: 0.62,
+    gripLabel: '积雪 62%',
   },
   gale: {
     label: '狂风横扫',
@@ -1007,8 +1015,11 @@ export const WEATHER_MODIFIERS: Record<
 
 export interface RiderRankTier {
   level: number;
-  minDeliveries: number;
+  minCoins: number;
   title: string;
+  badgeColor: string;
+  badgeBg: string;
+  badgeBorder: string;
   maxSelect: number;
   shelfCount: number;
   priorityChance: number;
@@ -1016,19 +1027,96 @@ export interface RiderRankTier {
 }
 
 export const RIDER_TITLES: RiderRankTier[] = [
-  { level: 1, minDeliveries: 0, title: '实习小骑手', maxSelect: 5, shelfCount: 7, priorityChance: 0.14, expressChance: 0.0 },
-  { level: 2, minDeliveries: 8, title: '街巷熟手', maxSelect: 6, shelfCount: 8, priorityChance: 0.22, expressChance: 0.08 },
-  { level: 3, minDeliveries: 30, title: '顺路打包王', maxSelect: 7, shelfCount: 9, priorityChance: 0.26, expressChance: 0.14 },
-  { level: 4, minDeliveries: 75, title: '金牌快递侠', maxSelect: 8, shelfCount: 10, priorityChance: 0.30, expressChance: 0.20 },
-  { level: 5, minDeliveries: 140, title: '极速单王', maxSelect: 8, shelfCount: 11, priorityChance: 0.34, expressChance: 0.26 },
-  { level: 6, minDeliveries: 220, title: '传奇单王', maxSelect: 9, shelfCount: 12, priorityChance: 0.38, expressChance: 0.32 },
-  { level: 7, minDeliveries: 320, title: '老街神级单王', maxSelect: 10, shelfCount: 13, priorityChance: 0.42, expressChance: 0.38 },
+  {
+    level: 1,
+    minCoins: 0,
+    title: '实习生',
+    badgeColor: '#475569',
+    badgeBg: '#F1F5F9',
+    badgeBorder: '#94A3B8',
+    maxSelect: 5,
+    shelfCount: 7,
+    priorityChance: 0.14,
+    expressChance: 0.0,
+  },
+  {
+    level: 2,
+    minCoins: 120,
+    title: '老街跑腿',
+    badgeColor: '#0369A1',
+    badgeBg: '#E0F2FE',
+    badgeBorder: '#38BDF8',
+    maxSelect: 6,
+    shelfCount: 8,
+    priorityChance: 0.22,
+    expressChance: 0.08,
+  },
+  {
+    level: 3,
+    minCoins: 450,
+    title: '飞毛腿骑手',
+    badgeColor: '#15803D',
+    badgeBg: '#DCFCE7',
+    badgeBorder: '#4ADE80',
+    maxSelect: 7,
+    shelfCount: 9,
+    priorityChance: 0.26,
+    expressChance: 0.14,
+  },
+  {
+    level: 4,
+    minCoins: 1100,
+    title: '金牌镖师',
+    badgeColor: '#B45309',
+    badgeBg: '#FEF3C7',
+    badgeBorder: '#F59E0B',
+    maxSelect: 8,
+    shelfCount: 10,
+    priorityChance: 0.30,
+    expressChance: 0.20,
+  },
+  {
+    level: 5,
+    minCoins: 2400,
+    title: '极速单王',
+    badgeColor: '#C2410C',
+    badgeBg: '#FFEDD5',
+    badgeBorder: '#FB923C',
+    maxSelect: 8,
+    shelfCount: 11,
+    priorityChance: 0.34,
+    expressChance: 0.26,
+  },
+  {
+    level: 6,
+    minCoins: 4500,
+    title: '传奇督运',
+    badgeColor: '#6D28D9',
+    badgeBg: '#EDE9FE',
+    badgeBorder: '#A78BFA',
+    maxSelect: 9,
+    shelfCount: 12,
+    priorityChance: 0.38,
+    expressChance: 0.32,
+  },
+  {
+    level: 7,
+    minCoins: 8000,
+    title: '货塔宗师',
+    badgeColor: '#B91C1C',
+    badgeBg: '#FEE2E2',
+    badgeBorder: '#F87171',
+    maxSelect: 10,
+    shelfCount: 13,
+    priorityChance: 0.42,
+    expressChance: 0.38,
+  },
 ];
 
-export function getRiderRank(totalDeliveries: number): { current: RiderRankTier; next: RiderRankTier | null } {
+export function getRiderRank(totalEarnedCoins: number): { current: RiderRankTier; next: RiderRankTier | null } {
   let idx = 0;
   for (let i = 0; i < RIDER_TITLES.length; i++) {
-    if (totalDeliveries >= RIDER_TITLES[i].minDeliveries) {
+    if (totalEarnedCoins >= RIDER_TITLES[i].minCoins) {
       idx = i;
     }
   }
@@ -1038,8 +1126,8 @@ export function getRiderRank(totalDeliveries: number): { current: RiderRankTier;
   };
 }
 
-export function getRiderTitle(totalDeliveries: number): string {
-  return getRiderRank(totalDeliveries).current.title;
+export function getRiderTitle(totalEarnedCoins: number): string {
+  return getRiderRank(totalEarnedCoins).current.title;
 }
 
 export interface UrgencyProfile {
@@ -1108,7 +1196,7 @@ export function getComboMultiplier(combo: number): number {
  * "watch ad -> +60% tip" button. Leave empty to hide the placement entirely
  * (no free bonus, no fake ad button).
  */
-export const REWARDED_AD_UNIT_ID = '';
+export const REWARDED_AD_UNIT_ID = 'adunit-courier-rush-rewarded';
 
 /**
  * WeChat Game Circle entry. The plain button opens the game's circle homepage.
@@ -1258,7 +1346,7 @@ export const PARCEL_VARIANTS: Record<ParcelType, ParcelVariant[]> = {
   fragile: [
     { id: 'cake', name: '易碎蛋糕', emoji: '🎂', accent: '#F472B6' },
     { id: 'flowers', name: '鲜花', emoji: '🌸', accent: '#FB7185', feeMult: 1.1, tipMult: 1.2 },
-    { id: 'glass', name: '玻璃杯', emoji: '🥛', accent: '#38BDF8', feeMult: 0.9, tipMult: 0.95 },
+    { id: 'vase', name: '花瓶', emoji: '🏺', accent: '#38BDF8', feeMult: 0.95, tipMult: 1.0 },
   ],
   long: [
     { id: 'guitar', name: '奇葩吉他', emoji: '🎸', accent: '#D97706' },
@@ -1291,6 +1379,8 @@ export const TOWER_PHYSICS = {
   strapThresholdMult: 2.05,
   /** Wind drag speed multiplier when strapped (safer tower, slightly slower due to drag). */
   strapSpeedPenalty: 0.93,
+  /** Temporary shock-lock duration (s) granted when binding a spare strap mid-run. */
+  strapBraceDuration: 4.5,
   /** Speed penalty per extra layer beyond 2 parcels ("满载悖论": fuller = richer, slower, wobblier). */
   loadSpeedPenaltyPerLayer: 0.025,
   /** Instability burst added the moment a lean first crosses the safe window. */
@@ -1384,6 +1474,7 @@ export const DISTRICT_THEMES: Record<DistrictThemeId, DistrictThemeConfig> = {
     colorBonusBoost: 0.05,
     weatherTemplates: [
       ['sunny', 'dusk', 'rainy'],
+      ['sunny', 'rainy', 'snowy'],
       ['sunny', 'gale', 'dusk'],
       ['dusk', 'rainy', 'gale'],
     ],
@@ -1399,6 +1490,7 @@ export const DISTRICT_THEMES: Record<DistrictThemeId, DistrictThemeConfig> = {
     colorBonusBoost: 0.1,
     weatherTemplates: [
       ['dusk', 'rush_hour', 'rainy'],
+      ['rush_hour', 'snowy', 'rainy'],
       ['rush_hour', 'sandstorm', 'rainy'],
       ['dusk', 'sandstorm', 'gale'],
     ],
@@ -1414,8 +1506,9 @@ export const DISTRICT_THEMES: Record<DistrictThemeId, DistrictThemeConfig> = {
     colorBonusBoost: 0.18,
     weatherTemplates: [
       ['sandstorm', 'gale', 'rainy'],
+      ['snowy', 'gale', 'sandstorm'],
       ['gale', 'sandstorm', 'rush_hour'],
-      ['rainy', 'gale', 'sandstorm'],
+      ['rainy', 'snowy', 'sandstorm'],
     ],
     accentColor: '#06B6D4',
   },
@@ -1429,7 +1522,7 @@ export const DISTRICT_THEMES: Record<DistrictThemeId, DistrictThemeConfig> = {
     colorBonusBoost: 0.12,
     weatherTemplates: [
       ['sunny', 'gale', 'rainy'],
-      ['gale', 'rainy', 'sunny'],
+      ['gale', 'rainy', 'snowy'],
       ['dusk', 'gale', 'rainy'],
     ],
     accentColor: '#0F766E',
@@ -1444,9 +1537,9 @@ export const DISTRICT_THEMES: Record<DistrictThemeId, DistrictThemeConfig> = {
     speedScale: 1.06,
     colorBonusBoost: 0.15,
     weatherTemplates: [
-      ['dusk', 'gale', 'rainy'],
+      ['dusk', 'snowy', 'gale'],
+      ['rainy', 'snowy', 'dusk'],
       ['sunny', 'dusk', 'gale'],
-      ['rainy', 'dusk', 'gale'],
     ],
     accentColor: '#B45309',
     specialMechanic: 'slope',
@@ -1678,8 +1771,8 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       allowedKinds: ['dropped_box', 'darting_pet'],
     },
     tutorialSteps: {
-      pickup: '第3关：风扇重、文件轻——重的放底层',
-      packing: '第3关：先把风扇放底层，再把文件叠上面',
+      pickup: '第3关：电扇重、信件轻——重的放底层',
+      packing: '第3关：先把电扇放底层，再把信件叠上面',
       driving: '第3关：过弯慢一点，别让货塔甩',
     },
   },

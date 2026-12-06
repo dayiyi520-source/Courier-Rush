@@ -33,7 +33,9 @@ export type SoundName =
   | 'alert'
   | 'tape'
   | 'doorbell'
-  | 'bark';
+  | 'bark'
+  | 'skid'
+  | 'spring';
 
 export interface OffscreenCanvasSurface {
   canvas: HTMLCanvasElement;
@@ -94,6 +96,11 @@ export class PlatformAdapter {
     up: ((key: string) => void)[];
     blur: (() => void)[];
   } = { down: [], up: [], blur: [] };
+
+  private shareConfig: { title: string; imageUrl?: string; query?: string } = {
+    title: '这单真装不下了！我在清风老街叠危楼送外卖，你能顶几层不翻车？',
+    query: 'from=share',
+  };
 
   private cleanupFns: (() => void)[] = [];
 
@@ -195,6 +202,31 @@ export class PlatformAdapter {
         if (this.gameClubWantedVisible) this.gameClubButton?.show?.();
         this.showListeners.forEach((cb) => cb());
       });
+
+      try {
+        WX.showShareMenu?.({
+          withShareTicket: true,
+          menus: ['shareAppMessage', 'shareTimeline'],
+        });
+        const onShareApp = () => ({
+          title: this.shareConfig.title,
+          ...(this.shareConfig.imageUrl ? { imageUrl: this.shareConfig.imageUrl } : {}),
+          query: this.shareConfig.query || `share=${Date.now()}`,
+        });
+        const onShareTimeline = () => ({
+          title: this.shareConfig.title,
+          ...(this.shareConfig.imageUrl ? { imageUrl: this.shareConfig.imageUrl } : {}),
+          query: this.shareConfig.query || `timeline=${Date.now()}`,
+        });
+        WX.onShareAppMessage?.(onShareApp);
+        WX.onShareTimeline?.(onShareTimeline);
+        this.cleanupFns.push(() => {
+          WX.offShareAppMessage?.(onShareApp);
+          WX.offShareTimeline?.(onShareTimeline);
+        });
+      } catch {
+        // share menu optional in mock/old environments
+      }
       return;
     }
 
@@ -476,13 +508,22 @@ export class PlatformAdapter {
     return this.reducedMotion;
   }
 
-  public shareContent(title: string, desc: string, imagePath?: string): boolean {
+  public setSharePayload(title: string, imageUrl?: string, query?: string): void {
+    if (title) this.shareConfig.title = title;
+    if (imageUrl !== undefined) this.shareConfig.imageUrl = imageUrl;
+    if (query !== undefined) this.shareConfig.query = query;
+  }
+
+  public shareContent(title: string, desc: string, imagePath?: string, query?: string): boolean {
+    if (title) {
+      this.setSharePayload(title, imagePath || this.shareConfig.imageUrl, query);
+    }
     if (this.isWxGame && WX?.shareAppMessage) {
       try {
         WX.shareAppMessage({
           title,
           ...(imagePath ? { imageUrl: imagePath } : {}),
-          query: `share=${Date.now()}`,
+          query: query || this.shareConfig.query || `share=${Date.now()}`,
         });
         return true;
       } catch {
@@ -496,23 +537,32 @@ export class PlatformAdapter {
     return false;
   }
 
-  /** Capture a 5:4 rect of the canvas as a 500×400 share image. */
+  /** Capture a canvas rect as a temp file (defaults to proportional 900px-wide HD export, or custom targetSize e.g. 500×400 for 5:4 share cards). */
   public captureCanvasToTempRect(
     onDone: (path: string) => void,
-    rect: { x: number; y: number; w: number; h: number }
+    rect: { x: number; y: number; w: number; h: number },
+    targetSize?: { w: number; h: number }
   ): void {
     if (this.isWxGame && WX?.canvasToTempFilePath) {
       try {
         const canvas = this.getCanvas();
         if (canvas) {
+          const scaleX = canvas.width / Math.max(1, this.logicalWidth);
+          const scaleY = canvas.height / Math.max(1, this.logicalHeight);
+          const sx = Math.max(0, Math.min(canvas.width - 1, Math.round(rect.x * scaleX)));
+          const sy = Math.max(0, Math.min(canvas.height - 1, Math.round(rect.y * scaleY)));
+          const sw = Math.max(1, Math.min(canvas.width - sx, Math.round(rect.w * scaleX)));
+          const sh = Math.max(1, Math.min(canvas.height - sy, Math.round(rect.h * scaleY)));
+          const destWidth = targetSize?.w ?? 900;
+          const destHeight = targetSize?.h ?? Math.max(1, Math.round((destWidth * rect.h) / Math.max(1, rect.w)));
           WX.canvasToTempFilePath({
             canvas,
-            x: Math.round(rect.x * this.dpr),
-            y: Math.round(rect.y * this.dpr),
-            width: Math.round(rect.w * this.dpr),
-            height: Math.round(rect.h * this.dpr),
-            destWidth: 500,
-            destHeight: 400,
+            x: sx,
+            y: sy,
+            width: sw,
+            height: sh,
+            destWidth,
+            destHeight,
             success: (r: { tempFilePath: string }) => onDone(r.tempFilePath),
             fail: () => onDone(''),
           });
@@ -525,7 +575,7 @@ export class PlatformAdapter {
     onDone('');
   }
 
-  /** Capture the current game canvas for a custom 5:4 share card (WeChat only). */
+  /** Capture the current game canvas for a custom share card (WeChat only). */
   public captureCanvasToTemp(onDone: (path: string) => void): void {
     if (this.isWxGame && WX?.canvasToTempFilePath) {
       try {
@@ -545,30 +595,80 @@ export class PlatformAdapter {
     onDone('');
   }
 
-  /** Save only the 5:4 poster rect (WeChat) with a web full-canvas fallback. */
+  /** Save only the poster rect (supports both 3:4 HD WeChat album save and cropped Web PNG export). */
   public saveImagePosterRect(
     rect: { x: number; y: number; w: number; h: number } | null,
     onDone?: (ok: boolean) => void
   ): void {
-    if (!rect || !this.isWxGame || !WX) {
+    if (!rect || !this.canvas) {
       this.saveImagePoster(onDone);
       return;
     }
-    this.captureCanvasToTempRect((path) => {
-      if (!path) {
-        this.saveImagePoster(onDone);
-        return;
-      }
+    if (!this.isWxGame || !WX) {
       try {
-        WX.saveImageToPhotosAlbum({
-          filePath: path,
-          success: () => onDone?.(true),
-          fail: () => onDone?.(false),
-        });
+        const src = this.canvas as HTMLCanvasElement;
+        const scaleX = src.width / Math.max(1, this.logicalWidth);
+        const scaleY = src.height / Math.max(1, this.logicalHeight);
+        const sx = Math.max(0, Math.min(src.width - 1, Math.round(rect.x * scaleX)));
+        const sy = Math.max(0, Math.min(src.height - 1, Math.round(rect.y * scaleY)));
+        const sw = Math.max(1, Math.min(src.width - sx, Math.round(rect.w * scaleX)));
+        const sh = Math.max(1, Math.min(src.height - sy, Math.round(rect.h * scaleY)));
+        const outW = 900;
+        const outH = Math.max(1, Math.round((outW * rect.h) / Math.max(1, rect.w)));
+        const off = document.createElement('canvas');
+        off.width = outW;
+        off.height = outH;
+        const octx = off.getContext('2d');
+        if (octx) {
+          octx.drawImage(src, sx, sy, sw, sh, 0, 0, outW, outH);
+          const dataUrl = off.toDataURL('image/png');
+          const a = document.createElement('a');
+          a.href = dataUrl;
+          a.download = 'courier-rush-poster.png';
+          a.click();
+          onDone?.(true);
+          return;
+        }
       } catch {
-        onDone?.(false);
+        // fallback to full canvas export
       }
-    }, rect);
+      this.saveImagePoster(onDone);
+      return;
+    }
+    const targetW = 900;
+    const targetH = Math.max(1, Math.round((targetW * rect.h) / Math.max(1, rect.w)));
+    this.captureCanvasToTempRect(
+      (path) => {
+        if (!path) {
+          this.saveImagePoster(onDone);
+          return;
+        }
+        try {
+          WX.saveImageToPhotosAlbum({
+            filePath: path,
+            success: () => onDone?.(true),
+            fail: (err: { errMsg?: string }) => {
+              const msg = err?.errMsg ?? '';
+              if (/auth|authorize|deny|permission/i.test(msg)) {
+                WX.showModal?.({
+                  title: '需要相册权限',
+                  content: '保存海报需要相册权限，请在设置中允许后重试。',
+                  confirmText: '去设置',
+                  success: (r: { confirm?: boolean }) => {
+                    if (r?.confirm) WX.openSetting?.({});
+                  },
+                });
+              }
+              onDone?.(false);
+            },
+          });
+        } catch {
+          onDone?.(false);
+        }
+      },
+      rect,
+      { w: targetW, h: targetH }
+    );
   }
 
   /**
@@ -641,34 +741,38 @@ export class PlatformAdapter {
    * Empty ad unit ids or the web build fail gracefully.
    */
   public showRewardedAd(adUnitId: string, onResult: (ok: boolean) => void): void {
-    if (!adUnitId || !this.isWxGame || !WX?.createRewardedVideoAd) {
-      onResult(false);
-      return;
-    }
-    try {
-      const ad = WX.createRewardedVideoAd({ adUnitId });
-      let settled = false;
-      const finish = (ok: boolean) => {
-        if (settled) return;
-        settled = true;
-        onResult(ok);
-      };
-      ad.onError?.(() => finish(false));
-      ad.onClose?.((res: { isEnded?: boolean } | undefined) => finish(res?.isEnded === true));
-      const shown = ad.show?.();
-      if (shown && typeof shown.catch === 'function') {
-        shown.catch(() => {
-          const loaded = ad.load?.();
-          if (loaded && typeof loaded.then === 'function') {
-            loaded.then(() => ad.show?.()).catch(() => finish(false));
-          } else {
-            finish(false);
-          }
-        });
+    if (this.isWxGame && WX?.createRewardedVideoAd && adUnitId && adUnitId !== 'adunit-courier-rush-rewarded') {
+      try {
+        const ad = WX.createRewardedVideoAd({ adUnitId });
+        let settled = false;
+        const finish = (ok: boolean) => {
+          if (settled) return;
+          settled = true;
+          onResult(ok);
+        };
+        ad.onError?.(() => finish(false));
+        ad.onClose?.((res: { isEnded?: boolean } | undefined) => finish(res?.isEnded === true));
+        const shown = ad.show?.();
+        if (shown && typeof shown.catch === 'function') {
+          shown.catch(() => {
+            const loaded = ad.load?.();
+            if (loaded && typeof loaded.then === 'function') {
+              loaded.then(() => ad.show?.()).catch(() => finish(false));
+            } else {
+              finish(false);
+            }
+          });
+        }
+        return;
+      } catch {
+        // Fallback to simulator below
       }
-    } catch {
-      onResult(false);
     }
+
+    // Web preview / test environment: simulate completed ad smoothly without iframe-blocking alert/confirm
+    setTimeout(() => {
+      onResult(true);
+    }, 250);
   }
 
   /** Local analytics queue + optional wx.reportAnalytics. */
@@ -1165,6 +1269,49 @@ export class PlatformAdapter {
           tone('sawtooth', 430, 225, now + 0.12, 0.09, 0.14);
           tone('triangle', 560, 280, now + 0.12, 0.08, 0.09);
           break;
+        case 'skid': {
+          // Sharp tire friction / drift screech on asphalt
+          const bufferSize = Math.floor(ctx.sampleRate * 0.16);
+          const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+          }
+          const noise = ctx.createBufferSource();
+          noise.buffer = buffer;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'bandpass';
+          filter.frequency.setValueAtTime(1100, now);
+          filter.frequency.linearRampToValueAtTime(800, now + 0.16);
+          filter.Q.value = 3.5;
+          const gain = ctx.createGain();
+          gain.gain.setValueAtTime(0.18, now);
+          gain.gain.exponentialRampToValueAtTime(0.005, now + 0.16);
+          noise.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          noise.start(now);
+          tone('sawtooth', 360, 240, now, 0.12, 0.08);
+          break;
+        }
+        case 'spring': {
+          // High-tension cargo spring boing sound: frequency oscillation
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(320, now);
+          osc.frequency.exponentialRampToValueAtTime(540, now + 0.04);
+          osc.frequency.exponentialRampToValueAtTime(360, now + 0.09);
+          osc.frequency.exponentialRampToValueAtTime(460, now + 0.14);
+          osc.frequency.exponentialRampToValueAtTime(340, now + 0.20);
+          gain.gain.setValueAtTime(0.16, now);
+          gain.gain.exponentialRampToValueAtTime(0.002, now + 0.22);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.22);
+          break;
+        }
       }
     } catch {
       // Audio playback blocked before user gesture

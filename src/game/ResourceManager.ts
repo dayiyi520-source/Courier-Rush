@@ -2276,349 +2276,730 @@ export class ResourceManager {
     const squashX = 1 - Math.sin(time * 3.0) * 0.018;
     const parcelWobble = Math.sin(time * 2.2) * 1.5;
 
-    // Soft bright radial contrast halo behind protagonist + scooter so hero stays visual center
-    const heroHalo = ctx.createRadialGradient(-4, -10, 12, -4, -10, 138);
+    const isTrike = vehicleId === 'v4';
+    const isTruck = vehicleId === 'v5';
+    const isFlagship = vehicleId === 'v6';
+
+    // Soft bright radial contrast halo behind protagonist + vehicle so hero stays visual center
+    const haloRadius = isTruck ? 156 : isTrike ? 148 : 138;
+    const heroHalo = ctx.createRadialGradient(-4, -10, 12, -4, -10, haloRadius);
     heroHalo.addColorStop(0, 'rgba(255, 246, 156, 0.42)');
     heroHalo.addColorStop(0.55, 'rgba(255, 232, 51, 0.14)');
     heroHalo.addColorStop(1, 'rgba(255, 232, 51, 0)');
     ctx.fillStyle = heroHalo;
     ctx.beginPath();
-    ctx.arc(-4, -10, 138, 0, Math.PI * 2);
+    ctx.arc(-4, -10, haloRadius, 0, Math.PI * 2);
     ctx.fill();
 
-    // Ground contact shadow under scooter & protagonist
+    // Ground contact shadow under vehicle & protagonist
     ctx.fillStyle = 'rgba(58, 33, 17, 0.28)';
     ctx.beginPath();
-    ctx.ellipse(-4, 54, 94, 18, 0, 0, Math.PI * 2);
+    ctx.ellipse(-2, 54, isTruck ? 116 : isTrike ? 106 : 94, isTruck ? 20 : 18, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // --- 1. Parked Cel-Shaded Retro Scooter (angled left-facing) ---
-    ctx.save();
-    ctx.translate(-34, 18);
+    const drawCargoPile = (pileX: number, pileY: number, pileScale: number = 1, includeFanCrate: boolean = false) => {
+      ctx.save();
+      ctx.translate(pileX, pileY);
+      ctx.scale(pileScale, pileScale);
+      ctx.rotate((parcelWobble * Math.PI) / 180);
 
-    // Rear tire & alloy hub
-    ctx.fillStyle = '#2A2D36';
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.arc(36, 22, 16, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#B8C1CC';
-    ctx.beginPath();
-    ctx.arc(36, 22, 7.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Vehicle Upgrade v2 / v3: Heavy-duty rear spring shock absorber coil
-    if (vehicleId === 'v2' || vehicleId === 'v3') {
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(34, 10);
-      ctx.lineTo(26, -2);
-      ctx.stroke();
-      // Coiled yellow spring
-      ctx.strokeStyle = '#FACC15';
-      ctx.lineWidth = 3;
-      for (let s = 0; s < 4; s++) {
-        ctx.beginPath();
-        ctx.moveTo(32 - s * 2, 8 - s * 3);
-        ctx.lineTo(36 - s * 2, 6 - s * 3);
-        ctx.stroke();
+      // Box Upgrade b2 / b3: Heavy-duty wide aluminum platform
+      if (boxId === 'b2' || boxId === 'b3') {
+        ctx.fillStyle = '#94A3B8';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2;
+        ctx.fillRect(-48, 6, 76, 5);
+        ctx.strokeRect(-48, 6, 76, 5);
+        if (boxId === 'b3') {
+          ctx.fillStyle = '#FACC15';
+          ctx.fillRect(-46, 7, 72, 2);
+        }
       }
-    }
 
-    // Vehicle Upgrade v3: Dual Chrome Exhaust & Nitro Flame flicker
-    if (vehicleId === 'v3') {
-      ctx.fillStyle = '#64748B';
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(46, 20, 14, 6, 2);
-      ctx.fill();
-      ctx.stroke();
-      // Exhaust tip
-      ctx.fillStyle = '#0F172A';
-      ctx.fillRect(57, 21, 3, 4);
-      // Subtle idle flame pop
-      const flameW = 4 + Math.sin(time * 25) * 2.5;
-      ctx.fillStyle = '#F97316';
-      ctx.beginPath();
-      ctx.moveTo(60, 21);
-      ctx.lineTo(60 + flameW, 23);
-      ctx.lineTo(60, 25);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Overflowing Stacked Colorful Parcels on rear rack
-    ctx.save();
-    ctx.translate(12, -16);
-    ctx.rotate((parcelWobble * Math.PI) / 180);
-
-    // Box Upgrade b2 / b3: Heavy-duty wide aluminum platform
-    if (boxId === 'b2' || boxId === 'b3') {
-      ctx.fillStyle = '#94A3B8';
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 2;
-      ctx.fillRect(-48, 6, 76, 5);
-      ctx.strokeRect(-48, 6, 76, 5);
-      if (boxId === 'b3') {
-        ctx.fillStyle = '#FACC15';
-        ctx.fillRect(-46, 7, 72, 2);
-      }
-    }
-
-    // Peeking guitar neck behind stack
-    ctx.save();
-    ctx.translate(-26, -32);
-    ctx.rotate(-0.62);
-    ctx.fillStyle = '#8B5A2B';
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 2.2;
-    ctx.fillRect(-3, -38, 6, 36);
-    ctx.strokeRect(-3, -38, 6, 36);
-    ctx.fillStyle = '#5A3618';
-    ctx.beginPath();
-    ctx.roundRect(-5, -46, 10, 10, 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    this.drawMiniStackedBox(ctx, -28, -14, 34, 24, '#79C76B', -0.05);
-    this.drawMiniStackedBox(ctx, 2, -18, 30, 26, '#F29F4B', 0.08);
-    // Pink fragile cake box with cracked heart!
-    this.drawMiniStackedBox(ctx, -18, -36, 38, 24, '#F47E96', -0.08);
-    ctx.fillStyle = '#DC2626';
-    ctx.beginPath();
-    ctx.arc(0, -25, 3, 0, Math.PI * 2);
-    ctx.arc(5, -25, 3, 0, Math.PI * 2);
-    ctx.fill();
-
-    this.drawMiniStackedBox(ctx, -44, -34, 26, 22, '#B684E6', -0.22);
-    this.drawMiniStackedBox(ctx, 6, -48, 30, 24, '#6DB7EB', 0.14);
-    this.drawMiniStackedBox(ctx, -20, -64, 28, 22, '#F7D25C', 0.12);
-
-    // Accessory Upgrade a1 / a3: Silver Thermal Foil Insulation Blanket + Blue Tape
-    if (accessoryId === 'a1' || accessoryId === 'a3') {
-      ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
-      ctx.strokeStyle = '#0284C7';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.roundRect(-30, -12, 38, 22, 4);
-      ctx.fill();
-      ctx.stroke();
-      // Blue cold seal tape
-      ctx.fillStyle = '#0284C7';
-      ctx.fillRect(-28, -4, 34, 4);
-      // Snowflake label
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = 'bold 8px sans-serif';
-      ctx.textAlign = 'center';
-      ResourceManager.drawText(ctx, '❄ 保温', -11, 6);
-    }
-
-    // Accessory Upgrade a2 / a3: Translucent Bubble Wrap Corner Cushions
-    if (accessoryId === 'a2' || accessoryId === 'a3') {
-      ctx.fillStyle = 'rgba(236, 253, 245, 0.82)';
-      ctx.strokeStyle = '#10B981';
-      ctx.lineWidth = 1.6;
-      // Wrap corners of upper box
-      ctx.beginPath();
-      ctx.roundRect(-22, -38, 14, 14, 3);
-      ctx.roundRect(14, -38, 10, 14, 3);
-      ctx.fill();
-      ctx.stroke();
-      // Bubble dots
-      ctx.fillStyle = '#34D399';
-      ctx.beginPath();
-      ctx.arc(-16, -32, 2, 0, Math.PI * 2);
-      ctx.arc(-11, -30, 1.8, 0, Math.PI * 2);
-      ctx.arc(19, -32, 2, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Accessory Upgrade a3: Flashing Amber Warning Beacon Light atop Cargo Stack
-    if (accessoryId === 'a3') {
-      ctx.fillStyle = '#475569';
-      ctx.fillRect(-22, -72, 4, 10);
-      // Amber strobe bulb with glowing halo
-      const strobeAlpha = 0.5 + Math.sin(time * 12) * 0.45;
-      ctx.fillStyle = `rgba(245, 158, 11, ${strobeAlpha * 0.4})`;
-      ctx.beginPath();
-      ctx.arc(-20, -75, 12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#F59E0B';
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(-24, -78, 8, 8, 3);
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Vehicle Upgrade v3: Rear Carbon Racing Spoiler Wings
-    if (vehicleId === 'v3') {
-      ctx.fillStyle = '#1E293B';
+      // Peeking guitar neck behind stack
+      ctx.save();
+      ctx.translate(-26, -32);
+      ctx.rotate(-0.62);
+      ctx.fillStyle = '#8B5A2B';
       ctx.strokeStyle = outline;
       ctx.lineWidth = 2.2;
+      ctx.fillRect(-3, -38, 6, 36);
+      ctx.strokeRect(-3, -38, 6, 36);
+      ctx.fillStyle = '#5A3618';
       ctx.beginPath();
-      ctx.moveTo(22, -2);
-      ctx.lineTo(46, -14);
-      ctx.lineTo(44, -8);
-      ctx.lineTo(24, 2);
+      ctx.roundRect(-5, -46, 10, 10, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      if (includeFanCrate) {
+        // Bulky Floor Fan appliance box packed neatly inside trike/truck cargo bed
+        this.drawMiniStackedBox(ctx, -38, -22, 32, 30, '#CBD5E1', -0.04);
+        ctx.fillStyle = '#7DD3FC';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(-22, -7, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      this.drawMiniStackedBox(ctx, -28, -14, 34, 24, '#79C76B', -0.05);
+      this.drawMiniStackedBox(ctx, 2, -18, 30, 26, '#F29F4B', 0.08);
+      // Pink fragile cake box with strawberry ribbon dot
+      this.drawMiniStackedBox(ctx, -18, -36, 38, 24, '#F47E96', -0.08);
+      ctx.fillStyle = '#DC2626';
+      ctx.beginPath();
+      ctx.arc(0, -25, 3, 0, Math.PI * 2);
+      ctx.arc(5, -25, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      this.drawMiniStackedBox(ctx, -44, -34, 26, 22, '#B684E6', -0.22);
+      this.drawMiniStackedBox(ctx, 6, -48, 30, 24, '#6DB7EB', 0.14);
+      this.drawMiniStackedBox(ctx, -20, -64, 28, 22, '#F7D25C', 0.12);
+
+      // Accessory Upgrade a1 / a3: Silver Thermal Foil Insulation Blanket + Blue Tape
+      if (accessoryId === 'a1' || accessoryId === 'a3') {
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
+        ctx.strokeStyle = '#0284C7';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.roundRect(-30, -12, 38, 22, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0284C7';
+        ctx.fillRect(-28, -4, 34, 4);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ResourceManager.drawText(ctx, '保鲜', -11, 6);
+      }
+
+      // Accessory Upgrade a2 / a3: Translucent Bubble Wrap Corner Cushions
+      if (accessoryId === 'a2' || accessoryId === 'a3') {
+        ctx.fillStyle = 'rgba(236, 253, 245, 0.82)';
+        ctx.strokeStyle = '#10B981';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(-22, -38, 14, 14, 3);
+        ctx.roundRect(14, -38, 10, 14, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#34D399';
+        ctx.beginPath();
+        ctx.arc(-16, -32, 2, 0, Math.PI * 2);
+        ctx.arc(-11, -30, 1.8, 0, Math.PI * 2);
+        ctx.arc(19, -32, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Accessory Upgrade a3: Flashing Amber Warning Beacon Light atop Cargo Stack
+      if (accessoryId === 'a3') {
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-22, -72, 4, 10);
+        const strobeAlpha = 0.5 + Math.sin(time * 12) * 0.45;
+        ctx.fillStyle = `rgba(245, 158, 11, ${strobeAlpha * 0.4})`;
+        ctx.beginPath();
+        ctx.arc(-20, -75, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#F59E0B';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(-24, -78, 8, 8, 3);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Bungee cords securing the comedic pile
+      ctx.strokeStyle = '#2F6843';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-18, 8);
+      ctx.lineTo(-10, -56);
+      ctx.moveTo(18, 8);
+      ctx.lineTo(14, -44);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    // --- 1. Parked Cel-Shaded Vehicle (Scooter / Trike / Mini-Truck) ---
+    if (isTruck) {
+      // === v5 微型小货车 (2.5D Guochao Retro-Cute Kei Cargo Truck) ===
+      ctx.save();
+      ctx.translate(-32, 18);
+
+      // Far-side wheel peeks subtly under chassis for 2.5D depth
+      ctx.fillStyle = '#1E2028';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(-38, 25, 14, 0, Math.PI * 2);
+      ctx.arc(28, 25, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Cargo stacked inside the open rear truck bed (drawn before outer drop-side wall!)
+      drawCargoPile(26, -12, 0.88, true);
+
+      // Steel under-chassis frame & mudflaps
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(-52, 10, 106, 12, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Rear Cargo Bed (ribbed drop-side box with cream top rim & accent stripe)
+      ctx.fillStyle = vehicleColor;
+      ctx.beginPath();
+      ctx.roundRect(-6, -18, 62, 32, 5);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(58, 33, 17, 0.20)';
+      ctx.fillRect(-6, 4, 62, 12);
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(-6, -6, 62, 6);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.fillRect(-4, -17, 58, 4);
+      ctx.restore();
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(-6, -18, 62, 32, 5);
+      ctx.stroke();
+
+      // Ribbed vertical cargo panel posts + corner latch
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.8;
+      for (const rx of [10, 26, 42]) {
+        ctx.beginPath();
+        ctx.moveTo(rx, -16);
+        ctx.lineTo(rx, 12);
+        ctx.stroke();
+      }
+      // Tail lamp bar on rear edge
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.roundRect(50, -4, 6, 10, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Forward-Control Cute Kei-Truck Cab (two-tone cream roof + vehicleColor lower body)
+      ctx.fillStyle = vehicleColor;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(-54, 14);
+      ctx.lineTo(-54, -8);
+      ctx.quadraticCurveTo(-53, -36, -34, -40);
+      ctx.lineTo(-8, -40);
+      ctx.quadraticCurveTo(-4, -40, -4, -34);
+      ctx.lineTo(-4, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      // Cream upper cab half
+      ctx.fillStyle = '#FFFDF2';
+      ctx.fillRect(-56, -42, 54, 28);
+      // Lower shadow band
+      ctx.fillStyle = 'rgba(58, 33, 17, 0.18)';
+      ctx.fillRect(-56, 6, 54, 10);
+      // Accent beltline
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(-56, -14, 54, 6);
+      ctx.restore();
+      ctx.beginPath();
+      ctx.moveTo(-54, 14);
+      ctx.lineTo(-54, -8);
+      ctx.quadraticCurveTo(-53, -36, -34, -40);
+      ctx.lineTo(-8, -40);
+      ctx.quadraticCurveTo(-4, -40, -4, -34);
+      ctx.lineTo(-4, 14);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Front panoramic windshield & side cab window
+      ctx.fillStyle = '#BAE6FD';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-50, -15);
+      ctx.quadraticCurveTo(-48, -32, -35, -35);
+      ctx.lineTo(-34, -15);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Wing struts
-      ctx.strokeStyle = '#64748B';
+
+      ctx.beginPath();
+      ctx.roundRect(-30, -34, 21, 18, 4);
+      ctx.fill();
+      ctx.stroke();
+      // Glass shine streaks
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(30, 0);
-      ctx.lineTo(30, 10);
-      ctx.moveTo(40, -8);
-      ctx.lineTo(40, 12);
+      ctx.moveTo(-26, -30);
+      ctx.lineTo(-19, -20);
+      ctx.moveTo(-45, -28);
+      ctx.lineTo(-40, -20);
       ctx.stroke();
-    }
 
-    // Bungee cords securing the comedic pile
-    ctx.strokeStyle = '#2F6843';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(-18, 8);
-    ctx.lineTo(-10, -56);
-    ctx.moveTo(18, 8);
-    ctx.lineTo(14, -44);
-    ctx.stroke();
-    ctx.restore();
-
-    // Scooter rear body with cel shadow band
-    ctx.fillStyle = vehicleColor;
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.ellipse(26, 8, 28, 17, -0.15, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.save();
-    ctx.clip();
-    ctx.fillStyle = 'rgba(58, 33, 17, 0.18)';
-    ctx.fillRect(-4, 10, 62, 20);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-    ctx.beginPath();
-    ctx.ellipse(24, -1, 16, 4, -0.15, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.beginPath();
-    ctx.ellipse(26, 8, 28, 17, -0.15, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Sculpted dark leather seat
-    ctx.fillStyle = '#4B3A32';
-    ctx.beginPath();
-    ctx.roundRect(-2, -10, 32, 13, 6);
-    ctx.fill();
-    ctx.stroke();
-
-    // Floorboard
-    ctx.fillStyle = vehicleColor;
-    ctx.beginPath();
-    ctx.roundRect(-36, 10, 46, 12, 6);
-    ctx.fill();
-    ctx.stroke();
-
-    // Front wheel
-    ctx.fillStyle = '#2A2D36';
-    ctx.beginPath();
-    ctx.arc(-36, 24, 18, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#B8C1CC';
-    ctx.beginPath();
-    ctx.arc(-36, 24, 8.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Front fender & shield with cel highlight
-    ctx.fillStyle = vehicleColor;
-    ctx.beginPath();
-    ctx.arc(-36, 20, 20, Math.PI * 0.95, Math.PI * 1.9);
-    ctx.lineTo(-20, 14);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.roundRect(-42, -26, 22, 42, 10);
-    ctx.fill();
-    ctx.save();
-    ctx.clip();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-    ctx.beginPath();
-    ctx.roundRect(-38, -20, 6, 24, 3);
-    ctx.fill();
-    ctx.restore();
-    ctx.beginPath();
-    ctx.roundRect(-42, -26, 22, 42, 10);
-    ctx.stroke();
-
-    // Headlight & amber turn signal
-    ctx.fillStyle = '#FFFBEA';
-    ctx.beginPath();
-    ctx.arc(-40, -16, 9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(-42, -19, 3, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Twin handlebars & round rearview mirror
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 3.8;
-    ctx.beginPath();
-    ctx.moveTo(-36, -28);
-    ctx.lineTo(-22, -32);
-    ctx.stroke();
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(-28, -31);
-    ctx.lineTo(-26, -44);
-    ctx.stroke();
-    ctx.fillStyle = '#E0F2FE';
-    ctx.beginPath();
-    ctx.arc(-25, -47, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Vehicle Upgrade v1 / v3: Aerodynamic Transparent Windshield Screen
-    if (vehicleId === 'v1' || vehicleId === 'v3') {
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.45)';
-      ctx.strokeStyle = '#38BDF8';
-      ctx.lineWidth = 1.8;
+      // Side mirror & cab door badge
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(-38, -26);
-      ctx.quadraticCurveTo(-44, -48, -32, -54);
-      ctx.lineTo(-22, -48);
-      ctx.quadraticCurveTo(-26, -32, -26, -26);
+      ctx.moveTo(-42, -20);
+      ctx.lineTo(-51, -24);
+      ctx.stroke();
+      ctx.fillStyle = '#E0F2FE';
+      ctx.beginPath();
+      ctx.roundRect(-55, -28, 6, 8, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFE833';
+      ctx.beginPath();
+      ctx.arc(-19, -1, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Front bumper + glowing round headlight + mini plate
+      ctx.fillStyle = '#E2E8F0';
+      ctx.beginPath();
+      ctx.roundRect(-58, 7, 13, 8, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#FFFBEA';
+      ctx.beginPath();
+      ctx.arc(-51, -4, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-52.5, -6, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Foreground front & rear truck tires with wheel wells & alloy rims
+      for (const wx of [-36, 30]) {
+        ctx.fillStyle = '#2A2D36';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(wx, 24, 15.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#CBD5E1';
+        ctx.beginPath();
+        ctx.arc(wx, 24, 7.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = accentColor;
+        ctx.beginPath();
+        ctx.arc(wx, 24, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (isTrike) {
+      // === v4 老街三轮车 (2.5D Guochao Electric Cargo Trike) ===
+      ctx.save();
+      ctx.translate(-34, 18);
+
+      // Far-side rear wheel + axle behind cargo bed for unmistakable 3-wheel stance
+      ctx.fillStyle = '#1F232B';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(16, 17, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Rear steel axle beam
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(16, 17);
+      ctx.lineTo(36, 22);
+      ctx.stroke();
+
+      // Overflowing parcels packed inside the trike cargo bed
+      drawCargoPile(20, -14, 0.88, true);
+
+      // Slatted Open Trike Cargo Bed (车斗)
+      ctx.fillStyle = vehicleColor;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(-2, -14, 52, 26, 5);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(58, 33, 17, 0.2)';
+      ctx.fillRect(-2, 2, 52, 12);
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(-2, -14, 52, 6);
+      ctx.restore();
+      ctx.beginPath();
+      ctx.roundRect(-2, -14, 52, 26, 5);
+      ctx.stroke();
+
+      // Cargo bed vertical ribs & rear safety reflector
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.8;
+      for (const sx of [11, 24, 37]) {
+        ctx.beginPath();
+        ctx.moveTo(sx, -8);
+        ctx.lineTo(sx, 11);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.roundRect(45, -3, 6, 8, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Foreground rear wheel + fender
+      ctx.fillStyle = '#2A2D36';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(34, 22, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#B8C1CC';
+      ctx.beginPath();
+      ctx.arc(34, 22, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Rider saddle & step-through frame linking front fork to cargo bed
+      ctx.fillStyle = vehicleColor;
+      ctx.beginPath();
+      ctx.roundRect(-36, 10, 42, 11, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#4B3A32';
+      ctx.beginPath();
+      ctx.roundRect(-14, -9, 22, 11, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Front wheel, fender & curved cowl
+      ctx.fillStyle = '#2A2D36';
+      ctx.beginPath();
+      ctx.arc(-38, 24, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#B8C1CC';
+      ctx.beginPath();
+      ctx.arc(-38, 24, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = vehicleColor;
+      ctx.beginPath();
+      ctx.arc(-38, 20, 19, Math.PI * 0.95, Math.PI * 1.9);
+      ctx.lineTo(-22, 14);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Glass highlight
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(-35, -30);
-      ctx.lineTo(-30, -50);
-      ctx.stroke();
-    }
 
-    ctx.restore();
+      ctx.beginPath();
+      ctx.roundRect(-44, -26, 21, 41, 9);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.beginPath();
+      ctx.roundRect(-40, -20, 6, 22, 3);
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.roundRect(-44, -26, 21, 41, 9);
+      ctx.stroke();
+
+      // Headlight + handlebars + mirror
+      ctx.fillStyle = '#FFFBEA';
+      ctx.beginPath();
+      ctx.arc(-42, -16, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-44, -18.5, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 3.6;
+      ctx.beginPath();
+      ctx.moveTo(-38, -28);
+      ctx.lineTo(-24, -32);
+      ctx.stroke();
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-30, -31);
+      ctx.lineTo(-28, -44);
+      ctx.stroke();
+      ctx.fillStyle = '#E0F2FE';
+      ctx.beginPath();
+      ctx.arc(-27, -47, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    } else {
+      // === Scooters (v0, v1, v2, v3, v6 十五街坊·联名款) ===
+      ctx.save();
+      ctx.translate(-34, 18);
+
+      // Rear tire & alloy hub
+      ctx.fillStyle = '#2A2D36';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(36, 22, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isFlagship ? '#FDE047' : '#B8C1CC';
+      ctx.beginPath();
+      ctx.arc(36, 22, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Vehicle Upgrade v2 / v3 / v6: Heavy-duty rear spring shock absorber coil
+      if (vehicleId === 'v2' || vehicleId === 'v3' || isFlagship) {
+        ctx.strokeStyle = '#94A3B8';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(34, 10);
+        ctx.lineTo(26, -2);
+        ctx.stroke();
+        ctx.strokeStyle = isFlagship ? '#EF4444' : '#FACC15';
+        ctx.lineWidth = 3;
+        for (let s = 0; s < 4; s++) {
+          ctx.beginPath();
+          ctx.moveTo(32 - s * 2, 8 - s * 3);
+          ctx.lineTo(36 - s * 2, 6 - s * 3);
+          ctx.stroke();
+        }
+      }
+
+      // Vehicle Upgrade v3 / v6: Chrome Exhaust (& Racing Flame on v3)
+      if (vehicleId === 'v3' || isFlagship) {
+        ctx.fillStyle = isFlagship ? '#F59E0B' : '#64748B';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(46, 20, 14, 6, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(57, 21, 3, 4);
+        if (vehicleId === 'v3') {
+          const flameW = 4 + Math.sin(time * 25) * 2.5;
+          ctx.fillStyle = '#F97316';
+          ctx.beginPath();
+          ctx.moveTo(60, 21);
+          ctx.lineTo(60 + flameW, 23);
+          ctx.lineTo(60, 25);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      // Overflowing Stacked Colorful Parcels on rear rack
+      drawCargoPile(12, -16, 1, false);
+
+      // Rear Carbon / Flagship Spoiler Wing (v3 / v6)
+      if (vehicleId === 'v3' || isFlagship) {
+        ctx.fillStyle = isFlagship ? '#B91C1C' : '#1E293B';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(34, -18);
+        ctx.lineTo(58, -30);
+        ctx.lineTo(56, -24);
+        ctx.lineTo(36, -14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Scooter rear body with cel shadow band
+      ctx.fillStyle = vehicleColor;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.ellipse(26, 8, 28, 17, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(58, 33, 17, 0.18)';
+      ctx.fillRect(-4, 10, 62, 20);
+      if (isFlagship) {
+        ctx.fillStyle = '#B91C1C';
+        ctx.fillRect(4, 3, 46, 5);
+      }
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(24, -1, 16, 4, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.ellipse(26, 8, 28, 17, -0.15, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Sculpted dark leather seat
+      ctx.fillStyle = isFlagship ? '#7C2D12' : '#4B3A32';
+      ctx.beginPath();
+      ctx.roundRect(-2, -10, 32, 13, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Floorboard
+      ctx.fillStyle = vehicleColor;
+      ctx.beginPath();
+      ctx.roundRect(-36, 10, 46, 12, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Front wheel
+      ctx.fillStyle = '#2A2D36';
+      ctx.beginPath();
+      ctx.arc(-36, 24, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isFlagship ? '#FDE047' : '#B8C1CC';
+      ctx.beginPath();
+      ctx.arc(-36, 24, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Front fender & shield with cel highlight
+      ctx.fillStyle = vehicleColor;
+      ctx.beginPath();
+      ctx.arc(-36, 20, 20, Math.PI * 0.95, Math.PI * 1.9);
+      ctx.lineTo(-20, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.roundRect(-42, -26, 22, 42, 10);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.beginPath();
+      ctx.roundRect(-38, -20, 6, 24, 3);
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.roundRect(-42, -26, 22, 42, 10);
+      ctx.stroke();
+
+      // Commemorative "15" Gold Shield Plaque for v6
+      if (isFlagship) {
+        ctx.fillStyle = '#FEF08A';
+        ctx.strokeStyle = '#B91C1C';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(-40, -5, 16, 12, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#B91C1C';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, '15', -32, 1.5);
+      }
+
+      // Front handlebar hook parcels (v1, v2, v3, v6)
+      if (vehicleId === 'v1' || vehicleId === 'v2' || vehicleId === 'v3' || isFlagship) {
+        const hookSwing = Math.sin(time * 3.4) * 0.08;
+        ctx.save();
+        ctx.translate(-35, -1);
+        ctx.rotate(hookSwing);
+        ctx.fillStyle = '#38BDF8';
+        ctx.strokeStyle = outline;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(-5, 0, 10, 11, 2.5);
+        ctx.fill();
+        ctx.stroke();
+        if (vehicleId === 'v3' || isFlagship) {
+          ctx.fillStyle = '#F59E0B';
+          ctx.beginPath();
+          ctx.roundRect(2, 3, 9, 9, 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Headlight & amber turn signal
+      ctx.fillStyle = '#FFFBEA';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(-40, -16, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-42, -19, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Twin handlebars & round rearview mirror
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 3.8;
+      ctx.beginPath();
+      ctx.moveTo(-36, -28);
+      ctx.lineTo(-22, -32);
+      ctx.stroke();
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-28, -31);
+      ctx.lineTo(-26, -44);
+      ctx.stroke();
+      ctx.fillStyle = '#E0F2FE';
+      ctx.beginPath();
+      ctx.arc(-25, -47, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Vehicle Upgrade v1 / v3 / v6: Aerodynamic Transparent Windshield Screen
+      if (vehicleId === 'v1' || vehicleId === 'v3' || isFlagship) {
+        ctx.fillStyle = isFlagship ? 'rgba(254, 240, 138, 0.45)' : 'rgba(186, 230, 253, 0.45)';
+        ctx.strokeStyle = isFlagship ? '#F59E0B' : '#38BDF8';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-38, -26);
+        ctx.quadraticCurveTo(-44, -48, -32, -54);
+        ctx.lineTo(-22, -48);
+        ctx.quadraticCurveTo(-26, -32, -26, -26);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-35, -30);
+        ctx.lineTo(-30, -50);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
 
     // --- 2. Standing 2.5-Head Guochao Courier Protagonist ---
     ctx.save();
-    ctx.translate(46, 12);
+    ctx.translate(isTruck ? 62 : isTrike ? 56 : 46, 12);
 
     // Legs (cuffed jeans with cel knee shading)
     ctx.fillStyle = '#3B6E9C';
@@ -3175,7 +3556,12 @@ export class ResourceManager {
     const cy = h / 2;
     const minDim = Math.min(w, h);
 
-    if (parcel.type === 'fresh') {
+    const baseVariants = new Set(['file', 'milk_tea', 'cake', 'guitar', 'fan']);
+    const hasCustomVariant = !!parcel.variantId && !baseVariants.has(parcel.variantId);
+
+    if (hasCustomVariant) {
+      this.drawVariantParcelArt(ctx, w, h, parcel);
+    } else if (parcel.type === 'fresh') {
       // Illustrated Iced Boba Milk Tea Cup!
       const s = Math.min(1.15, minDim / 54);
       ctx.save();
@@ -3255,95 +3641,110 @@ export class ResourceManager {
     } else if (parcel.type === 'long') {
       // Acoustic Guitar inside Kraft Paper Bag!
       const vertical = h >= w;
+      const longDim = vertical ? h : w;
+      const shortDim = vertical ? w : h;
+      const s = Math.min(shortDim / 44, (longDim - 12) / 58);
       ctx.save();
       ctx.translate(cx, cy);
       if (!vertical) ctx.rotate(-Math.PI / 2);
+      ctx.scale(s, s);
 
       // Kraft bag bottom wrap
       ctx.fillStyle = '#C9986B';
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(-16, -minDim * 0.25, 32, minDim * 0.85, 6);
+      ctx.roundRect(-14, -2, 28, 28, 5);
       ctx.fill();
       ctx.stroke();
 
-      // Guitar body & neck
+      // Guitar body
       ctx.fillStyle = '#E5B26B';
       ctx.beginPath();
-      ctx.ellipse(0, 14, 13, 16, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 12, 11.5, 13, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
+      // Guitar neck
       ctx.fillStyle = '#6B4226';
-      ctx.fillRect(-3.5, -minDim * 0.72, 7, minDim * 0.65);
-      ctx.strokeRect(-3.5, -minDim * 0.72, 7, minDim * 0.65);
+      ctx.fillRect(-3.2, -20, 6.4, 24);
+      ctx.strokeRect(-3.2, -20, 6.4, 24);
 
       // Sound hole
       ctx.fillStyle = '#3A2314';
       ctx.beginPath();
-      ctx.arc(0, 12, 4.5, 0, Math.PI * 2);
+      ctx.arc(0, 11, 4, 0, Math.PI * 2);
       ctx.fill();
 
       // Guitar headstock
       ctx.fillStyle = '#5C3820';
       ctx.beginPath();
-      ctx.roundRect(-6, -minDim * 0.84, 12, 12, 3);
+      ctx.roundRect(-5.5, -27, 11, 8, 2.5);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
     } else if (parcel.type === 'fan') {
-      // Oversized Standing Floor Fan: the run's "装不下" boss parcel
+      // Cel-shaded Guochao Standing Floor Fan (matches warm cream highlight & thick ink style)
       const s = Math.min(1.15, minDim / 62);
       ctx.save();
       ctx.translate(cx, cy + 4);
       ctx.scale(s, s);
 
-      // Tripod base
+      // Heavy round base + support column
       ctx.strokeStyle = INK;
       ctx.lineWidth = 2.4;
       ctx.fillStyle = '#94A3B8';
       ctx.beginPath();
-      ctx.moveTo(-13, 20);
-      ctx.lineTo(0, 8);
-      ctx.lineTo(13, 20);
-      ctx.stroke();
-      ctx.fillStyle = '#64748B';
-      ctx.beginPath();
-      ctx.roundRect(-4, -12, 8, 22, 3);
+      ctx.ellipse(0, 19, 13, 4.5, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Fan head guard
-      ctx.fillStyle = '#E2E8F0';
+      ctx.fillStyle = '#CBD5E1';
       ctx.beginPath();
-      ctx.arc(0, -14, 15, 0, Math.PI * 2);
+      ctx.roundRect(-3.6, -10, 7.2, 28, 3);
       ctx.fill();
       ctx.stroke();
 
-      // Blades
-      ctx.fillStyle = '#7DD3FC';
+      // Outer fan guard cage with warm cream cel highlight
+      ctx.fillStyle = '#FFFDF5';
+      ctx.beginPath();
+      ctx.arc(0, -14, 15.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.beginPath();
+      ctx.arc(4, -10, 15.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.stroke();
+
+      // Vibrant sky-blue blades with ink outline
+      ctx.fillStyle = '#38BDF8';
+      ctx.lineWidth = 1.6;
       for (let i = 0; i < 3; i++) {
         ctx.save();
-        ctx.rotate((i * Math.PI * 2) / 3 + 0.4);
+        ctx.translate(0, -14);
+        ctx.rotate((i * Math.PI * 2) / 3 + 0.35);
         ctx.beginPath();
-        ctx.ellipse(0, -6.5, 4.4, 7.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, -6.5, 4.3, 6.8, 0, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
         ctx.restore();
       }
-      ctx.fillStyle = '#475569';
+      // Glossy motor cap with orange Guochao accent
+      ctx.fillStyle = '#F97316';
       ctx.beginPath();
-      ctx.arc(0, -14, 3.4, 0, Math.PI * 2);
+      ctx.arc(0, -14, 4.2, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
 
-      // Safety grill
-      ctx.strokeStyle = 'rgba(71, 85, 105, 0.55)';
+      // Subtle safety grill ring
+      ctx.strokeStyle = 'rgba(58, 33, 17, 0.35)';
       ctx.lineWidth = 1.1;
-      for (let r = 5; r <= 13; r += 4) {
-        ctx.beginPath();
-        ctx.arc(0, -14, r, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+      ctx.beginPath();
+      ctx.arc(0, -14, 11.2, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     } else {
       // Normal Courier Box with shipping barcode label & tape
@@ -3364,10 +3765,6 @@ export class ResourceManager {
       ctx.fillRect(cx - lw / 2 + 3, cy - 3, lw - 6, 2);
       ctx.fillRect(cx - lw / 2 + 3, cy + 2, lw - 10, 2);
     }
-
-    // Variant-specific artwork replaces the shared type silhouette for variants
-    // that are too different to read as the same object (e.g. fish rod vs guitar).
-    this.drawVariantParcelArt(ctx, w, h, parcel);
 
     // Route color indicator corner dot + Fee tag
     ctx.fillStyle = colorSpec.border;
@@ -3465,29 +3862,75 @@ export class ResourceManager {
         }
         break;
       }
+      case 'vase':
       case 'glass': {
-        ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+        // Padded 2x2 celadon/porcelain vase inside cushioned shipping box
+        ctx.fillStyle = '#E0F2FE';
         ctx.beginPath();
-        ctx.moveTo(-13, -18);
-        ctx.lineTo(13, -18);
-        ctx.lineTo(9, 20);
-        ctx.lineTo(-9, 20);
+        ctx.moveTo(-7, -20);
+        ctx.lineTo(7, -20);
+        ctx.quadraticCurveTo(5, -13, 6, -9);
+        ctx.bezierCurveTo(15, -3, 15, 13, 8, 21);
+        ctx.lineTo(-8, 21);
+        ctx.bezierCurveTo(-15, 13, -15, -3, -6, -9);
+        ctx.quadraticCurveTo(-5, -13, -7, -20);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#7DD3FC';
+
+        // Decorative sky-blue glaze belly band
+        ctx.fillStyle = '#38BDF8';
         ctx.beginPath();
-        ctx.moveTo(-10, 2);
-        ctx.lineTo(10, 2);
-        ctx.lineTo(8, 18);
-        ctx.lineTo(-8, 18);
-        ctx.closePath();
+        ctx.roundRect(-11.5, 0, 23, 7, 3);
         ctx.fill();
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // Flared rim accent
+        ctx.fillStyle = '#0284C7';
         ctx.beginPath();
-        ctx.moveTo(-8, -12);
-        ctx.lineTo(-5, 12);
+        ctx.roundRect(-9, -22, 18, 4.5, 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Porcelain shine highlight
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-7, -5);
+        ctx.quadraticCurveTo(-9, 5, -5, 14);
+        ctx.stroke();
+        break;
+      }
+      case 'letter': {
+        // Classic courier envelope with airmail edge & red wax seal
+        ctx.fillStyle = '#FEF3C7';
+        ctx.beginPath();
+        ctx.roundRect(-18, -13, 36, 26, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Envelope flap V-crease
+        ctx.beginPath();
+        ctx.moveTo(-17, -11);
+        ctx.lineTo(0, 2);
+        ctx.lineTo(17, -11);
+        ctx.stroke();
+
+        // Red wax seal stamp
+        ctx.fillStyle = '#EF4444';
+        ctx.beginPath();
+        ctx.arc(0, 3, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Address lines
+        ctx.strokeStyle = '#92400E';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-12, 8);
+        ctx.lineTo(-5, 8);
+        ctx.moveTo(6, 8);
+        ctx.lineTo(12, 8);
         ctx.stroke();
         break;
       }
@@ -3598,21 +4041,30 @@ export class ResourceManager {
         break;
       }
       case 'poster': {
+        // Rolled poster tube with colorful artwork peeking out
         ctx.fillStyle = '#FDE68A';
         ctx.beginPath();
-        ctx.roundRect(-16, -16, 32, 32, 5);
+        ctx.roundRect(-10, -22, 20, 16, 4);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#F472B6';
         ctx.beginPath();
-        ctx.moveTo(-10, 10);
-        ctx.lineTo(-2, -6);
-        ctx.lineTo(5, 4);
-        ctx.lineTo(11, -10);
-        ctx.lineTo(11, 10);
+        ctx.moveTo(-7, -14);
+        ctx.lineTo(-2, -20);
+        ctx.lineTo(3, -15);
+        ctx.lineTo(7, -19);
+        ctx.lineTo(7, -11);
+        ctx.lineTo(-7, -11);
         ctx.closePath();
         ctx.fill();
+        ctx.fillStyle = '#D97706';
+        ctx.beginPath();
+        ctx.roundRect(-11, -12, 22, 34, 5);
+        ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = '#A78BFA';
+        ctx.fillRect(-11, 1, 22, 7);
+        ctx.strokeRect(-11, 1, 22, 7);
         break;
       }
       case 'fishing_rod': {
@@ -4379,124 +4831,308 @@ export class ResourceManager {
     x: number,
     y: number,
     contact: Pick<TransientContact, 'portrait' | 'color'>,
-    scale: number = 1
+    scale: number = 1,
+    time: number = 0
   ): void {
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 2.2;
 
-    // Ground shadow
-    ctx.fillStyle = 'rgba(42, 26, 16, 0.22)';
+    const bob = Math.sin(time * 3.2) * 0.9;
+    const wave = Math.sin(time * 6.0) * 0.16;
+
+    // Ground contact shadow matching NpcRig
+    ctx.fillStyle = 'rgba(58, 33, 17, 0.24)';
     ctx.beginPath();
-    ctx.ellipse(0, 1, 17, 4, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 1, 15, 4.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Torso / uniform
+    // Articulated legs & shoes (feet anchored cleanly at y = -2..0)
+    const pantsCol =
+      contact.portrait === 'guard' || contact.portrait === 'staff'
+        ? '#1E293B'
+        : contact.portrait === 'worker'
+          ? '#1E3A5F'
+          : '#334155';
+    const shoeCol = contact.portrait === 'cleaner' ? '#64748B' : '#EA6A36';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.fillStyle = pantsCol;
+    ctx.beginPath();
+    ctx.roundRect(-8.5, -13, 7, 11, 2.5);
+    ctx.roundRect(1.5, -13, 7, 11, 2.5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = shoeCol;
+    ctx.beginPath();
+    ctx.roundRect(-9.5, -4.5, 8.2, 4.5, 2);
+    ctx.roundRect(1.3, -4.5, 8.2, 4.5, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFFDF5';
+    ctx.fillRect(-8.4, -1.6, 6, 1.2);
+    ctx.fillRect(2.4, -1.6, 6, 1.2);
+
+    // Upper body breathing root
+    ctx.save();
+    ctx.translate(0, bob);
+
+    // Back waving / gesturing arm (left)
+    ctx.save();
+    ctx.translate(-11.5, -31);
+    ctx.rotate(-0.45 + wave);
+    ctx.fillStyle = contact.portrait === 'courier' ? '#FFFDF5' : contact.color;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.roundRect(-3.2, -2, 6.4, 13, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FAD1B2';
+    ctx.beginPath();
+    ctx.arc(0, 11.5, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Torso outfit with cel-shading band & role trim
     ctx.fillStyle = contact.color;
-    ctx.beginPath();
-    ctx.roundRect(-15, -35, 30, 35, 9);
-    ctx.fill();
-    ctx.stroke();
-
-    // Neck + head
-    ctx.fillStyle = '#F3C9A6';
-    ctx.fillRect(-4, -40, 8, 8);
-    ctx.beginPath();
-    ctx.arc(0, -47, 11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Eyes + smile
-    ctx.fillStyle = INK;
-    ctx.beginPath();
-    ctx.arc(-3.6, -48, 1.3, 0, Math.PI * 2);
-    ctx.arc(3.6, -48, 1.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(74, 44, 24, 0.75)';
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.arc(0, -44.5, 3.4, 0.25, Math.PI - 0.25);
-    ctx.stroke();
-
-    // Role-specific headgear / apron
     ctx.strokeStyle = INK;
     ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(-12.5, -36, 25, 25, 7);
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = 'rgba(58, 33, 17, 0.16)';
+    ctx.fillRect(-13, -18, 26, 8);
+    if (contact.portrait === 'courier') {
+      ctx.fillStyle = '#FFE833';
+      ctx.fillRect(-13, -36, 26, 7);
+      ctx.fillStyle = '#FFFDF5';
+      ctx.fillRect(-11, -23, 22, 3);
+    } else if (contact.portrait === 'worker') {
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(-13, -24, 26, 3.5);
+      ctx.fillRect(-6, -36, 3, 25);
+      ctx.fillRect(3, -36, 3, 25);
+    } else if (contact.portrait === 'guard') {
+      ctx.fillStyle = '#1E3A5F';
+      ctx.fillRect(-13, -36, 26, 25);
+      ctx.fillStyle = '#60A5FA';
+      ctx.fillRect(-13, -36, 26, 6);
+    } else if (contact.portrait === 'vendor' || contact.portrait === 'cleaner') {
+      // Bib apron with crisp cream pocket
+      ctx.fillStyle = contact.portrait === 'cleaner' ? '#E0E7FF' : '#FFFDF5';
+      ctx.fillRect(-9.5, -28, 19, 17);
+    } else {
+      // staff crisp white collar V & badge
+      ctx.fillStyle = '#FFFDF5';
+      ctx.beginPath();
+      ctx.moveTo(-6, -36);
+      ctx.lineTo(0, -26);
+      ctx.lineTo(6, -36);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.roundRect(-12.5, -36, 25, 25, 7);
+    ctx.stroke();
+
+    // Role chest badge / apron pocket detail
+    if (contact.portrait === 'guard') {
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(-5.5, -27, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (contact.portrait === 'staff') {
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(3, -27, 5, 3.5);
+      ctx.strokeRect(3, -27, 5, 3.5);
+    }
+
+    // Neck + 2.5D Guochao Head (matching NpcRig headR ~ 11.2, anime catchlight eyes, blush)
+    ctx.fillStyle = '#FAD1B2';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.1;
+    ctx.fillRect(-3.6, -40, 7.2, 6);
+
+    ctx.beginPath();
+    ctx.arc(0, -47.5, 11.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Expressive eyes with white catchlights & cheerful rosy blush
+    ctx.fillStyle = '#1E293B';
+    ctx.beginPath();
+    ctx.arc(-3.8, -46.8, 1.65, 0, Math.PI * 2);
+    ctx.arc(3.8, -46.8, 1.65, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(-4.3, -47.4, 0.58, 0, Math.PI * 2);
+    ctx.arc(3.3, -47.4, 0.58, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(244, 114, 114, 0.45)';
+    ctx.beginPath();
+    ctx.ellipse(-6.5, -44.2, 2.3, 1.3, 0, 0, Math.PI * 2);
+    ctx.ellipse(6.5, -44.2, 2.3, 1.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, -43.6, 2.9, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+
+    // Role-specific hair & headgear
+    ctx.lineWidth = 2.0;
     if (contact.portrait === 'guard') {
       ctx.fillStyle = '#1E3A5F';
       ctx.beginPath();
-      ctx.roundRect(-11, -59, 22, 9, 3);
+      ctx.roundRect(-11.5, -60, 23, 8.5, 3);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#0F172A';
       ctx.beginPath();
-      ctx.roundRect(-13, -52, 26, 4, 2);
+      ctx.roundRect(-13, -53, 26, 3.8, 1.8);
       ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = '#FACC15';
       ctx.beginPath();
-      ctx.arc(0, -55, 2.4, 0, Math.PI * 2);
+      ctx.arc(0, -56, 2.3, 0, Math.PI * 2);
       ctx.fill();
     } else if (contact.portrait === 'courier') {
       ctx.fillStyle = '#F97316';
       ctx.beginPath();
-      ctx.arc(0, -49, 12.5, Math.PI, 0);
+      ctx.arc(0, -49.5, 11.8, Math.PI, 0);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#FDE68A';
-      ctx.fillRect(-9, -50, 18, 2.4);
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      ctx.fillRect(-10, -28, 20, 3.5);
+      ctx.fillStyle = '#FFFDF5';
+      ctx.beginPath();
+      ctx.roundRect(-13, -51, 20, 3.4, 1.6);
+      ctx.fill();
+      ctx.stroke();
     } else if (contact.portrait === 'worker') {
+      // Safety hard hat with ridge & visor
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(0, -50, 12, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FDE047';
+      ctx.fillRect(-2, -62, 4, 10);
       ctx.fillStyle = '#F59E0B';
       ctx.beginPath();
-      ctx.arc(0, -51, 11.5, Math.PI, 0);
+      ctx.roundRect(-13.2, -52, 26.4, 3.6, 1.8);
       ctx.fill();
       ctx.stroke();
-      ctx.fillRect(-12, -52, 24, 4);
-      ctx.fillStyle = 'rgba(255,255,255,0.5)';
-      ctx.fillRect(-1.5, -58, 3, 10);
     } else if (contact.portrait === 'vendor') {
-      ctx.fillStyle = '#FDE68A';
-      ctx.fillRect(-12, -51, 24, 4);
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      // Warm hair + sun visor cap
+      ctx.fillStyle = '#543523';
       ctx.beginPath();
-      ctx.moveTo(-9, -25);
-      ctx.lineTo(9, -25);
-      ctx.lineTo(6, -1);
-      ctx.lineTo(-6, -1);
-      ctx.closePath();
+      ctx.arc(0, -49.5, 11.4, Math.PI * 0.96, Math.PI * 2.04);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FDE68A';
+      ctx.beginPath();
+      ctx.roundRect(-13.5, -52, 27, 4.2, 2);
       ctx.fill();
       ctx.stroke();
     } else if (contact.portrait === 'cleaner') {
+      // Hair bun + crisp cloth kerchief headband
+      ctx.fillStyle = '#3B2516';
+      ctx.beginPath();
+      ctx.arc(0, -59, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = '#A5B4FC';
       ctx.beginPath();
-      ctx.arc(0, -49, 12.5, Math.PI, 0);
+      ctx.arc(0, -49.5, 11.6, Math.PI, 0);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#E0E7FF';
-      ctx.fillRect(-12, -50, 24, 3);
-    } else {
-      // staff / front desk
-      ctx.fillStyle = '#7C4A21';
       ctx.beginPath();
-      ctx.arc(0, -50, 11.8, Math.PI, 0);
+      ctx.roundRect(-11.8, -51.5, 23.6, 3.4, 1.5);
       ctx.fill();
-      ctx.fillStyle = '#F8FAFC';
+      ctx.stroke();
+    } else {
+      // staff: neat layered bangs & hairclip
+      ctx.fillStyle = '#4A2C18';
       ctx.beginPath();
-      ctx.moveTo(-7, -36);
-      ctx.lineTo(0, -27);
-      ctx.lineTo(7, -36);
+      ctx.arc(0, -49.5, 11.6, Math.PI * 0.9, Math.PI * 2.1);
+      ctx.quadraticCurveTo(3, -53, -10.5, -47);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(5, -54, 4.5, 2.2);
     }
 
-    // Role colour band on the torso
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.fillRect(-13, -16, 26, 3);
+    // Right arm holding role-defining prop (clipboard / scanner / walkie / broom / bag)
+    ctx.save();
+    ctx.translate(11.5, -31);
+    ctx.rotate(0.32 - wave * 0.5);
+    ctx.fillStyle = contact.portrait === 'courier' ? '#FFFDF5' : contact.color;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.roundRect(-3.2, -2, 6.4, 12.5, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = contact.portrait === 'cleaner' ? '#FDE047' : '#FAD1B2';
+    ctx.beginPath();
+    ctx.arc(0, 11, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Prop held in right hand
+    if (contact.portrait === 'guard') {
+      // Walkie-talkie
+      ctx.fillStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.roundRect(-2.5, 4, 5.5, 9, 1.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(1, 4);
+      ctx.lineTo(2, -2);
+      ctx.stroke();
+    } else if (contact.portrait === 'cleaner') {
+      // Broom handle leaning neatly
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(2, -16);
+      ctx.lineTo(6, 26);
+      ctx.stroke();
+    } else if (contact.portrait === 'vendor') {
+      // Warm kraft delivery bag
+      ctx.fillStyle = '#F3D3A4';
+      ctx.beginPath();
+      ctx.roundRect(-4, 9, 10, 10, 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      // Handheld scanner / clipboard pad
+      ctx.fillStyle = contact.portrait === 'courier' ? '#0EA5E9' : '#FFFDF5';
+      ctx.beginPath();
+      ctx.roundRect(-3, 7, 8, 10, 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.restore(); // breathe
     ctx.restore();
   }
 

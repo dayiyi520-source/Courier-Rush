@@ -5986,10 +5986,12 @@ export class GameCore {
     const strapBtnX = strapCx - strapR;
     const strapBtnY = strapCy - strapR;
     const strapRect = { x: strapBtnX, y: strapBtnY, w: strapR * 2, h: strapR * 2 };
-    const repairBtnW = vm.s(158);
-    const repairBtnX = vm.stageLeft + vm.s(10);
-    const repairBtnY = strapBtnY - vm.s(40);
-    const repairRect = { x: repairBtnX, y: repairBtnY, w: repairBtnW, h: vm.s(32) };
+    const repairR = vm.s(30);
+    const repairCx = strapCx;
+    const repairCy = strapCy - vm.s(78);
+    const repairBtnX = repairCx - repairR;
+    const repairBtnY = repairCy - repairR;
+    const repairRect = { x: repairBtnX, y: repairBtnY, w: repairR * 2, h: repairR * 2 };
     const reviveW = Math.min(vm.stageWidth - vm.s(28), vm.s(315));
     const reviveH = vm.s(210);
     const reviveX = vm.cx - reviveW * 0.5;
@@ -6087,6 +6089,9 @@ export class GameCore {
       strapRect,
       repairBtnX,
       repairBtnY,
+      repairCx,
+      repairCy,
+      repairR,
       repairRect,
       reviveX,
       reviveY,
@@ -15970,16 +15975,15 @@ export class GameCore {
     }
 
     if (this.departCountdown <= 0 && this.repairOfferTimer > 0 && !this.repairAdUsed && !this.reviveOfferActive) {
-      const rr = dl.repairRect;
       const pulse = platform.getReducedMotion() ? 0.5 : 0.5 + 0.5 * Math.sin(this.visualTime * 6);
       ctx.save();
       ctx.strokeStyle = `rgba(250, 204, 21, ${0.45 + pulse * 0.55})`;
       ctx.lineWidth = dl.lw(2.5);
       ctx.beginPath();
-      ctx.roundRect(rr.x - dl.s(2), rr.y - dl.s(2), rr.w + dl.s(4), rr.h + dl.s(4), rr.h * 0.5);
+      ctx.arc(dl.repairCx, dl.repairCy, dl.repairR + dl.s(4), 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
-      ResourceManager.drawCandyButton(ctx, rr.x, rr.y, rr.w, rr.h, '🎬 紧急救援 (+10s)', 'gold', dl.font(11.5, 9), false);
+      drawRoundBtn(dl.repairCx, dl.repairCy, dl.repairR, '救援', '+10s', '#F59E0B', false);
     }
 
     if (showControls) {

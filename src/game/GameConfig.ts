@@ -98,10 +98,10 @@ export interface BoxUpgrade {
 }
 
 export const BOX_UPGRADES: BoxUpgrade[] = [
-  { id: 'b0', name: '标准货架 (2宽×5高)', sideSlots: 0, cols: 2, rows: 5, towerWidth: 2, towerHeight: 5, price: 0, desc: '两格宽、五格高的基础货架，先学会把重的放低。' },
-  { id: 'b1', name: '加高货架 (2宽×6高)', sideSlots: 0, cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 300, desc: '高度 +1，能多叠一件长件或两件小件。' },
-  { id: 'b2', name: '宽体货架 (3宽×6高)', sideSlots: 1, cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 800, desc: '宽度 +1，解锁 1 个侧挂位：吉他/长件可挂在货架侧边。' },
-  { id: 'b3', name: '单王巨无霸 (3宽×7高)', sideSlots: 2, cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1800, desc: '三宽七高旗舰货架，解锁 2 个侧挂位，装得最多也最容易倒。' },
+  { id: 'b0', name: '标准货架 (2宽×5高)', sideSlots: 0, cols: 2, rows: 5, towerWidth: 2, towerHeight: 5, price: 0, desc: '标准两宽五高货架，先练好重件放底。' },
+  { id: 'b1', name: '加高货架 (2宽×6高)', sideSlots: 0, cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 300, desc: '高度 +1，可多叠一件长件或两件小件。' },
+  { id: 'b2', name: '宽体货架 (3宽×6高)', sideSlots: 1, cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 800, desc: '宽度 +1，解锁 1 侧挂位可挂吉他长件。' },
+  { id: 'b3', name: '单王巨无霸 (3宽×7高)', sideSlots: 1, cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1800, desc: '三宽七高旗舰架，配 1 侧挂位最能装。' },
 ];
 
 export type VehicleClass = 'scooter' | 'trike' | 'truck';
@@ -128,13 +128,13 @@ export interface VehicleUpgrade {
 }
 
 export const VEHICLE_UPGRADES: VehicleUpgrade[] = [
-  { id: 'v0', name: '老街小黄驴', speedMult: 1.0, color: '#FFE833', accentColor: '#FF6B1A', price: 0, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 1, desc: '高明度亮黄经典电驴，走街串巷最醒目。' },
-  { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356' , price: 250, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 0.95, desc: '轻盈灵活，速度 +12%，解锁 1 个车头挂钩（奶茶/小件/临时单）。' },
-  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 700, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.95, windVulnerability: 0.9, desc: '双弹簧减震，速度 +24%，抗风更好；保留车头挂钩。' },
-  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1600, frontSlots: 2, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.92, windVulnerability: 0.85, desc: '速度 +38%，解锁 2 个车头挂钩；又稳又能挂。' },
-  { id: 'v4', name: '老街三轮车', speedMult: 0.9, color: '#8BAE7A', accentColor: '#4F6B43', price: 2600, frontSlots: 0, bedCapacity: 2, vehicleClass: 'trike', turnRadiusMult: 1.25, windVulnerability: 0.7, desc: '多出 2 个车斗位，大件/重件不占塔高；转弯更慢，但风里更稳。' },
-  { id: 'v6', name: '十五街坊·联名款', speedMult: 1.5, color: '#F5C542', accentColor: '#B91C1C', price: 0, frontSlots: 2, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.9, windVulnerability: 0.8, requiredFiveHearts: 15, desc: '15 位街坊全部 5 心解锁的纪念座驾。速度 ×1.5，2 个车头挂钩，车身带街坊联名铭牌。' },
-  { id: 'v5', name: '微型小货车', speedMult: 0.82, color: '#C9A227', accentColor: '#7A5C12', price: 4200, frontSlots: 0, bedCapacity: 4, vehicleClass: 'truck', turnRadiusMult: 1.45, windVulnerability: 0.6, desc: '4 个车斗位，最能装；车速慢、掉头难，适合稳扎稳打。' },
+  { id: 'v0', name: '老街小黄驴', speedMult: 1.0, color: '#FFE833', accentColor: '#FF6B1A', price: 0, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 1, desc: '亮黄经典电驴，走街串巷最轻快醒目。' },
+  { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356' , price: 350, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 0.95, desc: '轻盈灵巧，极速 +12%，绕障更跟手。' },
+  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 900, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.95, windVulnerability: 0.9, desc: '双弹簧减震，+24% 极速配 1 个挂钩。' },
+  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1800, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.92, windVulnerability: 0.85, desc: '极速 +38% 且更抗风，带 1 个挂钩。' },
+  { id: 'v4', name: '老街三轮车', speedMult: 0.9, color: '#8BAE7A', accentColor: '#4F6B43', price: 2400, frontSlots: 0, bedCapacity: 1, vehicleClass: 'trike', turnRadiusMult: 1.25, windVulnerability: 0.7, desc: '配 1 个车斗放重件，慢弯但迎风更稳。' },
+  { id: 'v6', name: '十五街坊·联名款', speedMult: 1.5, color: '#F5C542', accentColor: '#B91C1C', price: 0, frontSlots: 2, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.9, windVulnerability: 0.8, requiredFiveHearts: 15, desc: '15 位街坊满心解锁，极速 ×1.5 双挂钩。' },
+  { id: 'v5', name: '微型小货车', speedMult: 0.82, color: '#C9A227', accentColor: '#7A5C12', price: 3600, frontSlots: 0, bedCapacity: 2, vehicleClass: 'truck', turnRadiusMult: 1.45, windVulnerability: 0.6, desc: '配 2 个车斗装大件，容错高适合稳扎稳打。' },
 ];
 
 export type MountSlotId = 'front_hook' | 'side_left' | 'side_right' | 'bed';
@@ -202,11 +202,11 @@ export interface ScooterSkin {
 }
 
 export const SCOOTER_SKINS: ScooterSkin[] = [
-  { id: 's0', name: '原厂黄', desc: '保留当前座驾原色，老街最经典的小黄驴。', price: 0 },
+  { id: 's0', name: '原厂黄', desc: '保留座驾原厂配色，老街经典小黄驴。', price: 0 },
   {
     id: 's1',
     name: '老街红',
-    desc: '朱红车身 + 金色点缀，像一封会跑的红包。',
+    desc: '朱红车身搭金色点缀，像会跑的红包。',
     price: 600,
     bodyColor: '#E2452F',
     accentColor: '#FACC15',
@@ -214,7 +214,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   {
     id: 's2',
     name: '夜市霓虹',
-    desc: '青绿车身 + 霓虹粉，夜市里最亮的仔。',
+    desc: '青绿车身配霓虹粉，夜市里最靓的仔。',
     price: 1200,
     bodyColor: '#2FBF9B',
     accentColor: '#FF4FA3',
@@ -222,7 +222,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   {
     id: 's3',
     name: '赛博紫',
-    desc: '深紫车身 + 电光蓝，跑进 CBD 像一道霓虹。',
+    desc: '深紫车身配电光蓝，穿行 CBD 像道霓虹。',
     price: 2200,
     bodyColor: '#6D4AFF',
     accentColor: '#22D3EE',
@@ -230,7 +230,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   {
     id: 's4',
     name: '新春舞狮',
-    desc: '春节限定：朱红车身 + 狮头金，跑出年味。',
+    desc: '春节限定：朱红配狮头金，跑出浓浓年味。',
     price: 0,
     bodyColor: '#D92D20',
     accentColor: '#FDE047',
@@ -239,7 +239,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   {
     id: 's5',
     name: '桂月流金',
-    desc: '中秋限定：桂金车身 + 月白点缀，把月光送到家。',
+    desc: '中秋限定：桂金配月白，把团圆送到家。',
     price: 0,
     bodyColor: '#B45309',
     accentColor: '#FDE68A',
@@ -248,7 +248,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   {
     id: 's6',
     name: '雪夜青',
-    desc: '冬日限定：冰青车身 + 雪白点缀，冷风里最亮。',
+    desc: '冬日限定：冰青配雪白，寒风里也亮眼。',
     price: 0,
     bodyColor: '#2F6F8F',
     accentColor: '#E0F2FE',
@@ -257,7 +257,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   {
     id: 's7',
     name: '七日同行',
-    desc: '连续签到 7 天的限定涂装：暮色橙车身 + 电光蓝点缀。',
+    desc: '连签 7 天限定：暮色橙配电光蓝涂装。',
     price: 0,
     bodyColor: '#F97316',
     accentColor: '#22D3EE',
@@ -389,7 +389,7 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't0',
     name: '原木货架',
-    desc: '标准老街木架，米色绑带，最稳的经典。',
+    desc: '原木货架配米色绑带，经典稳重底座。',
     price: 0,
     platformColor: '#8B5A33',
     topColor: '#F6E6C8',
@@ -398,7 +398,7 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't1',
     name: '朱漆货塔',
-    desc: '朱红漆木 + 金色绑带，像老铺的招牌。',
+    desc: '朱红漆木搭金边角码，像老铺招牌。',
     price: 800,
     platformColor: '#9E3F2F',
     topColor: '#FFD8A8',
@@ -407,7 +407,7 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't2',
     name: '霓虹货塔',
-    desc: '深色货架 + 青色绑带，夜市里一眼认出。',
+    desc: '深色夜架配青粉灯带，夜市一眼认出。',
     price: 1500,
     platformColor: '#2C3A4A',
     topColor: '#7DE8D6',
@@ -416,7 +416,7 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't3',
     name: '赛博货塔',
-    desc: '紫黑货架 + 电光蓝，CBD 高架上的移动霓虹。',
+    desc: '紫黑赛博架配电光蓝边，高架移动霓虹。',
     price: 2600,
     platformColor: '#3B2A5A',
     topColor: '#B9A7FF',
@@ -425,7 +425,7 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't4',
     name: '年味货塔',
-    desc: '春节限定：朱红木架 + 鎏金绑带，年货堆成小山。',
+    desc: '春节限定：红灯笼祥云底座，年味十足。',
     price: 0,
     platformColor: '#8B1E1E',
     topColor: '#FDE68A',
@@ -435,7 +435,7 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't5',
     name: '月宫货塔',
-    desc: '中秋限定：深紫木架 + 月金小旗，像一座小月宫。',
+    desc: '中秋限定：满月桂枝纹底座，雅致团圆。',
     price: 0,
     platformColor: '#4C1D95',
     topColor: '#FDE68A',
@@ -445,7 +445,7 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't6',
     name: '雪松货塔',
-    desc: '冬日限定：墨绿木架 + 雪青绑带，冷风里也稳。',
+    desc: '冬日限定：积雪松枝底座，冷风里也稳。',
     price: 0,
     platformColor: '#14532D',
     topColor: '#D1FAE5',
@@ -465,10 +465,10 @@ export interface AccessoryUpgrade {
 }
 
 export const ACCESSORY_UPGRADES: AccessoryUpgrade[] = [
-  { id: 'a0', name: '基础帆布袋', freshBonusSec: 0, fragileExtraDurability: 0, hornCooldown: 1.2, price: 0, desc: '标准配置，鸣笛冷却 1.2 秒。' },
+  { id: 'a0', name: '基础帆布袋', freshBonusSec: 0, fragileExtraDurability: 0, hornCooldown: 1.2, price: 0, desc: '标准帆布袋配置，鸣笛冷却 1.2 秒。' },
   { id: 'a1', name: '冰袋保温层', freshBonusSec: 6, fragileExtraDurability: 0, hornCooldown: 1.2 , price: 350, desc: '生鲜奶茶保鲜倒计时额外 +6 秒。' },
-  { id: 'a2', name: '气泡防撞垫', freshBonusSec: 6, fragileExtraDurability: 1, hornCooldown: 1.0 , price: 900, desc: '生鲜 +6 秒，易碎耐久 +1，鸣笛冷却 1.0 秒。' },
-  { id: 'a3', name: '单王全能套装', freshBonusSec: 10, fragileExtraDurability: 1, hornCooldown: 0.8 , price: 1800, desc: '生鲜 +10 秒，易碎耐久 +1，鸣笛冷却降至 0.8 秒！' },
+  { id: 'a2', name: '气泡防撞垫', freshBonusSec: 6, fragileExtraDurability: 1, hornCooldown: 1.0 , price: 900, desc: '生鲜 +6 秒，易碎耐久 +1，鸣笛 1.0 秒。' },
+  { id: 'a3', name: '单王全能套装', freshBonusSec: 10, fragileExtraDurability: 1, hornCooldown: 0.8 , price: 1800, desc: '生鲜 +10 秒，易碎 +1，鸣笛仅 0.8 秒。' },
 ];
 
 export type NeighborId =

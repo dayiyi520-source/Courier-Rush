@@ -10,6 +10,7 @@ import {
   ACCESSORY_UPGRADES,
   SCOOTER_SKINS,
   TOWER_SKINS,
+  TowerSkin,
   BOX_UPGRADES,
   DISTRICT_THEMES,
   DistrictPhase,
@@ -4686,6 +4687,8 @@ export class GameCore {
   private isFestivalChallenge: boolean = false;
   private activeFestival: FestivalId | null = null;
   private festivalBestScore: number = 0;
+  private festivalClears: Record<string, number> = {};
+  private festivalBestStars: Record<string, number> = {};
   private challengeMode: ChallengeMode | null = null;
   private challengeBoardMode: ChallengeMode | null = null;
   private dailyRng: (() => number) | null = null;
@@ -5411,6 +5414,8 @@ export class GameCore {
     if (!this.unlockedTowerSkins.includes('t0')) this.unlockedTowerSkins.push('t0');
     this.festivalBestScore = platform.loadData('festivalBestScore', 0);
     this.festivalBadges = platform.loadData<string[]>('festivalBadges', []);
+    this.festivalClears = platform.loadData<Record<string, number>>('festivalClears', {});
+    this.festivalBestStars = platform.loadData<Record<string, number>>('festivalBestStars', {});
     this.catHijackCount = platform.loadData('catHijackCount', 1);
     this.tutorialSkipLevels = platform.loadData<number[]>('tutorialSkipLevels', []);
     this.failStreak = platform.loadData('failStreak', 0);
@@ -5509,6 +5514,8 @@ export class GameCore {
     platform.saveData('unlockedTowerSkins', this.unlockedTowerSkins);
     platform.saveData('festivalBestScore', this.festivalBestScore);
     platform.saveData('festivalBadges', this.festivalBadges);
+    platform.saveData('festivalClears', this.festivalClears);
+    platform.saveData('festivalBestStars', this.festivalBestStars);
     platform.saveData('catHijackCount', this.catHijackCount);
     platform.saveData('todayDate', this.todayDate);
     platform.saveData('todayEarnings', this.todayEarnings);
@@ -5570,6 +5577,27 @@ export class GameCore {
 
   private getTowerSkinName(): string {
     return this.getTowerSkin().name;
+  }
+
+  private getFestivalUnlockProgress(festivalId: FestivalId): {
+    clears: number;
+    bestStars: number;
+    towerUnlocked: boolean;
+    scooterUnlocked: boolean;
+  } {
+    const clears = this.festivalClears[festivalId] ?? 0;
+    const bestStars = this.festivalBestStars[festivalId] ?? 0;
+    const towerSkin = TOWER_SKINS.find((t) => t.festivalId === festivalId);
+    const scooterSkin = SCOOTER_SKINS.find((s) => s.festivalId === festivalId);
+    const towerUnlocked =
+      clears >= 2 ||
+      bestStars >= 2 ||
+      (!!towerSkin && this.unlockedTowerSkins.includes(towerSkin.id));
+    const scooterUnlocked =
+      clears >= 3 ||
+      bestStars >= 3 ||
+      (!!scooterSkin && this.unlockedSkins.includes(scooterSkin.id));
+    return { clears, bestStars, towerUnlocked, scooterUnlocked };
   }
 
   private getCurrentAccessory() {
@@ -6146,8 +6174,22 @@ export class GameCore {
       ResourceManager.drawText(ctx, warnText, x + w * 0.5, y + dl.s(29), w - dl.s(8));
     }
 
+    const cwSkin = this.getTowerSkin();
     const baseX = x + w * 0.5;
     const baseY = y + h - dl.s(14);
+    ctx.fillStyle = cwSkin.platformColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = dl.lw(1.2);
+    ctx.beginPath();
+    ctx.roundRect(baseX - dl.s(18), baseY + dl.s(1), dl.s(36), dl.s(5), dl.s(2));
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = cwSkin.accentColor;
+    ctx.fillRect(baseX - dl.s(15), baseY + dl.s(2), dl.s(30), dl.s(1.6));
+    if (cwSkin.id === 't6') {
+      ctx.fillStyle = '#F0FDF4';
+      ctx.fillRect(baseX - dl.s(16), baseY + dl.s(0.6), dl.s(32), dl.s(1.4));
+    }
     const shown = stack.slice(-6);
     let cursor = 0;
     shown.forEach((p, i) => {
@@ -13362,20 +13404,50 @@ export class GameCore {
           }
           track('festival_complete', { id: fest.id, reward: fest.rewardCoins });
         }
+        const prevClears = this.festivalClears[fest.id] ?? 0;
+        const prevStars = this.festivalBestStars[fest.id] ?? 0;
+        const nextClears = prevClears + 1;
+        const nextStars = Math.max(prevStars, this.runRating);
+        this.festivalClears[fest.id] = nextClears;
+        this.festivalBestStars[fest.id] = nextStars;
+        platform.saveData('festivalClears', this.festivalClears);
+        platform.saveData('festivalBestStars', this.festivalBestStars);
+
         const scooterSkin = SCOOTER_SKINS.find((s) => s.festivalId === fest.id);
         const towerSkin = TOWER_SKINS.find((t) => t.festivalId === fest.id);
-        let unlockedNew = false;
-        if (scooterSkin && !this.unlockedSkins.includes(scooterSkin.id)) {
-          this.unlockedSkins.push(scooterSkin.id);
-          unlockedNew = true;
-        }
-        if (towerSkin && !this.unlockedTowerSkins.includes(towerSkin.id)) {
+        let unlockedTowerNow = false;
+        let unlockedScooterNow = false;
+        if (towerSkin && (nextClears >= 2 || nextStars >= 2) && !this.unlockedTowerSkins.includes(towerSkin.id)) {
           this.unlockedTowerSkins.push(towerSkin.id);
-          unlockedNew = true;
+          unlockedTowerNow = true;
         }
-        if (unlockedNew) {
-          track('festival_skin_unlock', { id: fest.id });
-          this.showNotice(`🎉 解锁「${fest.name}」限定涂装！去车库装备`);
+        if (scooterSkin && (nextClears >= 3 || nextStars >= 3) && !this.unlockedSkins.includes(scooterSkin.id)) {
+          this.unlockedSkins.push(scooterSkin.id);
+          unlockedScooterNow = true;
+        }
+        if (unlockedTowerNow || unlockedScooterNow) {
+          track('festival_skin_unlock', {
+            id: fest.id,
+            tower: unlockedTowerNow,
+            scooter: unlockedScooterNow,
+            clears: nextClears,
+            stars: this.runRating,
+          });
+          if (unlockedTowerNow && unlockedScooterNow) {
+            this.showNotice(`🎉 解锁「${fest.name}」限定货塔与涂装！去车库装备`);
+          } else if (unlockedTowerNow) {
+            this.showNotice(
+              scooterSkin
+                ? `🎉 解锁「${fest.name}」限定货塔！累计3场或3★解锁涂装`
+                : `🎉 解锁「${fest.name}」限定货塔！去车库装备`
+            );
+          } else {
+            this.showNotice(`🎉 解锁「${fest.name}」限定涂装！去车库装备`);
+          }
+        } else if (towerSkin && !this.unlockedTowerSkins.includes(towerSkin.id)) {
+          this.showNotice(`🎉 ${fest.name}首通(${nextClears}/2场) · 再过1场或2★解锁货塔！`);
+        } else if (scooterSkin && !this.unlockedSkins.includes(scooterSkin.id)) {
+          this.showNotice(`🎉 ${fest.name}通关(${nextClears}/3场) · 再过${Math.max(1, 3 - nextClears)}场或3★解锁涂装！`);
         } else if (this.runFestivalReward > 0) {
           this.showNotice(`🎉 ${fest.name}完成，获得 ${fest.rewardCoins} 金币！`);
         }
@@ -13409,8 +13481,8 @@ export class GameCore {
       if (totalRun > this.festivalBestScore) {
         this.festivalBestScore = totalRun;
         platform.saveData('festivalBestScore', this.festivalBestScore);
-    platform.saveData('festivalBadges', this.festivalBadges);
       }
+      platform.saveData('festivalBadges', this.festivalBadges);
     }
 
     // Accumulate Real Today Stats for Daily King Leaderboard
@@ -14954,9 +15026,9 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Tabs (5 responsive tickets)
+      // Tabs (5 responsive tickets: cargo packing tabs first)
       if (y >= gl.tabY - gl.s(2) && y <= gl.tabY + gl.tabH + gl.s(2)) {
-        const tabKeys: GarageTab[] = ['box', 'vehicle', 'accessory', 'skin', 'tower'];
+        const tabKeys: GarageTab[] = ['box', 'tower', 'vehicle', 'accessory', 'skin'];
         for (let idx = 0; idx < tabKeys.length; idx++) {
           const tx = gl.tabStartX + idx * (gl.tabW + gl.tabGap);
           if (x >= tx && x <= tx + gl.tabW) {
@@ -15400,7 +15472,11 @@ export class GameCore {
         return;
       }
       if (skinDef?.festivalId && !this.unlockedSkins.includes(id)) {
-        this.showNotice(`完成「${getFestivalById(skinDef.festivalId)?.name ?? '节日'}」解锁限定涂装`);
+        const festName = getFestivalById(skinDef.festivalId)?.name ?? '节日';
+        const p = this.getFestivalUnlockProgress(skinDef.festivalId);
+        this.showNotice(
+          `通关「${festName}」3场或单局3★解锁涂装（当前 ${p.clears}/3 场 · 最高 ${p.bestStars}★）`
+        );
         return;
       }
       if (this.unlockedSkins.includes(id)) {
@@ -15421,7 +15497,11 @@ export class GameCore {
     } else {
       const towerDef = TOWER_SKINS.find((t) => t.id === id);
       if (towerDef?.festivalId && !this.unlockedTowerSkins.includes(id)) {
-        this.showNotice(`完成「${getFestivalById(towerDef.festivalId)?.name ?? '节日'}」解锁限定货塔`);
+        const festName = getFestivalById(towerDef.festivalId)?.name ?? '节日';
+        const p = this.getFestivalUnlockProgress(towerDef.festivalId);
+        this.showNotice(
+          `通关「${festName}」2场或单局2★解锁货塔（当前 ${p.clears}/2 场 · 最高 ${p.bestStars}★）`
+        );
         return;
       }
       if (this.unlockedTowerSkins.includes(id)) {
@@ -17686,6 +17766,356 @@ export class GameCore {
     // no-op until the guided steps are initialized
   }
 
+  private renderTowerSkinBayDecor(
+    ctx: CanvasRenderingContext2D,
+    towerSkin: TowerSkin,
+    bayX: number,
+    bayY: number,
+    bayW: number,
+    bayH: number,
+    bayR: number,
+    scale: number,
+    time: number
+  ): void {
+    if (towerSkin.id === 't0') return;
+    const s = (v: number) => v * scale;
+    const motion = platform.getReducedMotion() ? 0 : time;
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(bayX + s(2), bayY + s(2), bayW - s(4), bayH - s(4), Math.max(s(4), bayR - s(2)));
+    ctx.clip();
+
+    if (towerSkin.id === 't1') {
+      // 朱漆货塔：老铺金边角码 + 铜铆钉
+      ctx.strokeStyle = 'rgba(180, 83, 9, 0.34)';
+      ctx.lineWidth = s(2);
+      const pad = s(10);
+      const arm = s(18);
+      for (const [cx, cy, dx, dy] of [
+        [bayX + pad, bayY + pad, 1, 1],
+        [bayX + bayW - pad, bayY + pad, -1, 1],
+        [bayX + pad, bayY + bayH - pad, 1, -1],
+        [bayX + bayW - pad, bayY + bayH - pad, -1, -1],
+      ]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + dx * arm, cy);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(cx, cy + dy * arm);
+        ctx.stroke();
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath();
+        ctx.arc(cx + dx * s(5), cy + dy * s(5), s(2.1), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (towerSkin.id === 't2') {
+      // 霓虹货塔：夜市青粉暗角霓虹边
+      const grad = ctx.createLinearGradient(0, bayY + bayH * 0.68, 0, bayY + bayH);
+      grad.addColorStop(0, 'rgba(15, 23, 42, 0)');
+      grad.addColorStop(1, 'rgba(15, 23, 42, 0.14)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(bayX, bayY + bayH * 0.68, bayW, bayH * 0.32);
+
+      ctx.strokeStyle = 'rgba(6, 182, 212, 0.42)';
+      ctx.lineWidth = s(2.2);
+      ctx.beginPath();
+      ctx.moveTo(bayX + s(12), bayY + bayH - s(36));
+      ctx.lineTo(bayX + s(12), bayY + bayH - s(10));
+      ctx.lineTo(bayX + s(46), bayY + bayH - s(10));
+      ctx.moveTo(bayX + bayW - s(12), bayY + bayH - s(36));
+      ctx.lineTo(bayX + bayW - s(12), bayY + bayH - s(10));
+      ctx.lineTo(bayX + bayW - s(46), bayY + bayH - s(10));
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.45)';
+      ctx.fillRect(bayX + s(16), bayY + bayH - s(15), s(14), s(2.5));
+      ctx.fillRect(bayX + bayW - s(30), bayY + bayH - s(15), s(14), s(2.5));
+    } else if (towerSkin.id === 't3') {
+      // 赛博货塔：紫电光角标 + 边栏扫描刻度
+      const grad = ctx.createLinearGradient(0, bayY + bayH * 0.7, 0, bayY + bayH);
+      grad.addColorStop(0, 'rgba(59, 42, 90, 0)');
+      grad.addColorStop(1, 'rgba(59, 42, 90, 0.14)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(bayX, bayY + bayH * 0.7, bayW, bayH * 0.3);
+
+      ctx.strokeStyle = 'rgba(99, 102, 241, 0.45)';
+      ctx.lineWidth = s(1.8);
+      for (let i = 0; i < 4; i++) {
+        const ty = bayY + bayH - s(16) - i * s(6);
+        ctx.beginPath();
+        ctx.moveTo(bayX + s(11), ty);
+        ctx.lineTo(bayX + s(18 + (i % 2) * 5), ty);
+        ctx.moveTo(bayX + bayW - s(11), ty);
+        ctx.lineTo(bayX + bayW - s(18 + (i % 2) * 5), ty);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(bayX + s(10), bayY + bayH - s(10));
+      ctx.lineTo(bayX + s(32), bayY + bayH - s(10));
+      ctx.moveTo(bayX + bayW - s(10), bayY + bayH - s(10));
+      ctx.lineTo(bayX + bayW - s(32), bayY + bayH - s(10));
+      ctx.stroke();
+    } else if (towerSkin.id === 't4') {
+      // 年味货塔：喜庆红金边纹 + 底部双侧小灯笼 + 祥云底纹
+      const festGrad = ctx.createLinearGradient(0, bayY + bayH * 0.72, 0, bayY + bayH);
+      festGrad.addColorStop(0, 'rgba(185, 28, 28, 0)');
+      festGrad.addColorStop(1, 'rgba(220, 38, 38, 0.09)');
+      ctx.fillStyle = festGrad;
+      ctx.fillRect(bayX, bayY + bayH * 0.72, bayW, bayH * 0.28);
+
+      // Crimson-gold inner corner filigree
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.36)';
+      ctx.lineWidth = s(1.8);
+      for (const [cx, cy, dx, dy] of [
+        [bayX + s(9), bayY + bayH - s(9), 1, -1],
+        [bayX + bayW - s(9), bayY + bayH - s(9), -1, -1],
+      ]) {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy + dy * s(26));
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(cx + dx * s(34), cy);
+        ctx.stroke();
+      }
+
+      // Twin miniature red lanterns tucked cleanly at bottom-left and bottom-right corners
+      const sway = Math.sin(motion * 2.2) * 0.06;
+      const drawLantern = (lx: number, ly: number, phase: number) => {
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(sway * (phase > 0 ? 1 : -1));
+        ctx.strokeStyle = '#92400E';
+        ctx.lineWidth = s(1.2);
+        ctx.beginPath();
+        ctx.moveTo(0, -s(10));
+        ctx.lineTo(0, -s(4));
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(220, 38, 38, 0.85)';
+        ctx.strokeStyle = 'rgba(127, 29, 29, 0.75)';
+        ctx.lineWidth = s(1.1);
+        ctx.beginPath();
+        ctx.ellipse(0, s(4), s(8.5), s(7.5), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Gold ribs & caps
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+        ctx.lineWidth = s(0.9);
+        ctx.beginPath();
+        ctx.ellipse(0, s(4), s(4.2), s(7.2), 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#F59E0B';
+        ctx.fillRect(-s(4), -s(4), s(8), s(2.4));
+        ctx.fillRect(-s(3.5), s(10.5), s(7), s(2.2));
+        // Tassel strands
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
+        ctx.lineWidth = s(1.1);
+        ctx.beginPath();
+        ctx.moveTo(-s(1.6), s(12.5));
+        ctx.lineTo(-s(2.2), s(18));
+        ctx.moveTo(s(1.6), s(12.5));
+        ctx.lineTo(s(2.2), s(18));
+        ctx.stroke();
+        ctx.restore();
+      };
+      drawLantern(bayX + s(21), bayY + bayH - s(33), 1);
+      drawLantern(bayX + bayW - s(21), bayY + bayH - s(33), -1);
+
+      // Subtle auspicious cloud arches near lower flanks
+      ctx.strokeStyle = 'rgba(217, 119, 6, 0.28)';
+      ctx.lineWidth = s(1.4);
+      for (const side of [-1, 1]) {
+        const cx = side < 0 ? bayX + s(46) : bayX + bayW - s(46);
+        const cy = bayY + bayH - s(16);
+        ctx.beginPath();
+        ctx.arc(cx, cy, s(6), Math.PI, 0);
+        ctx.arc(cx + side * s(8), cy + s(1), s(4.5), Math.PI, 0);
+        ctx.stroke();
+      }
+    } else if (towerSkin.id === 't5') {
+      // 月宫货塔：右下角淡金满月 + 桂花枝 + 星点
+      const moonGrad = ctx.createLinearGradient(0, bayY + bayH * 0.72, 0, bayY + bayH);
+      moonGrad.addColorStop(0, 'rgba(76, 29, 149, 0)');
+      moonGrad.addColorStop(1, 'rgba(76, 29, 149, 0.11)');
+      ctx.fillStyle = moonGrad;
+      ctx.fillRect(bayX, bayY + bayH * 0.72, bayW, bayH * 0.28);
+
+      const mx = bayX + bayW - s(26);
+      const my = bayY + bayH - s(26);
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.36)';
+      ctx.strokeStyle = 'rgba(180, 83, 9, 0.32)';
+      ctx.lineWidth = s(1.2);
+      ctx.beginPath();
+      ctx.arc(mx, my, s(12), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Osmanthus branch & tiny golden blooms on bottom-left
+      ctx.strokeStyle = 'rgba(120, 53, 15, 0.32)';
+      ctx.lineWidth = s(1.3);
+      ctx.beginPath();
+      ctx.moveTo(bayX + s(11), bayY + bayH - s(12));
+      ctx.quadraticCurveTo(bayX + s(24), bayY + bayH - s(22), bayX + s(38), bayY + bayH - s(20));
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.68)';
+      for (const [bx, by] of [
+        [bayX + s(21), bayY + bayH - s(20)],
+        [bayX + s(29), bayY + bayH - s(23)],
+        [bayX + s(35), bayY + bayH - s(19)],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(bx, by, s(2.1), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Subtle 4-point star sparkles
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.45)';
+      for (const [sx, sy] of [
+        [bayX + s(20), bayY + bayH - s(34)],
+        [bayX + bayW - s(44), bayY + bayH - s(18)],
+      ]) {
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - s(3.5));
+        ctx.lineTo(sx + s(1.6), sy);
+        ctx.lineTo(sx, sy + s(3.5));
+        ctx.lineTo(sx - s(1.6), sy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (towerSkin.id === 't6') {
+      // 雪松货塔：松绿霜边 + 飘雪微粒 + 底雪雾
+      const snowGrad = ctx.createLinearGradient(0, bayY + bayH * 0.74, 0, bayY + bayH);
+      snowGrad.addColorStop(0, 'rgba(20, 83, 45, 0)');
+      snowGrad.addColorStop(1, 'rgba(20, 83, 45, 0.10)');
+      ctx.fillStyle = snowGrad;
+      ctx.fillRect(bayX, bayY + bayH * 0.74, bayW, bayH * 0.26);
+
+      const drawFlake = (fx: number, fy: number, r: number) => {
+        ctx.strokeStyle = 'rgba(14, 116, 144, 0.38)';
+        ctx.lineWidth = s(1.1);
+        for (let a = 0; a < 3; a++) {
+          const ang = (a * Math.PI) / 3 + motion * 0.2;
+          const dx = Math.cos(ang) * r;
+          const dy = Math.sin(ang) * r;
+          ctx.beginPath();
+          ctx.moveTo(fx - dx, fy - dy);
+          ctx.lineTo(fx + dx, fy + dy);
+          ctx.stroke();
+        }
+      };
+      drawFlake(bayX + s(22), bayY + bayH - s(24), s(5.5));
+      drawFlake(bayX + bayW - s(22), bayY + bayH - s(24), s(5.5));
+      drawFlake(bayX + s(36), bayY + bayH - s(38), s(3.5));
+      drawFlake(bayX + bayW - s(36), bayY + bayH - s(38), s(3.5));
+    }
+
+    ctx.restore();
+  }
+
+  private renderTowerSkinRackDetails(
+    ctx: CanvasRenderingContext2D,
+    towerSkin: TowerSkin,
+    centerX: number,
+    baseY: number,
+    platformW: number,
+    towerTopY: number,
+    bayX: number,
+    bayY: number,
+    bayW: number,
+    wingCardW: number,
+    unit: number,
+    scale: number,
+    isUncontrollable: boolean
+  ): void {
+    const s = (v: number) => v * scale;
+    const lw = (v: number) => Math.max(1, v * scale);
+    const beamLeft = centerX - platformW / 2 - s(12);
+    const beamW = platformW + s(24);
+    const beamY = baseY - s(10);
+
+    // Platform deck beam
+    ctx.fillStyle = towerSkin.platformColor;
+    ctx.strokeStyle = isUncontrollable ? '#DC2626' : INK;
+    ctx.lineWidth = lw(2.4);
+    ctx.beginPath();
+    ctx.roundRect(beamLeft, beamY, beamW, s(14), s(6));
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = towerSkin.topColor;
+    ctx.fillRect(centerX - platformW / 2 - s(8), baseY - s(7), platformW + s(16), s(4));
+
+    // Skin-specific rack beam craft
+    if (towerSkin.id === 't1') {
+      ctx.fillStyle = '#F59E0B';
+      ctx.fillRect(beamLeft + s(4), baseY - s(6), s(3), s(6));
+      ctx.fillRect(beamLeft + beamW - s(7), baseY - s(6), s(3), s(6));
+    } else if (towerSkin.id === 't2' || towerSkin.id === 't3') {
+      ctx.fillStyle = towerSkin.accentColor;
+      ctx.fillRect(beamLeft + s(8), baseY + s(1), beamW - s(16), s(2));
+    } else if (towerSkin.id === 't4') {
+      // Gold scroll end-caps + auspicious wave line
+      ctx.fillStyle = '#FDE047';
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = lw(1.1);
+      ctx.beginPath();
+      ctx.roundRect(beamLeft - s(2), beamY + s(2), s(6), s(10), s(3));
+      ctx.roundRect(beamLeft + beamW - s(4), beamY + s(2), s(6), s(10), s(3));
+      ctx.fill();
+      ctx.stroke();
+    } else if (towerSkin.id === 't5') {
+      // Moon-gold center crest
+      ctx.fillStyle = '#FDE68A';
+      ctx.beginPath();
+      ctx.arc(centerX, baseY - s(2.5), s(3), 0, Math.PI * 2);
+      ctx.fill();
+    } else if (towerSkin.id === 't6') {
+      // Crisp snow cap along top beam rim
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.roundRect(beamLeft + s(4), beamY - s(1.5), beamW - s(8), s(3.8), s(2));
+      ctx.fill();
+    }
+
+    // Cosmetic rack pennant — clamped cleanly below bay header & right wing gauge card
+    const flagX = centerX + platformW / 2 + s(10);
+    const flagMinY = Math.max(towerTopY + s(4), bayY + s(80));
+    const flagY = Math.max(flagMinY, baseY - this.packing.getTowerHeight() * unit - s(14));
+    const maxFlagW = Math.max(s(9), Math.min(s(17), bayX + bayW - wingCardW - s(16) - flagX));
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = lw(1.8);
+    ctx.beginPath();
+    ctx.moveTo(flagX, baseY - s(2));
+    ctx.lineTo(flagX, flagY);
+    ctx.stroke();
+
+    ctx.fillStyle = towerSkin.accentColor;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = lw(1.3);
+    ctx.beginPath();
+    if (towerSkin.id === 't4') {
+      // Swallowtail festive banner
+      ctx.moveTo(flagX, flagY);
+      ctx.lineTo(flagX + maxFlagW, flagY + s(1.5));
+      ctx.lineTo(flagX + maxFlagW * 0.72, flagY + s(6));
+      ctx.lineTo(flagX + maxFlagW, flagY + s(10.5));
+      ctx.lineTo(flagX, flagY + s(12));
+    } else {
+      ctx.moveTo(flagX, flagY);
+      ctx.lineTo(flagX + maxFlagW, flagY + s(4.5));
+      ctx.lineTo(flagX, flagY + s(11));
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    if (towerSkin.id === 't4' || towerSkin.id === 't5') {
+      ctx.fillStyle = towerSkin.id === 't4' ? '#DC2626' : '#FFFBEB';
+      ctx.beginPath();
+      ctx.arc(flagX + maxFlagW * 0.34, flagY + s(5.8), s(2), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   private renderPacking(ctx: CanvasRenderingContext2D): void {
     this.tutorialSkipHit = null;
     this.packingUnbindStrapRect = null;
@@ -18079,6 +18509,7 @@ export class GameCore {
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
+    this.renderTowerSkinBayDecor(ctx, towerSkin, bayX, bayY, bayW, bayH, bayR, pk.s(1), this.visualTime);
 
     // Bay header: title, rack size, terrain clearance badge.
     ctx.textBaseline = 'middle';
@@ -18797,38 +19228,22 @@ export class GameCore {
     ctx.textBaseline = 'middle';
     ResourceManager.drawText(ctx, plateLabel, centerX, baseY + pk.s(1));
 
-    // Sprung chassis platform deck beam
-    ctx.fillStyle = towerSkin.platformColor;
-    ctx.strokeStyle = rigPhys.handlingTier === 'uncontrollable' ? '#DC2626' : INK;
-    ctx.lineWidth = pk.lw(2.4);
-    ctx.beginPath();
-    ctx.roundRect(centerX - platformW / 2 - pk.s(12), baseY - pk.s(10), platformW + pk.s(24), pk.s(14), pk.s(6));
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = towerSkin.topColor;
-    ctx.fillRect(centerX - platformW / 2 - pk.s(8), baseY - pk.s(7), platformW + pk.s(16), pk.s(4));
-
-    // Cosmetic rack pennant — clamped cleanly below bay header & right wing gauge card
-    const flagX = centerX + platformW / 2 + pk.s(10);
-    const flagMinY = Math.max(towerTopY + pk.s(4), bayY + pk.s(80));
-    const flagY = Math.max(flagMinY, baseY - this.packing.getTowerHeight() * unit - pk.s(14));
-    const maxFlagW = Math.max(pk.s(9), Math.min(pk.s(16), bayX + bayW - wingCardW - pk.s(16) - flagX));
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = pk.lw(1.8);
-    ctx.beginPath();
-    ctx.moveTo(flagX, baseY - pk.s(2));
-    ctx.lineTo(flagX, flagY);
-    ctx.stroke();
-    ctx.fillStyle = towerSkin.accentColor;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = pk.lw(1.3);
-    ctx.beginPath();
-    ctx.moveTo(flagX, flagY);
-    ctx.lineTo(flagX + maxFlagW, flagY + pk.s(4.5));
-    ctx.lineTo(flagX, flagY + pk.s(11));
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+    // Sprung chassis platform deck beam + themed tower skin rack details
+    this.renderTowerSkinRackDetails(
+      ctx,
+      towerSkin,
+      centerX,
+      baseY,
+      platformW,
+      towerTopY,
+      bayX,
+      bayY,
+      bayW,
+      wingCardW,
+      unit,
+      pk.s(1),
+      rigPhys.handlingTier === 'uncontrollable'
+    );
 
     // Visual Mount Cargo on Loading Bay (moves with tilted chassis!)
     const bayMounts = this.packing.mounts;
@@ -25075,10 +25490,10 @@ export class GameCore {
 
     const tabs: { key: GarageTab; label: string; tag: string }[] = [
       { key: 'box', label: '货箱', tag: 'BOX' },
+      { key: 'tower', label: '货塔', tag: 'RACK' },
       { key: 'vehicle', label: '座驾', tag: 'FLEET' },
       { key: 'accessory', label: '保温', tag: 'GEAR' },
       { key: 'skin', label: '涂装', tag: 'PAINT' },
-      { key: 'tower', label: '货塔', tag: 'RACK' },
     ];
     tabs.forEach((t, i) => {
       const tx = gl.tabStartX + i * (gl.tabW + gl.tabGap);
@@ -25166,36 +25581,52 @@ export class GameCore {
             vehicleId: v.id,
           }))
         : this.garageTab === 'skin'
-        ? SCOOTER_SKINS.map((s) => ({
-            id: s.id,
-            name: s.name,
-            desc: s.desc,
-            price: s.price,
-            equipped: this.currentSkinId === s.id,
-            unlocked: this.unlockedSkins.includes(s.id),
-            categoryTag: 'PAINT JOB',
-            specText: s.festivalId ? '节日限定' : '纯外观',
-            swatchColor: s.bodyColor ?? activeVehicle.color,
-            swatchAccent: s.accentColor ?? activeVehicle.accentColor,
-            festivalId: s.festivalId,
-            festivalName: s.festivalId ? getFestivalById(s.festivalId)?.name : undefined,
-            streakLocked: !!s.streakReward && !this.unlockedSkins.includes(s.id),
-          }))
+        ? SCOOTER_SKINS.map((s) => {
+            const unlocked = this.unlockedSkins.includes(s.id);
+            const festProg = s.festivalId ? this.getFestivalUnlockProgress(s.festivalId) : null;
+            return {
+              id: s.id,
+              name: s.name,
+              desc: s.desc,
+              price: s.price,
+              equipped: this.currentSkinId === s.id,
+              unlocked,
+              categoryTag: 'PAINT JOB',
+              specText: s.festivalId ? '节日限定' : '纯外观',
+              swatchColor: s.bodyColor ?? activeVehicle.color,
+              swatchAccent: s.accentColor ?? activeVehicle.accentColor,
+              festivalId: s.festivalId,
+              festivalName: s.festivalId ? getFestivalById(s.festivalId)?.name : undefined,
+              streakLocked: !!s.streakReward && !unlocked,
+              requirementText:
+                s.festivalId && !unlocked && festProg
+                  ? `通3场或3★(${festProg.clears}/3)`
+                  : undefined,
+            };
+          })
         : this.garageTab === 'tower'
-        ? TOWER_SKINS.map((t) => ({
-            id: t.id,
-            name: t.name,
-            desc: t.desc,
-            price: t.price,
-            equipped: this.currentTowerSkinId === t.id,
-            unlocked: this.unlockedTowerSkins.includes(t.id),
-            categoryTag: 'RACK PAINT',
-            specText: t.festivalId ? '节日限定' : '纯外观',
-            swatchColor: t.platformColor,
-            swatchAccent: t.topColor,
-            festivalId: t.festivalId,
-            festivalName: t.festivalId ? getFestivalById(t.festivalId)?.name : undefined,
-          }))
+        ? TOWER_SKINS.map((t) => {
+            const unlocked = this.unlockedTowerSkins.includes(t.id);
+            const festProg = t.festivalId ? this.getFestivalUnlockProgress(t.festivalId) : null;
+            return {
+              id: t.id,
+              name: t.name,
+              desc: t.desc,
+              price: t.price,
+              equipped: this.currentTowerSkinId === t.id,
+              unlocked,
+              categoryTag: 'RACK PAINT',
+              specText: t.festivalId ? '节日限定' : '纯外观',
+              swatchColor: t.platformColor,
+              swatchAccent: t.topColor,
+              festivalId: t.festivalId,
+              festivalName: t.festivalId ? getFestivalById(t.festivalId)?.name : undefined,
+              requirementText:
+                t.festivalId && !unlocked && festProg
+                  ? `通2场或2★(${festProg.clears}/2)`
+                  : undefined,
+            };
+          })
         : ACCESSORY_UPGRADES.map((a) => ({
             id: a.id,
             name: a.name,
@@ -25354,12 +25785,35 @@ export class GameCore {
       ResourceManager.drawText(ctx, item.name, titleX, iy + gl.s(38), stubX - titleX - gl.s(8));
 
       ctx.fillStyle = '#6B4F35';
-      ctx.font = `${gl.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      const line1 = item.desc.slice(0, 16);
-      const line2 = item.desc.slice(16);
-      ResourceManager.drawText(ctx, line1, cardX + gl.s(12), iy + gl.s(61), stubX - cardX - gl.s(16));
-      if (line2 && cardH > gl.s(80)) {
-        ResourceManager.drawText(ctx, line2, cardX + gl.s(12), iy + gl.s(78), stubX - cardX - gl.s(16));
+      ctx.font = `${gl.font(11, 9.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const maxDescW = Math.max(gl.s(80), stubX - cardX - gl.s(20));
+      let splitAt = item.desc.length;
+      if (ctx.measureText(item.desc).width > maxDescW) {
+        let acc = '';
+        for (let ci = 0; ci < item.desc.length; ci++) {
+          const ch = item.desc[ci];
+          if (ctx.measureText(acc + ch).width > maxDescW) {
+            splitAt = ci;
+            break;
+          }
+          acc += ch;
+        }
+        // Avoid splitting inside ASCII numbers/words (e.g. "1.5") or starting line 2 with punctuation
+        while (
+          splitAt > 1 &&
+          (/[0-9A-Za-z.%×+]/.test(item.desc[splitAt - 1]) && /[0-9A-Za-z.%×+]/.test(item.desc[splitAt]))
+        ) {
+          splitAt--;
+        }
+        if (splitAt > 2 && /[，。、！？」）】]/.test(item.desc[splitAt])) {
+          splitAt--;
+        }
+      }
+      const line1 = item.desc.slice(0, splitAt).trim();
+      const line2 = item.desc.slice(splitAt).trim();
+      ResourceManager.drawText(ctx, line1, cardX + gl.s(12), iy + gl.s(60), maxDescW);
+      if (line2 && cardH > gl.s(78)) {
+        ResourceManager.drawText(ctx, line2, cardX + gl.s(12), iy + gl.s(76), maxDescW);
       }
 
       const stampX = stubX + gl.s(6);
@@ -25412,7 +25866,7 @@ export class GameCore {
         : streakLocked
         ? '连续签到 7 天'
         : festivalLocked
-        ? `完成${item.festivalName ?? '节日'}`
+        ? item.requirementText ?? `完成${item.festivalName ?? '节日'}`
         : affordable
         ? '点击改装'
         : '金币不足';
@@ -25433,7 +25887,8 @@ export class GameCore {
 
       ctx.fillStyle = item.equipped ? '#166534' : '#78553A';
       ctx.font = `bold ${gl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, subLabel, stampX + stampWdt * 0.5, stampY + stampHgt * 0.74);
+      ctx.textAlign = 'center';
+      ResourceManager.drawText(ctx, subLabel, stampX + stampWdt * 0.5, stampY + stampHgt * 0.74, stampWdt - gl.s(6));
     });
 
     if (pageCount > 1) {
@@ -26842,6 +27297,18 @@ export class GameCore {
       er.y + fl.s(94),
       er.w - fl.s(28)
     );
+    if (active) {
+      const fProg = this.getFestivalUnlockProgress(active.id);
+      const hasTower = TOWER_SKINS.some((t) => t.festivalId === active.id);
+      const hasScooter = SCOOTER_SKINS.some((s) => s.festivalId === active.id);
+      const progLine =
+        hasTower && hasScooter
+          ? `货塔 ${fProg.towerUnlocked ? '✓已解锁' : `${fProg.clears}/2场或2★`} · 涂装 ${fProg.scooterUnlocked ? '✓已解锁' : `${fProg.clears}/3场或3★`}`
+          : `累计通关 ${fProg.clears} 场 · 最高 ${fProg.bestStars > 0 ? `${fProg.bestStars}★` : '待首通'}`;
+      ctx.fillStyle = '#B45309';
+      ctx.font = `bold ${fl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, progLine, er.x + fl.s(14), er.y + fl.s(112), er.w - fl.s(28));
+    }
     ResourceManager.drawCandyButton(
       ctx,
       fl.eventCta.x,

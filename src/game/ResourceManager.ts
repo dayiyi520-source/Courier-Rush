@@ -2919,8 +2919,8 @@ export class ResourceManager {
         ResourceManager.drawText(ctx, '15', -32, 1.5);
       }
 
-      // Front handlebar hook parcels (v1, v2, v3, v6)
-      if (vehicleId === 'v1' || vehicleId === 'v2' || vehicleId === 'v3' || isFlagship) {
+      // Front handlebar hook parcels (v2, v3, v6)
+      if (vehicleId === 'v2' || vehicleId === 'v3' || isFlagship) {
         const hookSwing = Math.sin(time * 3.4) * 0.08;
         ctx.save();
         ctx.translate(-35, -1);
@@ -2932,7 +2932,7 @@ export class ResourceManager {
         ctx.roundRect(-5, 0, 10, 11, 2.5);
         ctx.fill();
         ctx.stroke();
-        if (vehicleId === 'v3' || isFlagship) {
+        if (isFlagship) {
           ctx.fillStyle = '#F59E0B';
           ctx.beginPath();
           ctx.roundRect(2, 3, 9, 9, 2);

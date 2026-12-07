@@ -373,6 +373,243 @@ export const FESTIVALS: FestivalDef[] = [
   },
 ];
 
+export type CityId = 'sh' | 'bj' | 'gz' | 'sz' | 'cd' | 'cq' | 'hz' | 'wh';
+
+export interface CityZoneDef {
+  id: CityId;
+  name: string;
+  shortName: string;
+  platePrefix: string;
+  slogan: string;
+  color: string;
+  accentColor: string;
+  bgTint: string;
+  borderColor: string;
+  weather: WeatherType;
+  specialtyDesc: string;
+  parcelNames: Partial<Record<ParcelType, string>>;
+  rankTitles: [string, string, string];
+  baseDailyHeat: number;
+  baseRiders: number;
+}
+
+export const CITY_ZONES: CityZoneDef[] = [
+  {
+    id: 'sh',
+    name: '魔都弄堂',
+    shortName: '上海',
+    platePrefix: '沪A',
+    slogan: '梧桐窄巷急转，外滩霓虹竞速',
+    color: '#D92D20',
+    accentColor: '#FDE047',
+    bgTint: '#FEE2E2',
+    borderColor: '#DC2626',
+    weather: 'rush_hour',
+    specialtyDesc: '沪上生煎包 · 大闸蟹礼盒 · 手冲冰咖',
+    parcelNames: {
+      normal: '沪上生煎包',
+      fresh: '外滩手冲冰咖',
+      fragile: '阳澄大闸蟹盒',
+      long: '腔调黑胶长盒',
+      fan: '洋房复古留声机',
+    },
+    rankTitles: ['弄堂快马', '外滩飞骑', '沪上单王'],
+    baseDailyHeat: 24800,
+    baseRiders: 186,
+  },
+  {
+    id: 'bj',
+    name: '京城胡同',
+    shortName: '北京',
+    platePrefix: '京A',
+    slogan: '红墙胡同穿行，晚风劲吹稳塔',
+    color: '#B91C1C',
+    accentColor: '#FACC15',
+    bgTint: '#FEF3C7',
+    borderColor: '#B45309',
+    weather: 'gale',
+    specialtyDesc: '铜锅涮肉箱 · 京味点心匣 · 茉莉冷泡',
+    parcelNames: {
+      normal: '胡同卤煮食盒',
+      fresh: '北冰洋冰汽水',
+      fragile: '京八件点心匣',
+      long: '糖葫芦大竹签架',
+      fan: '紫铜景泰蓝火锅',
+    },
+    rankTitles: ['胡同串子', '二环疾风', '京城镖头'],
+    baseDailyHeat: 23900,
+    baseRiders: 174,
+  },
+  {
+    id: 'gz',
+    name: '羊城骑楼',
+    shortName: '广州',
+    platePrefix: '粤A',
+    slogan: '骑楼骤雨穿梭，早茶靓汤必达',
+    color: '#059669',
+    accentColor: '#FCD34D',
+    bgTint: '#D1FAE5',
+    borderColor: '#047857',
+    weather: 'rainy',
+    specialtyDesc: '广式虾饺皇 · 老火靓汤盅 · 冻柠茶',
+    parcelNames: {
+      normal: '烧腊双拼饭盒',
+      fresh: '手打暴打冻柠茶',
+      fragile: '虾饺皇点心笼',
+      long: '醒狮彩扎长旗',
+      fan: '广彩紫砂老火煲',
+    },
+    rankTitles: ['骑楼靓仔', '珠江飞鸿', '羊城茶王'],
+    baseDailyHeat: 23100,
+    baseRiders: 168,
+  },
+  {
+    id: 'sz',
+    name: '鹏城科技园',
+    shortName: '深圳',
+    platePrefix: '粤B',
+    slogan: '高新写字楼群，深夜代码补给',
+    color: '#2563EB',
+    accentColor: '#22D3EE',
+    bgTint: '#DBEAFE',
+    borderColor: '#1D4ED8',
+    weather: 'dusk',
+    specialtyDesc: '加班冰美式 · 开发板套件 · 椰子鸡锅',
+    parcelNames: {
+      normal: '华强北芯片盒',
+      fresh: '科技园三倍冰美式',
+      fragile: '原汤椰子鸡汤煲',
+      long: '无人机碳纤机臂',
+      fan: '双屏工学显示器',
+    },
+    rankTitles: ['南山极客骑', '深南闪电', '鹏城满单王'],
+    baseDailyHeat: 24400,
+    baseRiders: 182,
+  },
+  {
+    id: 'cd',
+    name: '蓉城宽窄巷',
+    shortName: '成都',
+    platePrefix: '川A',
+    slogan: '茶香麻辣满巷，巴适准点不撒',
+    color: '#EA580C',
+    accentColor: '#FDE047',
+    bgTint: '#FFEDD5',
+    borderColor: '#C2410C',
+    weather: 'sunny',
+    specialtyDesc: '牛油火锅底料 · 盖碗竹叶青 · 熊猫甜品',
+    parcelNames: {
+      normal: '手工牛油老底料',
+      fresh: '冰镇红糖冰粉',
+      fragile: '熊猫青团礼盒',
+      long: '长嘴铜茶壶套件',
+      fan: '红汤麻辣九宫锅',
+    },
+    rankTitles: ['宽窄巴适骑', '锦官追风手', '蓉城麻辣王'],
+    baseDailyHeat: 22600,
+    baseRiders: 162,
+  },
+  {
+    id: 'cq',
+    name: '山城十八梯',
+    shortName: '重庆',
+    platePrefix: '渝A',
+    slogan: '8D魔幻坡坎，立交重装压弯',
+    color: '#DC2626',
+    accentColor: '#FB923C',
+    bgTint: '#FEE2E2',
+    borderColor: '#B91C1C',
+    weather: 'dusk',
+    specialtyDesc: '九宫格毛肚箱 · 重庆小面 · 冰汤圆',
+    parcelNames: {
+      normal: '红油重庆小面盒',
+      fresh: '山城桂花冰汤圆',
+      fragile: '空运鲜毛肚冰盒',
+      long: '洪崖洞霓虹灯牌',
+      fan: '山城双层鸳鸯铜锅',
+    },
+    rankTitles: ['梯坎轻骑', '嘉陵压弯王', '8D山城车神'],
+    baseDailyHeat: 23500,
+    baseRiders: 171,
+  },
+  {
+    id: 'hz',
+    name: '杭城西子坊',
+    shortName: '杭州',
+    platePrefix: '浙A',
+    slogan: '烟雨长桥石板，茶香电商快线',
+    color: '#0D9488',
+    accentColor: '#A7F3D0',
+    bgTint: '#CCFBF1',
+    borderColor: '#0F766E',
+    weather: 'rainy',
+    specialtyDesc: '狮峰明前龙井 · 定胜糕礼盒 · 荷花酥',
+    parcelNames: {
+      normal: '片儿川热汤面盒',
+      fresh: '西湖龙井冷萃茶',
+      fragile: '荷花酥定胜糕盒',
+      long: '西湖绸伞长礼筒',
+      fan: '直播间补光灯箱',
+    },
+    rankTitles: ['断桥烟雨骑', '钱塘弄潮儿', '杭城金牌镖'],
+    baseDailyHeat: 22100,
+    baseRiders: 155,
+  },
+  {
+    id: 'wh',
+    name: '江城过早街',
+    shortName: '武汉',
+    platePrefix: '鄂A',
+    slogan: '跨江大桥迎风，热干面分秒必争',
+    color: '#D97706',
+    accentColor: '#FEF08A',
+    bgTint: '#FEF3C7',
+    borderColor: '#B45309',
+    weather: 'gale',
+    specialtyDesc: '芝麻热干面 · 莲藕排骨汤 · 绿豆冰沙',
+    parcelNames: {
+      normal: '过早全料热干面',
+      fresh: '桂花糊米酒冰饮',
+      fragile: '铫子莲藕排骨汤',
+      long: '黄鹤楼古风长轴',
+      fan: '卤味鸭脖全家桶箱',
+    },
+    rankTitles: ['过早先锋', '跨江追风骑', '江城九省单王'],
+    baseDailyHeat: 21800,
+    baseRiders: 149,
+  },
+];
+
+export function getCityZoneById(id?: string | null): CityZoneDef {
+  return CITY_ZONES.find((c) => c.id === id) ?? CITY_ZONES[0];
+}
+
+export const CITY_CONTRIBUTION_THRESHOLDS = [0, 300, 900];
+
+export function getCityCourierTitle(
+  cityId: CityId,
+  contribution: number
+): { tier: number; title: string; nextNeed: number | null; strapBonus: number } {
+  const zone = getCityZoneById(cityId);
+  if (contribution >= CITY_CONTRIBUTION_THRESHOLDS[2]) {
+    return { tier: 3, title: zone.rankTitles[2], nextNeed: null, strapBonus: 1 };
+  }
+  if (contribution >= CITY_CONTRIBUTION_THRESHOLDS[1]) {
+    return {
+      tier: 2,
+      title: zone.rankTitles[1],
+      nextNeed: CITY_CONTRIBUTION_THRESHOLDS[2] - contribution,
+      strapBonus: 0,
+    };
+  }
+  return {
+    tier: 1,
+    title: zone.rankTitles[0],
+    nextNeed: CITY_CONTRIBUTION_THRESHOLDS[1] - contribution,
+    strapBonus: 0,
+  };
+}
+
 export interface TowerSkin {
   id: string;
   name: string;

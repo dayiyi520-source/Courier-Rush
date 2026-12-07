@@ -12,12 +12,18 @@ import {
   TOWER_SKINS,
   TowerSkin,
   BOX_UPGRADES,
+  CITY_ZONES,
+  CityId,
+  CityZoneDef,
+  getCityZoneById,
+  getCityCourierTitle,
   DISTRICT_THEMES,
   DistrictPhase,
   GAME_CIRCLE_ENABLED,
   GAME_CIRCLE_OPENLINK,
   GAME_CIRCLE_USE_OPENLINK,
   FestivalId,
+  DistrictThemeId,
   DistrictThemeConfig,
   getComboMultiplier,
   getLevelConfig,
@@ -4683,7 +4689,7 @@ export class GameCore {
   public runParcelCount: number = 0;
   private towerPeakTypes: ParcelType[] = [];
 
-  // Festival challenge state
+  // Festival & City Courier League challenge state
   private isFestivalChallenge: boolean = false;
   private activeFestival: FestivalId | null = null;
   private festivalBestScore: number = 0;
@@ -4693,6 +4699,45 @@ export class GameCore {
   private challengeBoardMode: ChallengeMode | null = null;
   private dailyRng: (() => number) | null = null;
   public festivalBadges: string[] = [];
+  private riderCityId: CityId = 'sh';
+  private cityContribution: number = 0;
+  private cityLeagueBest: number = 0;
+  private cityLeagueClears: number = 0;
+  private cityLeagueStreak: number = 0;
+  private cityLeagueBestStreak: number = 0;
+  private selectedCityChallengeTier: 1 | 2 | 3 | null = null;
+  private runCityChallengeTier: 1 | 2 | 3 = 1;
+  private runCityLeagueReward: number = 0;
+  private cityEntryIntro: {
+    active: boolean;
+    elapsed: number;
+    hornPlayed: boolean;
+    startRect: { x: number; y: number; w: number; h: number };
+    closeRect: { x: number; y: number; w: number; h: number };
+    tierRects: { tier: 1 | 2 | 3; x: number; y: number; w: number; h: number }[];
+  } = {
+    active: false,
+    elapsed: 0,
+    hornPlayed: false,
+    startRect: { x: 0, y: 0, w: 0, h: 0 },
+    closeRect: { x: 0, y: 0, w: 0, h: 0 },
+    tierRects: [],
+  };
+  private cityTrackRollInTimer: number = 0;
+  private showCityPickerModal: boolean = false;
+  private lastCitySwitchWeek: string = '';
+  private pendingCitySwitchId: CityId | null = null;
+  private cityConfirmYesRect: { x: number; y: number; w: number; h: number } | null = null;
+  private cityConfirmNoRect: { x: number; y: number; w: number; h: number } | null = null;
+  private leaderboardViewTab: 'earnings' | 'tower' | 'city' = 'earnings';
+  private leaderboardSameCityOnly: boolean = false;
+  private profileCityBtnRect: { x: number; y: number; w: number; h: number } | null = null;
+  private profileBadgeBtnRect: { x: number; y: number; w: number; h: number } | null = null;
+  private equippedBadgeNeighborId: NeighborProfile['id'] | '' = '';
+  private medalCabinetPage: number = 0;
+  private medalTabRects: { page: number; x: number; y: number; w: number; h: number }[] = [];
+  private medalItemRects: { neighborId: NeighborProfile['id']; x: number; y: number; w: number; h: number }[] = [];
+  private codexBadgeEquipRect: { x: number; y: number; w: number; h: number } | null = null;
   private doorstep: {
     timer: number;
     maxTimer: number;
@@ -4735,7 +4780,12 @@ export class GameCore {
   private codexActionMode: NpcActionMode = 'auto';
   private showCodexStory: boolean = false;
   private showCodexFeedback: boolean = false;
+  private codexModalSubTab: 'story' | 'log' = 'story';
+  private codexSubTabRects: { tab: 'story' | 'log'; x: number; y: number; w: number; h: number }[] = [];
+  private codexGiftCtaRect: { x: number; y: number; w: number; h: number } | null = null;
   private codexQuestCtaRect: { x: number; y: number; w: number; h: number } | null = null;
+  private activeSpecialQuestNeighborId: NeighborProfile['id'] | null = null;
+  private dailySpecialQuestIdx: number = 0;
   private showMedalPanel: boolean = false;
   private endlessSharePrompt: boolean = false;
   private splashTimer: number = 1.35;
@@ -4919,7 +4969,7 @@ export class GameCore {
     platform.saveData('greetingSeen', false);
     if (this.isNeighborDailyQuestReady(pick)) {
       const qTitle = NEIGHBOR_PREFERENCE_CONFIGS[pick.id]?.specialRequest.title ?? '特别需求';
-      this.showNotice(`★ ${pick.name} 发布了今日特需「${qTitle}」，去图鉴接单！`);
+      this.showNotice(`★ ${pick.name} 发布了今日特需「${qTitle}」，去【每日挑战】接单！`);
     } else {
       this.showNotice(`${pick.name} 跟你打了招呼，去图鉴看看`);
     }
@@ -4970,17 +5020,83 @@ export class GameCore {
     return { ready, completedToday, unlockedTotal, badgesCollected };
   }
 
+  /** Returns the currently equipped neighbor Special Request medal title (or auto-equips the first unlocked one). */
+  private getEquippedBadgeTitle(): string | null {
+    if (this.equippedBadgeNeighborId) {
+      const equippedNb = this.neighbors.find((n) => n.id === this.equippedBadgeNeighborId);
+      if (equippedNb && (equippedNb.specialQuestDoneCount ?? 0) > 0) {
+        return NEIGHBOR_PREFERENCE_CONFIGS[equippedNb.id]?.specialRequest.badgeTitle ?? null;
+      }
+    }
+    const firstUnlocked = this.neighbors.find((n) => (n.specialQuestDoneCount ?? 0) > 0);
+    if (firstUnlocked) {
+      this.equippedBadgeNeighborId = firstUnlocked.id;
+      return NEIGHBOR_PREFERENCE_CONFIGS[firstUnlocked.id]?.specialRequest.badgeTitle ?? null;
+    }
+    return null;
+  }
+
+  /** True when the player has not yet switched their home city warzone during the current ISO week. */
+  private canSwitchCityThisWeek(): boolean {
+    return this.lastCitySwitchWeek !== this.getWeekKey();
+  }
+
+  /** Equips an unlocked neighbor Special Request medal, or shows its unlock requirement if locked. */
+  private equipNeighborBadge(neighborId: NeighborProfile['id']): void {
+    const nb = this.neighbors.find((n) => n.id === neighborId);
+    const prefCfg = NEIGHBOR_PREFERENCE_CONFIGS[neighborId];
+    if (!nb || !prefCfg) return;
+    const badgeTitle = prefCfg.specialRequest.badgeTitle;
+    if ((nb.specialQuestDoneCount ?? 0) <= 0) {
+      platform.playSound('tap');
+      this.showNotice(`完成「${nb.name}」的特需专送即可解锁勋章「${badgeTitle}」`);
+      return;
+    }
+    this.equippedBadgeNeighborId = neighborId;
+    this.saveProgress();
+    platform.playSound('upgrade');
+    this.showNotice(`🏅 已佩戴勋章「${badgeTitle}」！`);
+  }
+
   private recordNeighborFeedback(nb: NeighborProfile, entry: NeighborFeedbackEntry): void {
     const existing = Array.isArray(nb.feedbackLog) ? nb.feedbackLog : [];
     nb.feedbackLog = [entry, ...existing].slice(0, 5);
   }
 
   private hasAnyCodexNotif(): boolean {
-    const greetingUnseen = this.getActiveGreetingNeighbor() !== null;
+    const greetingNb = this.getActiveGreetingNeighbor();
+    const greetingUnseen = greetingNb !== null && !this.isNeighborDailyQuestReady(greetingNb);
     return (
       greetingUnseen ||
-      this.neighbors.some((n) => this.neighborGiftClaimable(n) || this.isNeighborDailyQuestReady(n))
+      this.neighbors.some((n) => this.neighborGiftClaimable(n))
     );
+  }
+
+  /** True when Daily Challenge Hub has any pending sign-in, daily challenge, or neighbor Special Request quest. */
+  private hasDailyChallengeNotif(): boolean {
+    const signInPending = dailySystem.needsSignIn();
+    const dailyChallengePending =
+      this.maxUnlockedLevel >= 4 && !dailySystem.snapshot.challengeDone;
+    const specialQuestPending = this.neighbors.some((n) => this.isNeighborDailyQuestReady(n));
+    return signInPending || dailyChallengePending || specialQuestPending;
+  }
+
+  /** Launches a standalone Special Request delivery mission for the given neighbor (decoupled from main story levels). */
+  public startSpecialQuestMission(neighborId: NeighborProfile['id']): void {
+    const nb = this.neighbors.find((n) => n.id === neighborId);
+    if (!nb || !this.isNeighborDailyQuestReady(nb)) {
+      this.showNotice('该街坊今日特需已完成或尚未解锁');
+      return;
+    }
+    const prefCfg = NEIGHBOR_PREFERENCE_CONFIGS[nb.id];
+    const qTitle = prefCfg?.specialRequest.title ?? '特别需求';
+    platform.saveData('focusQuestNeighbor', nb.id);
+    this.showCodexFeedback = false;
+    this.showCodexStory = false;
+    this.codexQuestCtaRect = null;
+    platform.playSound('upgrade');
+    this.showNotice(`★ 已接取「${nb.name}」特需专送「${qTitle}」！`);
+    this.startPicking(undefined, undefined, undefined, nb.id);
   }
 
   private claimNeighborGifts(nb: NeighborProfile): void {
@@ -5063,9 +5179,9 @@ export class GameCore {
     return pool.length > 0 ? pool : all.slice(0, 4);
   }
 
-  /** Replaces one shelf parcel with a neighbour's 心头好 (max one per shelf). */
+  /** Replaces one shelf parcel with a neighbour's 心头好 (max one per shelf, main story levels only). */
   private applySpecialOrder(levelCfg: LevelConfig): void {
-    if (this.challengeMode || this.isFestivalChallenge) return;
+    if (this.challengeMode || this.isFestivalChallenge || this.activeSpecialQuestNeighborId) return;
     // Teaching shelves are curated; never replace one with a 心头好 order.
     if (levelCfg.isTutorial || levelCfg.level <= 4) return;
     const candidates = this.pickup.candidates;
@@ -5164,24 +5280,15 @@ export class GameCore {
   }
 
   /**
-   * Injects one unlocked neighbor's daily Special Request Quest onto the Pickup shelf
-   * (prioritizing any neighbor focused from the Codex, then current-district unlocked neighbors).
+   * Configures the primary parcel for a standalone Special Request Quest mission.
+   * Never injects Special Request parcels into main story levels.
    */
-  private applySpecialQuestOrder(levelCfg: LevelConfig): void {
-    if (this.challengeMode || this.isFestivalChallenge || levelCfg.isTutorial) return;
+  private applySpecialQuestOrder(_levelCfg: LevelConfig): void {
+    if (!this.activeSpecialQuestNeighborId) return;
     const candidates = this.pickup.candidates;
     if (!candidates.length) return;
-    const readyNeighbors = this.neighbors.filter((n) => this.isNeighborDailyQuestReady(n));
-    if (!readyNeighbors.length) return;
-
-    const focusQuestId = platform.loadData<string>('focusQuestNeighbor', '');
-    const focused = readyNeighbors.find((n) => n.id === focusQuestId);
-    const inPool = readyNeighbors.filter((n) => this.runDestinationPool.some((p) => p.id === n.id));
-    const target =
-      focused ??
-      (inPool.length > 0
-        ? inPool[Math.floor(Math.random() * inPool.length)]
-        : readyNeighbors[Math.floor(Math.random() * readyNeighbors.length)]);
+    const target = this.neighbors.find((n) => n.id === this.activeSpecialQuestNeighborId);
+    if (!target) return;
     const prefCfg = NEIGHBOR_PREFERENCE_CONFIGS[target.id];
     if (!prefCfg) return;
     const req = prefCfg.specialRequest;
@@ -5191,11 +5298,7 @@ export class GameCore {
       PARCEL_VARIANTS[req.parcelType].find((v) => v.name === target.favParcel) ??
       PARCEL_VARIANTS[req.parcelType][0];
 
-    const routeNonSpecial = candidates.filter((c) => c.orderRole !== 'bonus' && !c.isSpecial);
-    const nonSpecial = candidates.filter((c) => !c.isSpecial);
-    const pool = routeNonSpecial.length > 0 ? routeNonSpecial : nonSpecial.length > 0 ? nonSpecial : candidates;
-    const cand = pool[Math.floor(Math.random() * pool.length)];
-
+    const cand = candidates[0];
     cand.type = req.parcelType;
     cand.name = req.parcelName;
     cand.colorCategory =
@@ -5207,8 +5310,8 @@ export class GameCore {
     cand.urgency = req.urgency;
     cand.timeoutPenalty = uProf.timeoutPenalty;
     cand.customPatience = Math.max(
-      11,
-      Math.round(PARCEL_PATIENCE[req.parcelType] * (matchedVar.patienceMult ?? 1) * uProf.patienceMult) + 2
+      12,
+      Math.round(PARCEL_PATIENCE[req.parcelType] * (matchedVar.patienceMult ?? 1) * uProf.patienceMult) + 3
     );
     cand.freshTimer = tpl.freshTimer;
     cand.maxFreshTimer = tpl.freshTimer;
@@ -5228,19 +5331,51 @@ export class GameCore {
     cand.specialQuestNeighborId = target.id;
     cand.specialQuestTitle = req.title;
     cand.specialQuestRewardCoins = req.rewardCoins;
+    this.pickup.selected[0] = true;
     if (!this.runDestinationPool.some((n) => n.id === target.id)) {
-      this.runDestinationPool.push(target);
+      this.runDestinationPool.unshift(target);
+    }
+    const existingIdx = this.pickup.routeOrder.indexOf(target.id);
+    if (existingIdx > 0) {
+      this.pickup.routeOrder.splice(existingIdx, 1);
     }
     if (!this.pickup.routeOrder.includes(target.id)) {
-      this.pickup.routeOrder.push(target.id);
+      this.pickup.routeOrder.unshift(target.id);
     }
-    const routeIdx = this.pickup.routeOrder.indexOf(target.id);
-    if (routeIdx >= 0) {
-      cand.stopOrder = routeIdx + 1;
-    }
+    this.pickup.routeOrder.forEach((id, i) => {
+      for (const c of candidates) {
+        if (c.destId === id) c.stopOrder = i + 1;
+      }
+    });
   }
 
   public getActiveLevelConfig(): LevelConfig {
+    if (this.activeSpecialQuestNeighborId) {
+      const nb = this.neighbors.find((n) => n.id === this.activeSpecialQuestNeighborId);
+      const prefCfg = NEIGHBOR_PREFERENCE_CONFIGS[this.activeSpecialQuestNeighborId];
+      const unlockLv = Math.max(5, NEIGHBOR_UNLOCK_LEVEL[this.activeSpecialQuestNeighborId] ?? 5);
+      const base = getLevelConfig(unlockLv);
+      const reqTitle = prefCfg?.specialRequest.title ?? '特别需求';
+      return {
+        ...base,
+        level: unlockLv,
+        name: `★特需专送 · ${nb?.name ?? '街坊'}「${reqTitle}」`,
+        subtitle: `专送「${prefCfg?.specialRequest.parcelName ?? '指定货物'}」· 独立专送任务 (目标 2 单)`,
+        goalDeliveries: 2,
+        isTutorial: false,
+        mechanics: {
+          ...base.mechanics,
+          towerPhysics: true,
+          strap: true,
+          urgency: true,
+          weather: false,
+          suddenEvent: true,
+          pedals: true,
+          horn: true,
+          gateMode: 'pair',
+        },
+      };
+    }
     if (this.isFestivalChallenge) {
       const base = getLevelConfig(Math.max(9, this.currentLevel));
       return {
@@ -5254,6 +5389,48 @@ export class GameCore {
           firstDelaySec: 4.0,
           intervalSec: 8.0,
           previewTag: '🚧限高3格 + 🧱窄巷 · 节日挑战',
+        },
+        mechanics: {
+          ...base.mechanics,
+          towerPhysics: true,
+          strap: true,
+          urgency: true,
+          weather: true,
+          suddenEvent: true,
+          pedals: true,
+          horn: true,
+          gateMode: 'pair',
+        },
+      };
+    }
+    if (this.challengeMode === 'city') {
+      const cityZone = this.getCurrentCityZone();
+      const tierProf = this.getCityChallengeTierProfile();
+      const base = getLevelConfig(tierProf.baseLevel);
+      return {
+        ...base,
+        level: tierProf.baseLevel,
+        district: tierProf.district,
+        name: `城市快递赛 · ${cityZone.name}（${tierProf.tierName}）`,
+        subtitle: `${cityZone.platePrefix}战区 · ${tierProf.tierName} · 目标 ${tierProf.goalDeliveries} 单`,
+        goalDeliveries: tierProf.goalDeliveries,
+        isTutorial: false,
+        traffic: {
+          ...base.traffic,
+          spacingMult: Math.max(0.76, base.traffic.spacingMult * tierProf.spacingMult),
+          compositeChance: Math.min(0.55, Math.max(base.traffic.compositeChance, tierProf.compositeChance)),
+        },
+        suddenEvent: {
+          ...base.suddenEvent,
+          enabled: true,
+          intervalSec: tierProf.suddenEventIntervalSec,
+        },
+        terrain: {
+          kinds: ['height_bar', 'narrow_alley'],
+          clearanceHeight: tierProf.clearanceHeight,
+          firstDelaySec: 3.8,
+          intervalSec: tierProf.terrainIntervalSec,
+          previewTag: `🏙️${cityZone.platePrefix}·${tierProf.tierName} · 限高${tierProf.clearanceHeight}格+窄巷`,
         },
         mechanics: {
           ...base.mechanics,
@@ -5416,6 +5593,17 @@ export class GameCore {
     this.festivalBadges = platform.loadData<string[]>('festivalBadges', []);
     this.festivalClears = platform.loadData<Record<string, number>>('festivalClears', {});
     this.festivalBestStars = platform.loadData<Record<string, number>>('festivalBestStars', {});
+    const savedCityId = platform.loadData<string>('riderCityId', 'sh');
+    this.riderCityId = CITY_ZONES.some((c) => c.id === savedCityId) ? (savedCityId as CityId) : 'sh';
+    this.lastCitySwitchWeek = platform.loadData<string>('lastCitySwitchWeek', '');
+    this.cityContribution = Math.max(0, platform.loadData<number>('cityContribution', 0));
+    this.cityLeagueBest = Math.max(0, platform.loadData<number>('cityLeagueBest', 0));
+    this.cityLeagueClears = Math.max(0, platform.loadData<number>('cityLeagueClears', 0));
+    this.cityLeagueStreak = Math.max(0, platform.loadData<number>('cityLeagueStreak', 0));
+    this.cityLeagueBestStreak = Math.max(
+      this.cityLeagueStreak,
+      platform.loadData<number>('cityLeagueBestStreak', 0)
+    );
     this.catHijackCount = platform.loadData('catHijackCount', 1);
     this.tutorialSkipLevels = platform.loadData<number[]>('tutorialSkipLevels', []);
     this.failStreak = platform.loadData('failStreak', 0);
@@ -5490,6 +5678,7 @@ export class GameCore {
         };
       });
     }
+    this.equippedBadgeNeighborId = platform.loadData<NeighborProfile['id'] | ''>('equippedBadgeNeighborId', '');
     this.syncPhaseWithLevel();
   }
 
@@ -5516,6 +5705,14 @@ export class GameCore {
     platform.saveData('festivalBadges', this.festivalBadges);
     platform.saveData('festivalClears', this.festivalClears);
     platform.saveData('festivalBestStars', this.festivalBestStars);
+    platform.saveData('riderCityId', this.riderCityId);
+    platform.saveData('lastCitySwitchWeek', this.lastCitySwitchWeek);
+    platform.saveData('cityContribution', this.cityContribution);
+    platform.saveData('cityLeagueBest', this.cityLeagueBest);
+    platform.saveData('cityLeagueClears', this.cityLeagueClears);
+    platform.saveData('cityLeagueStreak', this.cityLeagueStreak);
+    platform.saveData('cityLeagueBestStreak', this.cityLeagueBestStreak);
+    platform.saveData('equippedBadgeNeighborId', this.equippedBadgeNeighborId);
     platform.saveData('catHijackCount', this.catHijackCount);
     platform.saveData('todayDate', this.todayDate);
     platform.saveData('todayEarnings', this.todayEarnings);
@@ -5624,9 +5821,140 @@ export class GameCore {
     }
   }
 
+  public getCurrentCityZone(): CityZoneDef {
+    return getCityZoneById(this.riderCityId);
+  }
+
+  public getCurrentCityTitle() {
+    return getCityCourierTitle(this.riderCityId, this.cityContribution);
+  }
+
+  /**
+   * Returns the recommended City Challenge tier (1..3) matched from the player's courier title level
+   * and city warzone title tier.
+   */
+  public getRecommendedCityChallengeTier(): 1 | 2 | 3 {
+    const riderRank = getRiderRank(this.totalEarnedCoins).current;
+    const cityTitle = this.getCurrentCityTitle();
+    return riderRank.level >= 6 || cityTitle.tier >= 3
+      ? 3
+      : riderRank.level >= 4 || cityTitle.tier >= 2
+        ? 2
+        : 1;
+  }
+
+  /**
+   * Returns the active (or specified) City Courier League track difficulty profile.
+   */
+  public getCityChallengeTierProfile(overrideTier?: 1 | 2 | 3): {
+    tier: 1 | 2 | 3;
+    recommendedTier: 1 | 2 | 3;
+    tierName: string;
+    baseLevel: number;
+    district: DistrictThemeId;
+    goalDeliveries: number;
+    timeLimitSec: number;
+    clearanceHeight: number;
+    rewardCoins: number;
+    rewardContrib: number;
+    spacingMult: number;
+    compositeChance: number;
+    suddenEventIntervalSec: number;
+    terrainIntervalSec: number;
+  } {
+    const recommendedTier = this.getRecommendedCityChallengeTier();
+    const tier: 1 | 2 | 3 = overrideTier ?? this.selectedCityChallengeTier ?? recommendedTier;
+    const districtMap: Record<CityId, DistrictThemeId> = {
+      sh: 'cbd_night',
+      bj: 'old_street',
+      gz: 'river_dock',
+      sz: tier >= 3 ? 'cyber_city' : 'cbd_night',
+      cd: 'old_street',
+      cq: 'mountain_station',
+      hz: 'river_dock',
+      wh: 'river_dock',
+    };
+    const district = districtMap[this.riderCityId] ?? 'old_street';
+    if (tier === 3) {
+      return {
+        tier: 3,
+        recommendedTier,
+        tierName: '单王巅峰赛',
+        baseLevel: 15,
+        district,
+        goalDeliveries: 6,
+        timeLimitSec: 110,
+        clearanceHeight: 3,
+        rewardCoins: 260,
+        rewardContrib: 240,
+        spacingMult: 0.86,
+        compositeChance: 0.42,
+        suddenEventIntervalSec: 6.8,
+        terrainIntervalSec: 7.2,
+      };
+    }
+    if (tier === 2) {
+      return {
+        tier: 2,
+        recommendedTier,
+        tierName: '干线精英赛',
+        baseLevel: 10,
+        district,
+        goalDeliveries: 5,
+        timeLimitSec: 115,
+        clearanceHeight: 3,
+        rewardCoins: 200,
+        rewardContrib: 190,
+        spacingMult: 0.92,
+        compositeChance: 0.34,
+        suddenEventIntervalSec: 8.0,
+        terrainIntervalSec: 7.8,
+      };
+    }
+    return {
+      tier: 1,
+      recommendedTier,
+      tierName: '街巷新锐赛',
+      baseLevel: 6,
+      district,
+      goalDeliveries: 4,
+      timeLimitSec: 120,
+      clearanceHeight: 4,
+      rewardCoins: 150,
+      rewardContrib: 150,
+      spacingMult: 1.0,
+      compositeChance: 0.24,
+      suddenEventIntervalSec: 9.5,
+      terrainIntervalSec: 8.5,
+    };
+  }
+
+  /**
+   * Dedicated entry point for the City Courier League (城市挑战赛).
+   * Pre-selects the track difficulty matched to the player's courier title level,
+   * plays the courier vehicle track roll-in animation, and lets the player switch
+   * among the 3 difficulty tiers before tapping the CTA to enter the pickup station.
+   */
+  public enterCityChallenge(): void {
+    const recTier = this.getRecommendedCityChallengeTier();
+    this.selectedCityChallengeTier = recTier;
+    this.runCityChallengeTier = recTier;
+    this.runCityLeagueReward = 0;
+    platform.playSound('upgrade');
+    this.cityEntryIntro = {
+      active: true,
+      elapsed: 0,
+      hornPlayed: false,
+      startRect: { x: 0, y: 0, w: 0, h: 0 },
+      closeRect: { x: 0, y: 0, w: 0, h: 0 },
+      tierRects: [],
+    };
+  }
+
   private getPlayerShareName(): string {
     const rank = getRiderRank(this.totalEarnedCoins).current;
-    return `你·Lv.${rank.level}${rank.title}`;
+    const city = this.getCurrentCityZone();
+    return `[${city.platePrefix}] 你·Lv.${rank.level}${rank.title}`;
   }
 
   private showNotice(text: string): void {
@@ -6699,7 +7027,7 @@ export class GameCore {
     // Compact receipt: height follows the actual row count so there is no dead space.
     const showBadge =
       this.newlyUnlockedNames.length > 0 ||
-      (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode);
+      (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode && !this.activeSpecialQuestNeighborId);
     const rows = this.getSummaryRows();
     const thanksCard = this.getRunThanksCard();
     const neighborCard = thanksCard ? null : this.getLastNeighborCard();
@@ -6916,7 +7244,7 @@ export class GameCore {
     const tabH = vm.s(32);
     const tabGap = vm.s(4);
     const tabStartX = vm.stageLeft + vm.s(16);
-    const tabW = (vm.stageWidth - vm.s(32) - tabGap * 1) / 2;
+    const tabW = (vm.stageWidth - vm.s(32) - tabGap * 2) / 3;
     const playerCardY = tabY + tabH + vm.s(8);
     const playerCardH = vm.s(62);
     const playerCardRect = {
@@ -6933,12 +7261,24 @@ export class GameCore {
       w: vm.stageWidth - vm.s(44),
       h: ctaH,
     };
-    const percentileH = vm.s(56);
+    const percentileH = vm.s(58);
     const percentileRect = {
       x: vm.stageLeft + vm.s(16),
       y: playerCardY,
       w: vm.stageWidth - vm.s(32),
       h: percentileH,
+    };
+    const scopeToggleRect = {
+      x: percentileRect.x + percentileRect.w - vm.s(128),
+      y: percentileRect.y + vm.s(7),
+      w: vm.s(56),
+      h: vm.s(19),
+    };
+    const citySwitchRect = {
+      x: percentileRect.x + percentileRect.w - vm.s(68),
+      y: percentileRect.y + vm.s(7),
+      w: vm.s(60),
+      h: vm.s(19),
     };
     const listTop = playerCardY + percentileH + vm.s(8);
     const rowStride = Math.max(
@@ -6971,6 +7311,8 @@ export class GameCore {
       rowX,
       rowW,
       percentileRect,
+      scopeToggleRect,
+      citySwitchRect,
     };
   }
 
@@ -7047,43 +7389,67 @@ export class GameCore {
     const padX = vm.s(14);
     const topY = vm.topPad + vm.s(14);
     const backRect = { x: vm.stageLeft + padX, y: topY, w: vm.s(38), h: vm.s(38) };
-    const titleY = vm.topPad + vm.s(32);
-    const subY = vm.topPad + vm.s(52);
-    const signInY = subY + vm.s(14);
-    const signInH = vm.s(104);
+    const titleY = vm.topPad + vm.s(30);
+    const subY = vm.topPad + vm.s(48);
+    const cardX = vm.stageLeft + vm.s(18);
+    const cardW = vm.stageWidth - vm.s(36);
+    const gap = vm.s(10);
+    const signInY = subY + vm.s(12);
+    const signInH = vm.s(98);
     const signInRect = {
-      x: vm.stageLeft + vm.s(18),
+      x: cardX,
       y: signInY,
-      w: vm.stageWidth - vm.s(36),
+      w: cardW,
       h: signInH,
     };
-    const cardY = signInY + signInH + vm.s(12);
-    const cardH = Math.min(
-      vm.s(196),
-      Math.max(vm.s(176), vm.h - vm.botPad - cardY - vm.s(76))
-    );
-    const cardRect = {
-      x: vm.stageLeft + vm.s(18),
-      y: cardY,
-      w: vm.stageWidth - vm.s(36),
-      h: cardH,
-    };
-    const ctaH = vm.s(42);
-    const ctaRect = {
-      x: cardRect.x + vm.s(14),
-      y: cardY + cardH - ctaH - vm.s(14),
-      w: cardRect.w - vm.s(28),
-      h: ctaH,
-    };
-    const signBtnW = vm.s(92);
-    const signBtnH = vm.s(32);
+    const signBtnW = vm.s(88);
+    const signBtnH = vm.s(30);
     const signBtnRect = {
       x: signInRect.x + signInRect.w - signBtnW - vm.s(12),
-      y: signInRect.y + vm.s(56),
+      y: signInRect.y + vm.s(54),
       w: signBtnW,
       h: signBtnH,
     };
-    const noteY = cardY + cardH + vm.s(18);
+
+    const availRest = Math.max(vm.s(260), vm.h - vm.botPad - (signInY + signInH) - vm.s(34));
+    const cardH = Math.min(vm.s(142), Math.max(vm.s(124), Math.floor((availRest - gap * 2) * 0.48)));
+    const questH = Math.min(vm.s(154), Math.max(vm.s(132), Math.floor((availRest - gap * 2) * 0.52)));
+
+    const cardY = signInY + signInH + gap;
+    const cardRect = {
+      x: cardX,
+      y: cardY,
+      w: cardW,
+      h: cardH,
+    };
+    const ctaH = vm.s(34);
+    const ctaRect = {
+      x: cardRect.x + vm.s(14),
+      y: cardY + cardH - ctaH - vm.s(10),
+      w: cardRect.w - vm.s(28),
+      h: ctaH,
+    };
+
+    const specialQuestY = cardY + cardH + gap;
+    const specialQuestRect = {
+      x: cardX,
+      y: specialQuestY,
+      w: cardW,
+      h: questH,
+    };
+    const specialQuestCtaRect = {
+      x: specialQuestRect.x + vm.s(14),
+      y: specialQuestY + questH - ctaH - vm.s(10),
+      w: specialQuestRect.w - vm.s(28),
+      h: ctaH,
+    };
+    const specialQuestSwitchRect = {
+      x: specialQuestRect.x + specialQuestRect.w - vm.s(94),
+      y: specialQuestRect.y + vm.s(10),
+      w: vm.s(82),
+      h: vm.s(20),
+    };
+    const noteY = specialQuestY + questH + vm.s(14);
     return {
       ...vm,
       topY,
@@ -7099,6 +7465,11 @@ export class GameCore {
       ctaH,
       ctaRect,
       signBtnRect,
+      specialQuestY,
+      questH,
+      specialQuestRect,
+      specialQuestCtaRect,
+      specialQuestSwitchRect,
       noteY,
     };
   }
@@ -7108,32 +7479,59 @@ export class GameCore {
     const padX = vm.s(14);
     const topY = vm.topPad + vm.s(14);
     const backRect = { x: vm.stageLeft + padX, y: topY, w: vm.s(38), h: vm.s(38) };
-    const titleY = vm.topPad + vm.s(32);
-    const subY = vm.topPad + vm.s(52);
+    const titleY = vm.topPad + vm.s(30);
+    const subY = vm.topPad + vm.s(48);
     const cardX = vm.stageLeft + vm.s(18);
     const cardW = vm.stageWidth - vm.s(36);
-    const gap = vm.s(14);
-    const availTop = subY + vm.s(18);
-    const noteH = vm.s(34);
-    const avail = Math.max(320, vm.h - vm.botPad - availTop - noteH - vm.s(10));
-    const cardH = Math.min(vm.s(230), Math.max(vm.s(160), Math.floor((avail - gap) / 2)));
-    const eventRect = { x: cardX, y: availTop, w: cardW, h: cardH };
-    const endlessRect = { x: cardX, y: availTop + cardH + gap, w: cardW, h: cardH };
-    const ctaH = vm.s(40);
+    const gap = vm.s(10);
+    const availTop = subY + vm.s(14);
+    const noteH = vm.s(26);
+    const avail = Math.max(360, vm.h - vm.botPad - availTop - noteH - vm.s(8));
+    const cardH = Math.min(vm.s(154), Math.max(vm.s(118), Math.floor((avail - gap * 2) / 3)));
+    const cityRect = { x: cardX, y: availTop, w: cardW, h: cardH };
+    const eventRect = { x: cardX, y: availTop + cardH + gap, w: cardW, h: cardH };
+    const endlessRect = { x: cardX, y: availTop + (cardH + gap) * 2, w: cardW, h: cardH };
+    const ctaH = vm.s(34);
+    const cityCta = {
+      x: cardX + vm.s(14),
+      y: cityRect.y + cardH - ctaH - vm.s(9),
+      w: cardW - vm.s(28),
+      h: ctaH,
+    };
+    const citySwitchRect = {
+      x: cityRect.x + cardW - vm.s(86),
+      y: cityRect.y + vm.s(9),
+      w: vm.s(74),
+      h: vm.s(20),
+    };
     const eventCta = {
       x: cardX + vm.s(14),
-      y: eventRect.y + cardH - ctaH - vm.s(12),
+      y: eventRect.y + cardH - ctaH - vm.s(9),
       w: cardW - vm.s(28),
       h: ctaH,
     };
     const endlessCta = {
       x: cardX + vm.s(14),
-      y: endlessRect.y + cardH - ctaH - vm.s(12),
+      y: endlessRect.y + cardH - ctaH - vm.s(9),
       w: cardW - vm.s(28),
       h: ctaH,
     };
-    const noteY = endlessRect.y + cardH + vm.s(18);
-    return { ...vm, backRect, titleY, subY, eventRect, endlessRect, eventCta, endlessCta, noteY, cardH };
+    const noteY = endlessRect.y + cardH + vm.s(14);
+    return {
+      ...vm,
+      backRect,
+      titleY,
+      subY,
+      cityRect,
+      cityCta,
+      citySwitchRect,
+      eventRect,
+      endlessRect,
+      eventCta,
+      endlessCta,
+      noteY,
+      cardH,
+    };
   }
 
   private tutorialActive(): boolean {
@@ -7488,9 +7886,15 @@ export class GameCore {
   }
 
   /** Opens the courier station shelf: the player chooses which parcels to load. */
-  public startPicking(festival?: FestivalId, challenge?: ChallengeMode, replaySeed?: number): void {
+  public startPicking(
+    festival?: FestivalId,
+    challenge?: ChallengeMode,
+    replaySeed?: number,
+    specialQuestNeighborId?: NeighborProfile['id']
+  ): void {
     this.rolloverTodayStats();
     this.isFestivalChallenge = !!festival;
+    this.activeSpecialQuestNeighborId = specialQuestNeighborId ?? null;
     this.pickupSeed = replaySeed ?? Math.floor(Math.random() * 0x7fffffff);
     this.l2BalanceShown = false;
     this.activeFestival = festival ?? null;
@@ -7537,9 +7941,12 @@ export class GameCore {
     this.applySpecialOrder(levelCfg);
     this.applySpecialQuestOrder(levelCfg);
     const festivalDef = getFestivalById(festival);
-    if (festivalDef?.parcelNames) {
+    const themedNames =
+      festivalDef?.parcelNames ??
+      (this.challengeMode === 'city' ? this.getCurrentCityZone().parcelNames : undefined);
+    if (themedNames) {
       for (const parcel of this.pickup.candidates) {
-        const themed = festivalDef.parcelNames[parcel.type];
+        const themed = themedNames[parcel.type];
         if (themed) {
           parcel.name = themed;
           const baseVar = PARCEL_VARIANTS[parcel.type][0];
@@ -7562,12 +7969,12 @@ export class GameCore {
     });
     this.strapBound = false;
     this.strapsMax =
-      this.currentBoxId === 'b2' ||
+      (this.currentBoxId === 'b2' ||
       this.currentBoxId === 'b3' ||
       this.currentAccessoryId === 'a2' ||
       this.currentAccessoryId === 'a3'
         ? 3
-        : 2;
+        : 2) + this.getCurrentCityTitle().strapBonus;
     this.pickupPage = 0;
     this.state = 'PICKUP';
     platform.playSound('tap');
@@ -8055,6 +8462,14 @@ export class GameCore {
       this.weatherCycleTimer = 999;
       this.rainWakeTimer = 0;
       this.weatherAlert = this.buildWeatherAlert(this.weather);
+    } else if (this.challengeMode === 'city') {
+      this.weather = this.getCurrentCityZone().weather;
+      this.weatherSchedule = [this.weather];
+      this.weatherStageIdx = 0;
+      this.weatherCycleTimer = 999;
+      this.rainWakeTimer = 0;
+      this.weatherAlert = this.buildWeatherAlert(this.weather);
+      this.cityTrackRollInTimer = 1.15;
     } else if (levelCfg.mechanics.weather) {
       const templates = district.weatherTemplates;
       this.weatherSchedule = templates[Math.floor(Math.random() * templates.length)];
@@ -8074,13 +8489,20 @@ export class GameCore {
 
     const startingTime = this.isFestivalChallenge
       ? 120
-      : this.challengeMode === 'daily'
-        ? 120
-        : this.challengeMode === 'endless'
-          ? 180
-          : Math.round(cfg.baseTime * 0.7);
+      : this.activeSpecialQuestNeighborId
+        ? 95
+        : this.challengeMode === 'city'
+          ? this.getCityChallengeTierProfile().timeLimitSec
+          : this.challengeMode === 'daily'
+            ? 120
+            : this.challengeMode === 'endless'
+              ? 180
+              : Math.round(cfg.baseTime * 0.7);
     const noTimeTutorial =
-      !this.challengeMode && !this.isFestivalChallenge && this.getActiveLevelConfig().level <= 4;
+      !this.challengeMode &&
+      !this.isFestivalChallenge &&
+      !this.activeSpecialQuestNeighborId &&
+      this.getActiveLevelConfig().level <= 4;
     this.runTimeLimit = startingTime;
     this.drivingTime = noTimeTutorial ? 9999 : startingTime;
     this.maxDrivingTime =
@@ -8154,6 +8576,7 @@ export class GameCore {
     this.runCleanBonus = 0;
     this.runFirstClearBonus = 0;
     this.runFestivalReward = 0;
+    this.runCityLeagueReward = 0;
     this.runCargoLoss = 0;
     this.runCollisionPenalty = 0;
     this.runNeighborThanks = [];
@@ -10015,6 +10438,16 @@ export class GameCore {
     }
     if (this.strapAdModal.active && this.strapAdModal.timer > 0) {
       this.strapAdModal.timer = Math.max(0, this.strapAdModal.timer - dt);
+    }
+    if (this.cityEntryIntro.active) {
+      this.cityEntryIntro.elapsed += dt;
+      if (!this.cityEntryIntro.hornPlayed && this.cityEntryIntro.elapsed >= 0.42) {
+        this.cityEntryIntro.hornPlayed = true;
+        platform.playSound('horn');
+      }
+    }
+    if (this.cityTrackRollInTimer > 0) {
+      this.cityTrackRollInTimer = Math.max(0, this.cityTrackRollInTimer - dt);
     }
     this.syncGameClubButton();
 
@@ -12566,6 +12999,9 @@ export class GameCore {
           nb.specialQuestUnlocked = true;
           nb.specialQuestDay = todayKey();
           nb.specialQuestDoneCount = (nb.specialQuestDoneCount ?? 0) + 1;
+          if (!this.equippedBadgeNeighborId || nb.specialQuestDoneCount === 1) {
+            this.equippedBadgeNeighborId = nb.id;
+          }
           if (platform.loadData<string>('focusQuestNeighbor', '') === nb.id) {
             platform.saveData('focusQuestNeighbor', '');
           }
@@ -12596,12 +13032,12 @@ export class GameCore {
             day: todayKey(),
           });
           satDoorTone = 'quest';
-          satDoorText = `★特需达成 +${rewardCoins}币 · 满意${nb.satisfaction}%`;
+          satDoorText = `★特需达成 +${rewardCoins}币 · 勋章「${prefCfg.specialRequest.badgeTitle}」`;
           satFeedbackLine = prefCfg.specialRequest.questLine;
           satUnboxLine = prefCfg.specialRequest.questUnboxLine;
           satStoryTitle = `★${prefCfg.specialRequest.title}`;
           this.driving.spawnText(
-            `★ 特别需求达成！「${prefCfg.specialRequest.title}」+${rewardCoins}币`,
+            `★ 特需达成！解锁勋章「${prefCfg.specialRequest.badgeTitle}」+${rewardCoins}币`,
             this.driving.renderLaneX,
             playerY - 102 * ws,
             '#FACC15',
@@ -12619,6 +13055,7 @@ export class GameCore {
           if (satTip > 0) this.runTipEarned += satTip;
           nb.satisfaction = Math.min(100, curSat + 15);
           nb.prefStreak = (nb.prefStreak ?? 0) + 1;
+          this.runSpecialNeighbors.add(nb.id);
           let justUnlockedQuest = false;
           if (!nb.specialQuestUnlocked && nb.prefStreak >= targetStreak) {
             nb.specialQuestUnlocked = true;
@@ -12655,7 +13092,7 @@ export class GameCore {
               '#FDE047',
               1.14
             );
-            this.showNotice(`★ 解锁 ${nb.name} 特别需求「${prefCfg.specialRequest.title}」，去图鉴接取！`);
+            this.showNotice(`★ 解锁 ${nb.name} 特需「${prefCfg.specialRequest.title}」，已加入【每日挑战】！`);
             platform.playSound('upgrade');
             track('special_quest_unlock', { neighbor: nb.id, title: prefCfg.specialRequest.title });
           } else {
@@ -13378,15 +13815,25 @@ export class GameCore {
       this.showNotice('货架可扩容：去车库升级货架');
     }
     const isChallenge = this.challengeMode !== null;
+    const isSpecialQuestMission = this.activeSpecialQuestNeighborId !== null;
+    if (isSpecialQuestMission) {
+      this.levelPassed =
+        this.levelPassed &&
+        this.runSpecialQuestCompleted.some(
+          (q) => q.neighborId === this.activeSpecialQuestNeighborId
+        );
+    }
     const firstClear =
       !this.isFestivalChallenge &&
       !isChallenge &&
+      !isSpecialQuestMission &&
       this.levelPassed &&
       this.currentLevel >= this.maxUnlockedLevel;
     this.runFirstClearBonus = firstClear ? 80 + Math.min(60, lvl * 4) : 0;
     if (
       !this.isFestivalChallenge &&
       !isChallenge &&
+      !isSpecialQuestMission &&
       this.levelPassed &&
       this.currentLevel >= this.maxUnlockedLevel
     ) {
@@ -13464,11 +13911,60 @@ export class GameCore {
       this.failStreak++;
     }
 
+    const cityTierProf = this.getCityChallengeTierProfile();
+    let cityStreakBonus = 0;
+    if (this.challengeMode === 'city') {
+      if (this.levelPassed) {
+        this.cityLeagueClears++;
+        this.cityLeagueStreak++;
+        if (this.cityLeagueStreak > this.cityLeagueBestStreak) {
+          this.cityLeagueBestStreak = this.cityLeagueStreak;
+        }
+        cityStreakBonus = Math.min(160, Math.max(0, this.cityLeagueStreak - 1) * 35);
+        this.runCityLeagueReward = cityTierProf.rewardCoins + cityStreakBonus;
+      } else {
+        this.runCityLeagueReward = 0;
+        this.cityLeagueStreak = 0;
+      }
+    } else {
+      this.runCityLeagueReward = 0;
+    }
     this.runRankUpFrom = null;
     const totalRun = this.getRunTotal();
+    const isNewCityBest = this.challengeMode === 'city' && totalRun > this.cityLeagueBest;
+    if (isNewCityBest) {
+      this.cityLeagueBest = totalRun;
+    }
+    if (this.runDeliveries > 0) {
+      const prevCityTitle = this.getCurrentCityTitle();
+      const contribGain =
+        this.runDeliveries * 12 +
+        (this.challengeMode === 'city' && this.levelPassed
+          ? cityTierProf.rewardContrib + cityStreakBonus
+          : 0);
+      this.cityContribution += contribGain;
+      const nextCityTitle = this.getCurrentCityTitle();
+      if (nextCityTitle.tier > prevCityTitle.tier) {
+        const city = this.getCurrentCityZone();
+        this.showNotice(
+          nextCityTitle.strapBonus > 0
+            ? `🏙️ 晋升${city.platePrefix}「${nextCityTitle.title}」！绑带上限+1`
+            : `🏙️ 晋升${city.platePrefix}战区称号「${nextCityTitle.title}」！`
+        );
+      } else if (this.challengeMode === 'city' && this.levelPassed) {
+        const city = this.getCurrentCityZone();
+        const streakTag =
+          this.cityLeagueStreak >= 2 ? ` · ${this.cityLeagueStreak}连胜` : '';
+        const recordTag = isNewCityBest ? ' · 刷新最高分' : '';
+        this.showNotice(
+          `🏙️ ${city.name}${cityTierProf.tierName}通关${streakTag}${recordTag}！+${this.runCityLeagueReward}币/贡献+${contribGain}`
+        );
+      }
+    }
     this.lastCoinReward =
       this.runDeliveries > 0 && totalRun > 0
-        ? Math.max(MIN_RUN_COINS, Math.round(totalRun * RUN_COIN_RATE))
+        ? Math.max(MIN_RUN_COINS, Math.round(totalRun * RUN_COIN_RATE)) +
+          (this.challengeMode === 'city' && this.levelPassed ? this.runCityLeagueReward : 0)
         : this.runDeliveries > 0
           ? 5
           : 0;
@@ -13506,6 +14002,10 @@ export class GameCore {
       level: riderRank.level,
       title: riderRank.title,
       badge: this.getFiveHeartTier(),
+      cityId: this.riderCityId,
+      cityBestScore: this.cityLeagueBest,
+      cityStreak: this.cityLeagueStreak,
+      cityBestStreak: this.cityLeagueBestStreak,
     });
     this.showReceiptPoster = false;
 
@@ -13587,15 +14087,34 @@ export class GameCore {
     });
 
     if (this.challengeMode) {
-      if (this.challengeMode === 'endless') {
-        const endlessRider = getRiderRank(this.totalEarnedCoins).current;
-        void leaderboard.submitChallenge('endless', totalRun, endlessRider.level, endlessRider.title);
+      if (this.challengeMode === 'endless' || this.challengeMode === 'city') {
+        const challengeRider = getRiderRank(this.totalEarnedCoins).current;
+        void leaderboard.submitChallenge(
+          this.challengeMode,
+          totalRun,
+          challengeRider.level,
+          challengeRider.title,
+          this.riderCityId,
+          {
+            streak: this.cityLeagueStreak,
+            bestStreak: this.cityLeagueBestStreak,
+            tier: this.runCityChallengeTier,
+          }
+        );
+        if (this.challengeMode === 'city') {
+          void leaderboard.refreshChallenge('city');
+          void leaderboard.refreshCityStandings();
+        }
       }
       track('challenge_finish', {
         mode: this.challengeMode,
         score: totalRun,
         delivered: this.runDeliveries,
         level: levelCfg.level,
+        city: this.riderCityId,
+        streak: this.cityLeagueStreak,
+        bestStreak: this.cityLeagueBestStreak,
+        bestScore: this.cityLeagueBest,
       });
     }
 
@@ -13832,7 +14351,8 @@ export class GameCore {
       this.runCleanBonus +
       this.runRatingBonus +
       this.runFirstClearBonus +
-      this.runFestivalReward;
+      this.runFestivalReward +
+      this.runCityLeagueReward;
     const perfPayout = this.levelPassed
       ? this.runPerformanceBonus
       : Math.round(this.runPerformanceBonus * 0.5);
@@ -13929,6 +14449,10 @@ export class GameCore {
       this.pointerDown = false;
       return;
     }
+    if (this.cityEntryIntro.active) {
+      this.pointerDown = false;
+      return;
+    }
 
     if (this.checkTutorialSkip(pos.x, pos.y)) {
       this.pointerDown = false;
@@ -13944,7 +14468,7 @@ export class GameCore {
 
   public handlePointerMove(pos: PointerEventData): void {
     this.pointerCurrent = pos;
-    if (!this.pointerDown || this.strapAdModal.active) return;
+    if (!this.pointerDown || this.strapAdModal.active || this.cityEntryIntro.active) return;
     const sf = viewportAdapter.scaleFactor;
 
     if (this.state === 'PACKING') {
@@ -13973,6 +14497,11 @@ export class GameCore {
 
   public handlePointerEnd(pos: PointerEventData): void {
     this.pointerCurrent = pos;
+    if (this.cityEntryIntro.active) {
+      this.handleCityEntryIntroTap(pos.x, pos.y);
+      this.pointerDown = false;
+      return;
+    }
     if (this.strapAdModal.active) {
       const sf = viewportAdapter.scaleFactor;
       const dist = Math.hypot(pos.x - this.pointerStart.x, pos.y - this.pointerStart.y);
@@ -14020,6 +14549,26 @@ export class GameCore {
 
   public handleKeyDown(key: string): void {
     this.heldKeys.add(key);
+
+    if (this.cityEntryIntro.active) {
+      if (key === 'Enter' || key === ' ') {
+        this.confirmStartCityChallenge();
+      } else if (key === 'Escape') {
+        this.cityEntryIntro.active = false;
+        platform.playSound('tap');
+      } else if (key === 'ArrowLeft' || key === 'a' || key === 'A') {
+        const cur = this.selectedCityChallengeTier ?? this.getRecommendedCityChallengeTier();
+        this.selectedCityChallengeTier = Math.max(1, cur - 1) as 1 | 2 | 3;
+        this.runCityChallengeTier = this.selectedCityChallengeTier;
+        platform.playSound('tap');
+      } else if (key === 'ArrowRight' || key === 'd' || key === 'D') {
+        const cur = this.selectedCityChallengeTier ?? this.getRecommendedCityChallengeTier();
+        this.selectedCityChallengeTier = Math.min(3, cur + 1) as 1 | 2 | 3;
+        this.runCityChallengeTier = this.selectedCityChallengeTier;
+        platform.playSound('tap');
+      }
+      return;
+    }
 
     if (this.strapAdModal.active) {
       if (this.strapAdModal.timer <= 0 && (key === 'Enter' || key === ' ')) {
@@ -14856,16 +15405,54 @@ export class GameCore {
   }
 
   private handleMenuTap(x: number, y: number): void {
+    if (this.showCityPickerModal) {
+      this.handleCityPickerModalTap(x, y);
+      return;
+    }
+    if (this.showMedalPanel) {
+      for (const tab of this.medalTabRects) {
+        if (x >= tab.x && x <= tab.x + tab.w && y >= tab.y && y <= tab.y + tab.h) {
+          this.medalCabinetPage = tab.page;
+          platform.playSound('tap');
+          return;
+        }
+      }
+      for (const item of this.medalItemRects) {
+        if (x >= item.x && x <= item.x + item.w && y >= item.y && y <= item.y + item.h) {
+          this.equipNeighborBadge(item.neighborId);
+          return;
+        }
+      }
+      this.showMedalPanel = false;
+      this.medalTabRects = [];
+      this.medalItemRects = [];
+      platform.playSound('tap');
+      return;
+    }
     if (this.checkTutorialSkip(x, y)) return;
     if (this.state === 'LOBBY') {
       const ll = this.getLobbyLayout();
-      if (this.showMedalPanel) {
-        this.showMedalPanel = false;
-        platform.playSound('tap');
-        return;
-      }
       if (this.showProfile) {
+        if (this.profileCityBtnRect) {
+          const r = this.profileCityBtnRect;
+          if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+            this.pendingCitySwitchId = null;
+            this.showCityPickerModal = true;
+            platform.playSound('tap');
+            return;
+          }
+        }
+        if (this.profileBadgeBtnRect) {
+          const br = this.profileBadgeBtnRect;
+          if (x >= br.x && x <= br.x + br.w && y >= br.y && y <= br.y + br.h) {
+            this.showMedalPanel = true;
+            platform.playSound('tap');
+            return;
+          }
+        }
         this.showProfile = false;
+        this.profileCityBtnRect = null;
+        this.profileBadgeBtnRect = null;
         platform.playSound('tap');
         return;
       }
@@ -14873,13 +15460,17 @@ export class GameCore {
       if (gNb) {
         const gr = this.getLobbyGreetingRect(ll);
         if (x >= gr.x && x <= gr.x + gr.w && y >= gr.y && y <= gr.y + gr.h) {
-          const idx = this.neighbors.findIndex((n) => n.id === gNb.id);
-          this.codexSelectedIdx = idx;
-          this.codexPage = Math.max(0, Math.floor(idx / 4));
           platform.saveData('greetingSeen', true);
-          this.state = 'CODEX';
           if (this.isNeighborDailyQuestReady(gNb)) {
-            this.showCodexFeedback = true;
+            const readyList = this.neighbors.filter((n) => this.isNeighborDailyQuestReady(n));
+            const rIdx = readyList.findIndex((n) => n.id === gNb.id);
+            if (rIdx >= 0) this.dailySpecialQuestIdx = rIdx;
+            this.state = 'CHALLENGE';
+          } else {
+            const idx = this.neighbors.findIndex((n) => n.id === gNb.id);
+            this.codexSelectedIdx = idx;
+            this.codexPage = Math.max(0, Math.floor(idx / 4));
+            this.state = 'CODEX';
           }
           platform.playSound('tap');
           return;
@@ -14935,6 +15526,7 @@ export class GameCore {
           'endless',
           platform.loadData<number>('endlessBest', 0)
         );
+        void leaderboard.refreshChallengePercentile('city', this.cityLeagueBest);
         this.state = 'FESTIVAL_SELECT';
         platform.playSound('tap');
         return;
@@ -15010,6 +15602,7 @@ export class GameCore {
           track('screen_open', { screen: 'leaderboard' });
           void leaderboard.refresh(this.leaderboardTab);
           void leaderboard.refreshPercentile(this.leaderboardTab, this.getLeaderboardTabScore(this.leaderboardTab));
+          void leaderboard.refreshCityStandings();
           platform.playSound('tap');
           return;
         }
@@ -15085,6 +15678,41 @@ export class GameCore {
       if (this.showCodexFeedback) {
         const nb =
           this.codexSelectedIdx >= 0 ? this.neighbors[this.codexSelectedIdx] : undefined;
+        // Sub-tab switch inside unified modal ("街坊故事" / "收货反馈")
+        for (const st of this.codexSubTabRects) {
+          if (x >= st.x && x <= st.x + st.w && y >= st.y && y <= st.y + st.h) {
+            this.codexModalSubTab = st.tab;
+            platform.playSound('tap');
+            return;
+          }
+        }
+        // Claim familiarity gift button inside unified modal
+        const giftCta = this.codexGiftCtaRect;
+        if (
+          nb &&
+          giftCta &&
+          this.neighborGiftClaimable(nb) &&
+          x >= giftCta.x &&
+          x <= giftCta.x + giftCta.w &&
+          y >= giftCta.y &&
+          y <= giftCta.y + giftCta.h
+        ) {
+          this.claimNeighborGifts(nb);
+          return;
+        }
+        const badgeBtn = this.codexBadgeEquipRect;
+        if (
+          nb &&
+          badgeBtn &&
+          (nb.specialQuestDoneCount ?? 0) > 0 &&
+          x >= badgeBtn.x &&
+          x <= badgeBtn.x + badgeBtn.w &&
+          y >= badgeBtn.y &&
+          y <= badgeBtn.y + badgeBtn.h
+        ) {
+          this.equipNeighborBadge(nb.id);
+          return;
+        }
         const cta = this.codexQuestCtaRect;
         if (
           nb &&
@@ -15095,16 +15723,14 @@ export class GameCore {
           y >= cta.y &&
           y <= cta.y + cta.h
         ) {
-          platform.saveData('focusQuestNeighbor', nb.id);
-          this.showCodexFeedback = false;
-          this.codexQuestCtaRect = null;
-          platform.playSound('upgrade');
-          this.showNotice(`已接取「${nb.name}」特别需求，货架已备货！`);
-          this.startPicking();
+          this.startSpecialQuestMission(nb.id);
           return;
         }
         this.showCodexFeedback = false;
         this.codexQuestCtaRect = null;
+        this.codexGiftCtaRect = null;
+        this.codexBadgeEquipRect = null;
+        this.codexSubTabRects = [];
         platform.playSound('tap');
         return;
       }
@@ -15123,6 +15749,17 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
+      // Tap top medal summary subtitle to open Medal Cabinet
+      if (
+        x >= cl.cx - cl.s(130) &&
+        x <= cl.cx + cl.s(130) &&
+        y >= cl.titleY + cl.s(2) &&
+        y <= cl.titleY + cl.s(22)
+      ) {
+        this.showMedalPanel = true;
+        platform.playSound('tap');
+        return;
+      }
       // Four category tabs
       if (y >= cl.tabY - cl.s(2) && y <= cl.tabY + cl.tabH + cl.s(2)) {
         for (let i = 0; i < 4; i++) {
@@ -15135,19 +15772,7 @@ export class GameCore {
           }
         }
       }
-      // Gift claim replaces the pose pills while a gift is available.
-      if (
-        this.codexSelectedIdx >= 0 &&
-        this.neighbors[this.codexSelectedIdx] &&
-        this.isNeighborUnlocked(this.neighbors[this.codexSelectedIdx]) &&
-        this.neighborGiftClaimable(this.neighbors[this.codexSelectedIdx]) &&
-        y >= cl.bioY + cl.bioH * 0.65 &&
-        y <= cl.bioY + cl.bioH
-      ) {
-        this.claimNeighborGifts(this.neighbors[this.codexSelectedIdx]);
-        return;
-      }
-      // Story + Satisfaction/Quest + action pills inside selected neighbor bio strip
+      // Unified Neighbor Archive (街坊档案) + action pills inside selected neighbor bio strip
       if (
         this.codexSelectedIdx >= 0 &&
         this.neighbors[this.codexSelectedIdx] &&
@@ -15157,14 +15782,12 @@ export class GameCore {
       ) {
         const pillGap = cl.s(8);
         const pillPad = cl.s(14);
-        const pillW = (cl.bioRect.w - pillPad * 2 - pillGap * 3) / 4;
-        const keys: string[] = ['story', 'feedback', 'wave', 'signature'];
+        const keys: string[] = ['feedback', 'wave', 'signature'];
+        const pillW = (cl.bioRect.w - pillPad * 2 - pillGap * (keys.length - 1)) / keys.length;
         for (let i = 0; i < keys.length; i++) {
           const px = cl.bioRect.x + pillPad + i * (pillW + pillGap);
           if (x >= px && x <= px + pillW) {
-            if (keys[i] === 'story') {
-              this.showCodexStory = true;
-            } else if (keys[i] === 'feedback') {
+            if (keys[i] === 'feedback') {
               this.showCodexFeedback = true;
             } else {
               this.codexActionMode = keys[i] as NpcActionMode;
@@ -15201,19 +15824,51 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Leaderboard Tabs
+      // Leaderboard Tabs (今日营收 / 极限货塔 / 城市争霸)
       if (y >= lb.tabY - lb.s(2) && y <= lb.tabY + lb.tabH + lb.s(2)) {
-        const tabKeys: ('earnings' | 'tower')[] = ['earnings', 'tower'];
+        const tabKeys: ('earnings' | 'tower' | 'city')[] = ['earnings', 'tower', 'city'];
         for (let idx = 0; idx < tabKeys.length; idx++) {
           const tx = lb.tabStartX + idx * (lb.tabW + lb.tabGap);
           if (x >= tx && x <= tx + lb.tabW) {
-            this.leaderboardTab = tabKeys[idx];
-            void leaderboard.refresh(this.leaderboardTab);
-            void leaderboard.refreshPercentile(this.leaderboardTab, this.getLeaderboardTabScore(this.leaderboardTab));
+            this.leaderboardViewTab = tabKeys[idx];
+            if (tabKeys[idx] === 'city') {
+              void leaderboard.refreshCityStandings();
+            } else {
+              this.leaderboardTab = tabKeys[idx] as 'earnings' | 'tower';
+              void leaderboard.refresh(this.leaderboardTab);
+              void leaderboard.refreshPercentile(
+                this.leaderboardTab,
+                this.getLeaderboardTabScore(this.leaderboardTab)
+              );
+            }
             platform.playSound('tap');
             return;
           }
         }
+      }
+      // Switch home city pill in percentile card
+      if (
+        x >= lb.citySwitchRect.x - lb.s(2) &&
+        x <= lb.citySwitchRect.x + lb.citySwitchRect.w + lb.s(2) &&
+        y >= lb.citySwitchRect.y - lb.s(2) &&
+        y <= lb.citySwitchRect.y + lb.citySwitchRect.h + lb.s(2)
+      ) {
+        this.pendingCitySwitchId = null;
+        this.showCityPickerModal = true;
+        platform.playSound('tap');
+        return;
+      }
+      // Same-city vs National toggle pill in earnings/tower tabs
+      if (
+        this.leaderboardViewTab !== 'city' &&
+        x >= lb.scopeToggleRect.x - lb.s(2) &&
+        x <= lb.scopeToggleRect.x + lb.scopeToggleRect.w + lb.s(2) &&
+        y >= lb.scopeToggleRect.y - lb.s(2) &&
+        y <= lb.scopeToggleRect.y + lb.scopeToggleRect.h + lb.s(2)
+      ) {
+        this.leaderboardSameCityOnly = !this.leaderboardSameCityOnly;
+        platform.playSound('tap');
+        return;
       }
       // Bottom Dispatch CTA button
       if (
@@ -15222,8 +15877,12 @@ export class GameCore {
         y >= lb.ctaRect.y - lb.s(2) &&
         y <= lb.ctaRect.y + lb.ctaRect.h + lb.s(4)
       ) {
-        platform.playSound('upgrade');
-        this.startPicking();
+        if (this.leaderboardViewTab === 'city') {
+          this.enterCityChallenge();
+        } else {
+          platform.playSound('upgrade');
+          this.startPicking();
+        }
         return;
       }
     } else if (this.state === 'PAUSED') {
@@ -15351,13 +16010,24 @@ export class GameCore {
         return;
       }
 
-      // Next Level / Replay Level / Festival restart
+      // Next Level / Replay Level / Festival or Special Quest restart
       if (
         x >= sm.nextBtnRect.x &&
         x <= sm.nextBtnRect.x + sm.nextBtnRect.w &&
         y >= sm.nextBtnRect.y &&
         y <= sm.nextBtnRect.y + sm.nextBtnRect.h
       ) {
+        if (this.activeSpecialQuestNeighborId) {
+          const qNbId = this.activeSpecialQuestNeighborId;
+          this.activeSpecialQuestNeighborId = null;
+          platform.playSound('tap');
+          if (this.levelPassed) {
+            this.state = 'CHALLENGE';
+          } else {
+            this.startPicking(undefined, undefined, this.pickupSeed, qNbId);
+          }
+          return;
+        }
         if (this.challengeMode) {
           const mode = this.challengeMode;
           platform.playSound('upgrade');
@@ -15388,7 +16058,12 @@ export class GameCore {
         y >= sm.lobbyBtnRect.y &&
         y <= sm.lobbyBtnRect.y + sm.lobbyBtnRect.h
       ) {
-        if (!this.isFestivalChallenge && !this.challengeMode && this.levelPassed) {
+        if (
+          !this.isFestivalChallenge &&
+          !this.challengeMode &&
+          !this.activeSpecialQuestNeighborId &&
+          this.levelPassed
+        ) {
           this.currentLevel++;
           this.syncPhaseWithLevel();
           this.saveProgress();
@@ -15396,6 +16071,7 @@ export class GameCore {
         this.isFestivalChallenge = false;
         this.activeFestival = null;
         this.challengeMode = null;
+        this.activeSpecialQuestNeighborId = null;
         this.state = 'LOBBY';
         platform.playSound('tap');
         return;
@@ -15587,22 +16263,41 @@ export class GameCore {
       ctx.restore();
     }
 
-    // Floating notice toast
+    // Floating notice toast (auto-sized or 2-line wrapped, never horizontally squished)
     if (this.lobbyNotice.timer > 0) {
-      const toastY = Math.round(vm.h * 0.45);
-      const toastW = Math.min(vm.stageWidth - vm.s(32), vm.s(248));
-      const toastH = vm.s(38);
       ctx.save();
       ctx.globalAlpha = Math.min(1, this.lobbyNotice.timer * 2);
-      ctx.fillStyle = 'rgba(74, 44, 24, 0.9)';
+      ctx.font = `bold ${vm.font(12.5, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const maxToastW = vm.stageWidth - vm.s(20);
+      const naturalW = ctx.measureText(this.lobbyNotice.text).width;
+      const padH = vm.s(28);
+      const needsWrap = naturalW + padH > maxToastW && this.lobbyNotice.text.length > 12;
+      const toastW = needsWrap
+        ? maxToastW
+        : Math.max(vm.s(176), Math.min(maxToastW, naturalW + padH));
+      const toastH = needsWrap ? vm.s(50) : vm.s(38);
+      const toastY = Math.round(vm.h * 0.45);
+      ctx.fillStyle = 'rgba(74, 44, 24, 0.92)';
       ctx.beginPath();
-      ctx.roundRect(vm.cx - toastW * 0.5, toastY, toastW, toastH, toastH * 0.5);
+      ctx.roundRect(vm.cx - toastW * 0.5, toastY, toastW, toastH, needsWrap ? vm.s(14) : toastH * 0.5);
       ctx.fill();
       ctx.fillStyle = '#FFFDF5';
-      ctx.font = `bold ${vm.font(13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, this.lobbyNotice.text, vm.cx, toastY + toastH * 0.5, toastW - vm.s(20));
+      if (needsWrap) {
+        const text = this.lobbyNotice.text;
+        let splitIdx = Math.ceil(text.length * 0.52);
+        const breakPunct = text.indexOf('」');
+        if (breakPunct > 4 && breakPunct < text.length - 4) {
+          splitIdx = breakPunct + 1;
+        }
+        const line1 = text.slice(0, splitIdx);
+        const line2 = text.slice(splitIdx);
+        ResourceManager.drawText(ctx, line1, vm.cx, toastY + toastH * 0.33);
+        ResourceManager.drawText(ctx, line2, vm.cx, toastY + toastH * 0.69);
+      } else {
+        ResourceManager.drawText(ctx, this.lobbyNotice.text, vm.cx, toastY + toastH * 0.5);
+      }
       ctx.restore();
     }
 
@@ -15620,10 +16315,820 @@ export class GameCore {
         alpha: fadeIn * fadeOut,
       });
     }
+    if (this.showCityPickerModal) {
+      this.renderCityPickerModal(ctx);
+    }
+    if (this.cityEntryIntro.active) {
+      this.renderCityEntryIntro(ctx);
+    }
     if (this.strapAdModal.active) {
       this.renderStrapAdModal(ctx);
     }
     if (this.splashTimer > 0) this.renderSplash(ctx);
+  }
+
+  private confirmStartCityChallenge(): void {
+    if (!this.cityEntryIntro.active) return;
+    this.cityEntryIntro.active = false;
+    const city = this.getCurrentCityZone();
+    const riderRank = getRiderRank(this.totalEarnedCoins).current;
+    const cityTitle = this.getCurrentCityTitle();
+    const profile = this.getCityChallengeTierProfile();
+    this.runCityChallengeTier = profile.tier;
+    this.runCityLeagueReward = 0;
+    platform.playSound('upgrade');
+    track('city_challenge_enter', {
+      cityId: city.id,
+      plate: city.platePrefix,
+      tier: profile.tier,
+      recommendedTier: profile.recommendedTier,
+      tierName: profile.tierName,
+      riderLevel: riderRank.level,
+      riderTitle: riderRank.title,
+      cityTitle: cityTitle.title,
+      streak: this.cityLeagueStreak,
+      bestStreak: this.cityLeagueBestStreak,
+      bestScore: this.cityLeagueBest,
+    });
+    this.startPicking(undefined, 'city');
+    const streakSuffix =
+      this.cityLeagueStreak > 0 ? ` · 当前${this.cityLeagueStreak}连胜` : '';
+    this.showNotice(
+      `🏙️ 出战${city.platePrefix}「${profile.tierName}」(${profile.goalDeliveries}单/${profile.timeLimitSec}秒)${streakSuffix}`
+    );
+  }
+
+  private handleCityEntryIntroTap(x: number, y: number): void {
+    if (!this.cityEntryIntro.active) return;
+    const inRect = (r: { x: number; y: number; w: number; h: number }) =>
+      r.w > 0 && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+
+    // 1. Tap one of the 3 difficulty cards -> switch selected tier
+    for (const tr of this.cityEntryIntro.tierRects) {
+      if (inRect(tr)) {
+        this.selectedCityChallengeTier = tr.tier;
+        this.runCityChallengeTier = tr.tier;
+        platform.playSound('tap');
+        return;
+      }
+    }
+
+    // 2. Tap the bottom CTA button -> enter pickup station & start run
+    if (inRect(this.cityEntryIntro.startRect)) {
+      this.confirmStartCityChallenge();
+      return;
+    }
+
+    // 3. Tap the top-right close/back button -> cancel and stay on current menu
+    if (inRect(this.cityEntryIntro.closeRect)) {
+      this.cityEntryIntro.active = false;
+      platform.playSound('tap');
+    }
+  }
+
+  /**
+   * Renders the City Courier League (城市挑战赛) entry sequence:
+   * 1. Top track stage: animated 2.5D courier vehicle rolling through the city warzone gantry onto the checkered grid.
+   * 2. Bottom popup card: selectable 3-tier track difficulty ladder (with title-matched recommendation) & CTA to enter the pickup station.
+   */
+  private renderCityEntryIntro(ctx: CanvasRenderingContext2D): void {
+    const vm = this.getViewportMetrics();
+    const t = this.cityEntryIntro.elapsed;
+    const city = this.getCurrentCityZone();
+    const cityTitle = this.getCurrentCityTitle();
+    const riderRank = getRiderRank(this.totalEarnedCoins).current;
+    const profile = this.getCityChallengeTierProfile();
+    const district = DISTRICT_THEMES[profile.district];
+    const weatherMod = WEATHER_MODIFIERS[city.weather];
+    const veh = this.getCurrentVehicle();
+
+    ctx.save();
+    // Backdrop dim
+    const fadeAlpha = Math.min(1, t / 0.2);
+    ctx.fillStyle = `rgba(22, 13, 8, ${0.78 * fadeAlpha})`;
+    ctx.fillRect(0, 0, vm.w, vm.h);
+
+    const cardW = Math.min(vm.stageWidth - vm.s(22), vm.s(334));
+    const cardX = vm.cx - cardW * 0.5;
+    const totalH = vm.s(454);
+    const topY = Math.max(vm.topPad + vm.s(8), Math.round((vm.h - totalH) * 0.48));
+
+    // ================= 1. TOP TRACK ROLL-IN ANIMATION STAGE =================
+    const trackH = vm.s(168);
+    const trackY = topY;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(cardX, trackY, cardW, trackH, vm.s(16));
+    ctx.clip();
+
+    // Sky / cityscape backdrop gradient
+    const skyGrad = ctx.createLinearGradient(0, trackY, 0, trackY + trackH);
+    skyGrad.addColorStop(0, '#1E1B2E');
+    skyGrad.addColorStop(0.45, city.color);
+    skyGrad.addColorStop(1, '#2B2118');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(cardX, trackY, cardW, trackH);
+
+    // Distant city skyline silhouettes
+    ctx.fillStyle = 'rgba(15, 10, 18, 0.42)';
+    const skylineBaseY = trackY + vm.s(64);
+    for (let i = 0; i < 11; i++) {
+      const bw = vm.s(22 + ((i * 17) % 18));
+      const bh = vm.s(22 + ((i * 29) % 34));
+      const bx = cardX + i * vm.s(31) - vm.s(6);
+      ctx.fillRect(bx, skylineBaseY - bh, bw, bh);
+    }
+
+    // Perspective 3-lane track trapezoid
+    const horizonY = trackY + vm.s(54);
+    const roadBottomY = trackY + trackH;
+    const topRoadHalfW = cardW * 0.22;
+    const botRoadHalfW = cardW * 0.47;
+
+    ctx.fillStyle = '#3B3530';
+    ctx.beginPath();
+    ctx.moveTo(vm.cx - topRoadHalfW, horizonY);
+    ctx.lineTo(vm.cx + topRoadHalfW, horizonY);
+    ctx.lineTo(vm.cx + botRoadHalfW, roadBottomY);
+    ctx.lineTo(vm.cx - botRoadHalfW, roadBottomY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Road shoulder curbs (city accent stripes)
+    ctx.strokeStyle = city.accentColor;
+    ctx.lineWidth = vm.lw(3);
+    ctx.beginPath();
+    ctx.moveTo(vm.cx - topRoadHalfW, horizonY);
+    ctx.lineTo(vm.cx - botRoadHalfW, roadBottomY);
+    ctx.moveTo(vm.cx + topRoadHalfW, horizonY);
+    ctx.lineTo(vm.cx + botRoadHalfW, roadBottomY);
+    ctx.stroke();
+
+    // Animated scrolling perspective lane dividers (3 lanes)
+    const scrollPhase = (t * 220) % vm.s(28);
+    ctx.strokeStyle = 'rgba(255, 253, 245, 0.55)';
+    ctx.lineWidth = vm.lw(1.8);
+    ctx.setLineDash([vm.s(10), vm.s(10)]);
+    ctx.lineDashOffset = -scrollPhase;
+    for (const laneFrac of [-0.165, 0.165]) {
+      ctx.beginPath();
+      ctx.moveTo(vm.cx + topRoadHalfW * laneFrac * 2, horizonY);
+      ctx.lineTo(vm.cx + botRoadHalfW * laneFrac * 2, roadBottomY);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Checkered starting grid line across the track
+    const gridY = trackY + vm.s(118);
+    const gridHalfW =
+      topRoadHalfW + (botRoadHalfW - topRoadHalfW) * ((gridY - horizonY) / (roadBottomY - horizonY));
+    const cols = 12;
+    const cellW = (gridHalfW * 2) / cols;
+    const cellH = vm.s(5.5);
+    for (let c = 0; c < cols; c++) {
+      ctx.fillStyle = c % 2 === 0 ? '#FFFDF5' : '#29180E';
+      ctx.fillRect(vm.cx - gridHalfW + c * cellW, gridY, cellW, cellH);
+      ctx.fillStyle = c % 2 === 0 ? '#29180E' : '#FFFDF5';
+      ctx.fillRect(vm.cx - gridHalfW + c * cellW, gridY + cellH, cellW, cellH);
+    }
+
+    // Overhead City Warzone Gantry Archway
+    const archLeftX = vm.cx - gridHalfW * 0.92;
+    const archRightX = vm.cx + gridHalfW * 0.92;
+    const archTopY = trackY + vm.s(20);
+    ctx.fillStyle = '#4A2C18';
+    ctx.fillRect(archLeftX - vm.s(5), archTopY, vm.s(8), gridY - archTopY + vm.s(6));
+    ctx.fillRect(archRightX - vm.s(3), archTopY, vm.s(8), gridY - archTopY + vm.s(6));
+
+    const bannerW = archRightX - archLeftX + vm.s(22);
+    const bannerH = vm.s(26);
+    const bannerX = vm.cx - bannerW * 0.5;
+    const bannerY = archTopY - vm.s(4);
+    ctx.fillStyle = city.color;
+    ctx.strokeStyle = '#FFFDF5';
+    ctx.lineWidth = vm.lw(2);
+    ctx.beginPath();
+    ctx.roundRect(bannerX, bannerY, bannerW, bannerH, vm.s(8));
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#FFFDF5';
+    ctx.font = `900 ${vm.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(
+      ctx,
+      `🏁 ${city.platePrefix} · ${city.name} · ${profile.tierName}`,
+      vm.cx,
+      bannerY + bannerH * 0.52,
+      bannerW - vm.s(14)
+    );
+
+    // Speed lines on both sides while vehicle rolls in
+    const rollProgress = Math.min(1, t / 0.68);
+    const easeOut = 1 - Math.pow(1 - rollProgress, 3);
+    if (rollProgress < 0.98) {
+      ctx.strokeStyle = `rgba(254, 240, 138, ${(1 - rollProgress) * 0.65})`;
+      ctx.lineWidth = vm.lw(2);
+      for (let i = 0; i < 6; i++) {
+        const sx = vm.cx + (i % 2 === 0 ? -1 : 1) * vm.s(44 + ((i * 17) % 58));
+        const sy = trackY + vm.s(60 + ((i * 23 + Math.floor(t * 280)) % 88));
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx, sy + vm.s(22));
+        ctx.stroke();
+      }
+    }
+
+    // Arrival golden pulse ring on the starting grid once the scooter reaches the line
+    const scooterTargetY = gridY + vm.s(16);
+    const scooterStartY = trackY + trackH + vm.s(54);
+    const scooterY = scooterStartY + (scooterTargetY - scooterStartY) * easeOut;
+    const scooterX = vm.cx + Math.sin((1 - easeOut) * Math.PI * 1.5) * vm.s(18);
+
+    if (rollProgress >= 0.55) {
+      const ringT = Math.min(1, (t - 0.37) / 0.55);
+      ctx.strokeStyle = `rgba(250, 204, 21, ${(1 - ringT) * 0.75})`;
+      ctx.lineWidth = vm.lw(3);
+      ctx.beginPath();
+      ctx.ellipse(
+        vm.cx,
+        scooterTargetY + vm.s(6),
+        vm.s(28 + ringT * 56),
+        vm.s(11 + ringT * 20),
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.stroke();
+    }
+
+    // Exhaust dust puffs behind scooter during roll-in
+    for (let p = 0; p < 3; p++) {
+      const puffAge = (t * 4 + p * 0.33) % 1;
+      const puffY = scooterY + vm.s(16) + puffAge * vm.s(26);
+      const puffX = scooterX + (p - 1) * vm.s(10);
+      ctx.fillStyle = `rgba(255, 248, 220, ${(1 - puffAge) * 0.38})`;
+      ctx.beginPath();
+      ctx.arc(puffX, puffY, vm.s(4 + puffAge * 7), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Render the player's actual equipped 2.5D courier vehicle driving onto the starting pad
+    const prevAccel = this.driving.isAccelerating;
+    const prevLean = this.driving.leanAngle;
+    this.driving.isAccelerating = rollProgress < 0.85;
+    this.driving.leanAngle = (1 - easeOut) * 0.24;
+    this.renderProtagonist25D(ctx, scooterX, scooterY, veh, []);
+    this.driving.isAccelerating = prevAccel;
+    this.driving.leanAngle = prevLean;
+
+    // Floating license plate callout above the scooter once parked on grid
+    if (rollProgress >= 0.5) {
+      const tagAlpha = Math.min(1, (rollProgress - 0.5) * 2.5);
+      const tagW = vm.s(118);
+      const tagH = vm.s(20);
+      const tagX = scooterX - tagW * 0.5;
+      const tagY = scooterY - vm.s(64);
+      ctx.save();
+      ctx.globalAlpha = tagAlpha;
+      ctx.fillStyle = '#FFFDF5';
+      ctx.strokeStyle = city.color;
+      ctx.lineWidth = vm.lw(1.8);
+      ctx.beginPath();
+      ctx.roundRect(tagX, tagY, tagW, tagH, tagH * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = city.color;
+      ctx.font = `900 ${vm.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        `${city.platePrefix}·${veh.name} 已就位`,
+        scooterX,
+        tagY + tagH * 0.52,
+        tagW - vm.s(10)
+      );
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    // Frame border around top track stage
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = vm.lw(2.4);
+    ctx.beginPath();
+    ctx.roundRect(cardX, trackY, cardW, trackH, vm.s(16));
+    ctx.stroke();
+
+    // ================= 2. BOTTOM DIFFICULTY TIER SELECTION MODAL =================
+    const modalDelay = 0.24;
+    const modalRaw = Math.max(0, Math.min(1, (t - modalDelay) / 0.34));
+    const c1 = 1.70158;
+    const c3 = c1 + 1;
+    const popScale =
+      modalRaw <= 0
+        ? 0.85
+        : modalRaw >= 1
+          ? 1
+          : 1 + c3 * Math.pow(modalRaw - 1, 3) + c1 * Math.pow(modalRaw - 1, 2);
+
+    const panelY = trackY + trackH + vm.s(10);
+    const panelH = vm.s(276);
+
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, modalRaw * 1.8);
+    ctx.translate(vm.cx, panelY + panelH * 0.5);
+    ctx.scale(popScale, popScale);
+    ctx.translate(-vm.cx, -(panelY + panelH * 0.5));
+
+    ResourceManager.drawCreamPanel(ctx, cardX, panelY, cardW, panelH, vm.s(18));
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = vm.lw(2.5);
+    ctx.beginPath();
+    ctx.roundRect(cardX, panelY, cardW, panelH, vm.s(18));
+    ctx.stroke();
+
+    // Header title + Return button
+    ctx.fillStyle = city.color;
+    ctx.font = `900 ${vm.font(14, 11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(
+      ctx,
+      `🏙️ 选择赛道难度 · ${profile.tierName}`,
+      cardX + vm.s(16),
+      panelY + vm.s(22)
+    );
+
+    const closeW = vm.s(54);
+    const closeH = vm.s(22);
+    const closeX = cardX + cardW - closeW - vm.s(12);
+    const closeY = panelY + vm.s(11);
+    this.cityEntryIntro.closeRect = { x: closeX, y: closeY, w: closeW, h: closeH };
+    ctx.fillStyle = '#F3E8D2';
+    ctx.strokeStyle = '#A8835A';
+    ctx.lineWidth = vm.lw(1.3);
+    ctx.beginPath();
+    ctx.roundRect(closeX, closeY, closeW, closeH, closeH * 0.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `bold ${vm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ResourceManager.drawText(ctx, '返回 ›', closeX + closeW * 0.5, closeY + closeH * 0.52);
+
+    // Current title match basis subtitle
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `bold ${vm.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `当前称号：Lv.${riderRank.level} ${riderRank.title} · 战区「${cityTitle.title}」（点卡片切换难度）`,
+      cardX + vm.s(16),
+      panelY + vm.s(41)
+    );
+
+    // 3 Selectable Track Difficulty Cards (Ⅰ阶 / Ⅱ阶 / Ⅲ阶)
+    const tiers: {
+      tier: 1 | 2 | 3;
+      name: string;
+      stars: string;
+      goal: string;
+      rule: string;
+    }[] = [
+      {
+        tier: 1,
+        name: '街巷新锐赛',
+        stars: '★☆☆',
+        goal: '4单 · 120秒',
+        rule: '限高4格+窄巷',
+      },
+      {
+        tier: 2,
+        name: '干线精英赛',
+        stars: '★★☆',
+        goal: '5单 · 115秒',
+        rule: '限高3格+急件',
+      },
+      {
+        tier: 3,
+        name: '单王巅峰赛',
+        stars: '★★★',
+        goal: '6单 · 110秒',
+        rule: '高密复合路障',
+      },
+    ];
+
+    const tierPadX = vm.s(14);
+    const tierGap = vm.s(8);
+    const tierW = (cardW - tierPadX * 2 - tierGap * 2) / 3;
+    const tierH = vm.s(82);
+    const tierY = panelY + vm.s(56);
+    this.cityEntryIntro.tierRects = [];
+
+    tiers.forEach((item, idx) => {
+      const tx = cardX + tierPadX + idx * (tierW + tierGap);
+      this.cityEntryIntro.tierRects.push({
+        tier: item.tier,
+        x: tx,
+        y: tierY - vm.s(6),
+        w: tierW,
+        h: tierH + vm.s(10),
+      });
+      const isSelected = item.tier === profile.tier;
+      const isRecommended = item.tier === profile.recommendedTier;
+
+      // Clean flat card panel (no two-tone shadow band darkening the bottom line)
+      ctx.fillStyle = isSelected ? city.bgTint : '#FFF9EC';
+      ctx.strokeStyle = isSelected ? city.color : '#D6C2A3';
+      ctx.lineWidth = vm.lw(isSelected ? 2.4 : 1.3);
+      ctx.beginPath();
+      ctx.roundRect(tx, tierY, tierW, tierH, vm.s(10));
+      ctx.fill();
+      ctx.stroke();
+
+      // Top status badge pill (selected vs recommended)
+      if (isSelected || isRecommended) {
+        const badgeLabel =
+          isSelected && isRecommended
+            ? '★推荐·已选'
+            : isSelected
+              ? '✓当前已选'
+              : '★称号匹配';
+        const badgeW = vm.s(62);
+        const badgeH = vm.s(15);
+        const badgeX = tx + (tierW - badgeW) * 0.5;
+        const badgeY = tierY - vm.s(7.5);
+        ctx.fillStyle = isSelected ? city.color : '#8C6239';
+        ctx.beginPath();
+        ctx.roundRect(badgeX, badgeY, badgeW, badgeH, badgeH * 0.5);
+        ctx.fill();
+        ctx.fillStyle = '#FFFDF5';
+        ctx.font = `900 ${vm.font(7.8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, badgeLabel, badgeX + badgeW * 0.5, badgeY + badgeH * 0.52);
+      }
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = isSelected ? city.color : '#8C6239';
+      ctx.font = `900 ${vm.font(10.5, 9)}px sans-serif`;
+      ResourceManager.drawText(ctx, item.stars, tx + tierW * 0.5, tierY + vm.s(16));
+
+      ctx.fillStyle = isSelected ? INK : '#6B4226';
+      ctx.font = `900 ${vm.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, item.name, tx + tierW * 0.5, tierY + vm.s(34));
+
+      ctx.fillStyle = isSelected ? city.color : '#78553A';
+      ctx.font = `bold ${vm.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, item.goal, tx + tierW * 0.5, tierY + vm.s(51));
+
+      ctx.fillStyle = isSelected ? INK : '#8C6239';
+      ctx.font = `bold ${vm.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, item.rule, tx + tierW * 0.5, tierY + vm.s(68));
+    });
+
+    // Track details & streak box (clean flat panel so all 3 lines stay bright & crisp)
+    const infoX = cardX + tierPadX;
+    const infoY = tierY + tierH + vm.s(10);
+    const infoW = cardW - tierPadX * 2;
+    const infoH = vm.s(64);
+    ctx.fillStyle = '#FFF9EC';
+    ctx.strokeStyle = '#E5B869';
+    ctx.lineWidth = vm.lw(1.5);
+    ctx.beginPath();
+    ctx.roundRect(infoX, infoY, infoW, infoH, vm.s(10));
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = INK;
+    ctx.font = `bold ${vm.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `🗺 赛道特征：${district.name}（${district.badgeText}）· 天气 ${weatherMod.label}`,
+      infoX + vm.s(10),
+      infoY + vm.s(15)
+    );
+    ctx.fillStyle = city.color;
+    ctx.font = `bold ${vm.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `🏆 赛段悬赏：通关 +${profile.rewardCoins}金币 / +${profile.rewardContrib}战区贡献（连胜额外递增）`,
+      infoX + vm.s(10),
+      infoY + vm.s(33)
+    );
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `${vm.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `🔥 我的纪录：当前 ${this.cityLeagueStreak} 连胜（最高 ${this.cityLeagueBestStreak} 连胜）· 最高分 ¥${this.cityLeagueBest}`,
+      infoX + vm.s(10),
+      infoY + vm.s(50)
+    );
+
+    // Primary CTA Button: enter station shelf
+    const btnX = cardX + vm.s(18);
+    const btnY = panelY + panelH - vm.s(50);
+    const btnW = cardW - vm.s(36);
+    const btnH = vm.s(38);
+    this.cityEntryIntro.startRect = { x: btnX, y: btnY, w: btnW, h: btnH };
+    ResourceManager.drawCandyButton(
+      ctx,
+      btnX,
+      btnY,
+      btnW,
+      btnH,
+      `进入备货站 · 出战${city.platePrefix}${profile.tierName} →`,
+      'gold',
+      vm.font(13, 10.5),
+      false
+    );
+
+    ctx.restore();
+    ctx.restore();
+  }
+
+  private getCityPickerLayout() {
+    const vm = this.getViewportMetrics();
+    const panelW = Math.min(vm.stageWidth - vm.s(24), vm.s(328));
+    const panelH = vm.s(374);
+    const panelX = vm.cx - panelW * 0.5;
+    const panelY = Math.round((vm.h - panelH) * 0.48);
+    const closeRect = {
+      x: panelX + panelW - vm.s(36),
+      y: panelY + vm.s(8),
+      w: vm.s(28),
+      h: vm.s(28),
+    };
+    const padX = vm.s(14);
+    const gapX = vm.s(8);
+    const gapY = vm.s(8);
+    const gridTop = panelY + vm.s(76);
+    const cellW = (panelW - padX * 2 - gapX) / 2;
+    const cellH = vm.s(62);
+    const cells = CITY_ZONES.map((zone, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      return {
+        zone,
+        rect: {
+          x: panelX + padX + col * (cellW + gapX),
+          y: gridTop + row * (cellH + gapY),
+          w: cellW,
+          h: cellH,
+        },
+      };
+    });
+    return { ...vm, panelX, panelY, panelW, panelH, closeRect, cells };
+  }
+
+  private handleCityPickerModalTap(x: number, y: number): void {
+    const cp = this.getCityPickerLayout();
+    // If secondary confirmation dialog is open, handle Confirm / Cancel first
+    if (this.pendingCitySwitchId) {
+      if (
+        this.cityConfirmYesRect &&
+        x >= this.cityConfirmYesRect.x &&
+        x <= this.cityConfirmYesRect.x + this.cityConfirmYesRect.w &&
+        y >= this.cityConfirmYesRect.y &&
+        y <= this.cityConfirmYesRect.y + this.cityConfirmYesRect.h
+      ) {
+        const targetZone = getCityZoneById(this.pendingCitySwitchId);
+        this.riderCityId = targetZone.id;
+        this.lastCitySwitchWeek = this.getWeekKey();
+        this.pendingCitySwitchId = null;
+        this.saveProgress();
+        this.showCityPickerModal = false;
+        platform.playSound('upgrade');
+        this.showNotice(`📍 已切换归属战区：${targetZone.platePrefix}·${targetZone.name}`);
+        track('city_zone_select', { cityId: targetZone.id, plate: targetZone.platePrefix });
+        return;
+      }
+      if (
+        this.cityConfirmNoRect &&
+        x >= this.cityConfirmNoRect.x &&
+        x <= this.cityConfirmNoRect.x + this.cityConfirmNoRect.w &&
+        y >= this.cityConfirmNoRect.y &&
+        y <= this.cityConfirmNoRect.y + this.cityConfirmNoRect.h
+      ) {
+        this.pendingCitySwitchId = null;
+        platform.playSound('tap');
+        return;
+      }
+      return;
+    }
+
+    for (const item of cp.cells) {
+      const r = item.rect;
+      if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+        if (item.zone.id === this.riderCityId) {
+          platform.playSound('tap');
+          this.showNotice(`当前已在「${item.zone.platePrefix}·${item.zone.name}」战区出战`);
+          return;
+        }
+        if (!this.canSwitchCityThisWeek()) {
+          platform.playSound('tap');
+          this.showNotice('本周已切换过战区，每周仅限切换 1 次（下周一重置）');
+          return;
+        }
+        this.pendingCitySwitchId = item.zone.id;
+        platform.playSound('tap');
+        return;
+      }
+    }
+    if (
+      (x >= cp.closeRect.x &&
+        x <= cp.closeRect.x + cp.closeRect.w &&
+        y >= cp.closeRect.y &&
+        y <= cp.closeRect.y + cp.closeRect.h) ||
+      x < cp.panelX ||
+      x > cp.panelX + cp.panelW ||
+      y < cp.panelY ||
+      y > cp.panelY + cp.panelH
+    ) {
+      this.pendingCitySwitchId = null;
+      this.showCityPickerModal = false;
+      platform.playSound('tap');
+    }
+  }
+
+  private renderCityPickerModal(ctx: CanvasRenderingContext2D): void {
+    const cp = this.getCityPickerLayout();
+    const curCity = this.getCurrentCityZone();
+    const curTitle = this.getCurrentCityTitle();
+    const canSwitch = this.canSwitchCityThisWeek();
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 12, 6, 0.72)';
+    ctx.fillRect(0, 0, cp.w, cp.h);
+
+    ResourceManager.drawCreamPanel(ctx, cp.panelX, cp.panelY, cp.panelW, cp.panelH, cp.s(18));
+
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${cp.font(16, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '📍 选择骑手归属城市战区', cp.panelX + cp.s(16), cp.panelY + cp.s(22));
+
+    ctx.fillStyle = '#8C6239';
+    ctx.textAlign = 'right';
+    ctx.font = `bold ${cp.font(14, 11)}px sans-serif`;
+    ResourceManager.drawText(ctx, '✕', cp.panelX + cp.panelW - cp.s(16), cp.panelY + cp.s(22));
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#7C4A21';
+    ctx.font = `bold ${cp.font(9.8, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `当前：${curCity.platePrefix}·${curCity.name} · 称号「${curTitle.title}」(${this.cityContribution}贡献)`,
+      cp.panelX + cp.s(16),
+      cp.panelY + cp.s(45),
+      cp.panelW - cp.s(32)
+    );
+
+    ctx.fillStyle = canSwitch ? '#15803D' : '#B45309';
+    ctx.font = `bold ${cp.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      canSwitch
+        ? '✓ 每周限切换 1 次战区 · 本周可切换 (1/1)'
+        : '⏳ 每周限切换 1 次战区 · 本周已切换 (下周一重置)',
+      cp.panelX + cp.s(16),
+      cp.panelY + cp.s(62),
+      cp.panelW - cp.s(32)
+    );
+
+    for (const item of cp.cells) {
+      const { zone, rect } = item;
+      const active = zone.id === this.riderCityId;
+      ctx.fillStyle = active ? zone.bgTint : '#FFF9EC';
+      ctx.strokeStyle = active ? zone.color : '#D6C2A3';
+      ctx.lineWidth = cp.lw(active ? 2.2 : 1.4);
+      ctx.beginPath();
+      ctx.roundRect(rect.x, rect.y, rect.w, rect.h, cp.s(10));
+      ctx.fill();
+      ctx.stroke();
+
+      // License plate badge
+      const pW = cp.s(34);
+      const pH = cp.s(16);
+      const pX = rect.x + cp.s(8);
+      const pY = rect.y + cp.s(8);
+      ctx.fillStyle = active ? zone.color : '#7C4A21';
+      ctx.beginPath();
+      ctx.roundRect(pX, pY, pW, pH, cp.s(4));
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `900 ${cp.font(8.5, 7.5)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, zone.platePrefix, pX + pW * 0.5, pY + pH * 0.52);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${cp.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        zone.name,
+        pX + pW + cp.s(6),
+        pY + pH * 0.52,
+        rect.w - pW - cp.s(22)
+      );
+
+      if (active) {
+        ctx.textAlign = 'right';
+        ctx.fillStyle = zone.color;
+        ctx.font = `900 ${cp.font(8.5, 7.5)}px sans-serif`;
+        ResourceManager.drawText(ctx, '✓出战', rect.x + rect.w - cp.s(6), pY + pH * 0.52);
+      }
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `bold ${cp.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const shortSpecialty = zone.specialtyDesc.split(' · ').slice(0, 2).join(' · ');
+      ResourceManager.drawText(
+        ctx,
+        `特产：${shortSpecialty}`,
+        rect.x + cp.s(8),
+        rect.y + cp.s(36)
+      );
+      ctx.fillStyle = '#8C6239';
+      ctx.font = `${cp.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        zone.slogan,
+        rect.x + cp.s(8),
+        rect.y + cp.s(50)
+      );
+    }
+
+    ctx.fillStyle = '#A8835A';
+    ctx.font = `${cp.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(
+      ctx,
+      '切换归属城市将同步车牌、同城单王榜与城市快递赛特产',
+      cp.cx,
+      cp.panelY + cp.panelH - cp.s(13),
+      cp.panelW - cp.s(24)
+    );
+
+    // Secondary confirmation dialog when a new city warzone is selected
+    this.cityConfirmYesRect = null;
+    this.cityConfirmNoRect = null;
+    if (this.pendingCitySwitchId) {
+      const targetZone = getCityZoneById(this.pendingCitySwitchId);
+      ctx.fillStyle = 'rgba(20, 12, 6, 0.58)';
+      ctx.fillRect(0, 0, cp.w, cp.h);
+
+      const cw = Math.min(cp.stageWidth - cp.s(36), cp.s(292));
+      const ch = cp.s(164);
+      const cx = cp.cx - cw * 0.5;
+      const cy = Math.round((cp.h - ch) * 0.48);
+      ResourceManager.drawCreamPanel(ctx, cx, cy, cw, ch, cp.s(16));
+
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${cp.font(15, 12.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '确认切换归属战区？', cp.cx, cy + cp.s(24));
+
+      ctx.fillStyle = '#5C3A1E';
+      ctx.font = `bold ${cp.font(11, 9.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `${curCity.platePrefix}·${curCity.name}  ➔  ${targetZone.platePrefix}·${targetZone.name}`,
+        cp.cx,
+        cy + cp.s(54)
+      );
+
+      ctx.fillStyle = '#B45309';
+      ctx.font = `bold ${cp.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        '归属战区每周仅限切换 1 次，确认后本周不可再改',
+        cp.cx,
+        cy + cp.s(82)
+      );
+
+      const btnGap = cp.s(12);
+      const btnW = (cw - cp.s(32) - btnGap) * 0.5;
+      const btnH = cp.s(36);
+      const btnY = cy + ch - cp.s(48);
+      const noX = cx + cp.s(16);
+      const yesX = noX + btnW + btnGap;
+      this.cityConfirmNoRect = { x: noX, y: btnY, w: btnW, h: btnH };
+      this.cityConfirmYesRect = { x: yesX, y: btnY, w: btnW, h: btnH };
+      ResourceManager.drawCandyButton(ctx, noX, btnY, btnW, btnH, '取消', 'cream', cp.font(12, 10), false);
+      ResourceManager.drawCandyButton(ctx, yesX, btnY, btnW, btnH, '确认切换', 'gold', cp.font(12, 10), false);
+    }
+
+    ctx.restore();
   }
 
   private handleStrapAdModalTap(x: number, y: number): void {
@@ -16061,6 +17566,7 @@ export class GameCore {
 
     // Top Status Capsules (Cel-Shaded Toon Style)
     const rank = getRiderRank(this.totalEarnedCoins).current;
+    const cityZone = this.getCurrentCityZone();
     const rk = ll.rankPillRect;
     spriteManager.drawCelPanel(ctx, rk.x, rk.y, rk.w, rk.h, rk.h * 0.5, '#FFFBF0', '#EFE3CC', ll.lw(2.4));
     ctx.fillStyle = INK;
@@ -16068,7 +17574,7 @@ export class GameCore {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ResourceManager.drawText(ctx, 
-      `★ Lv.${rank.level} ${rank.title} · ${this.totalEarnedCoins}币`,
+      `[${cityZone.platePrefix}] Lv.${rank.level} ${rank.title} · ${this.totalEarnedCoins}币`,
       rk.x + ll.s(10),
       rk.y + rk.h * 0.5,
       rk.w - ll.s(24)
@@ -16077,13 +17583,15 @@ export class GameCore {
     ctx.fillStyle = '#B45309';
     ResourceManager.drawText(ctx, '›', rk.x + rk.w - ll.s(7), rk.y + rk.h * 0.5);
 
-    // Collection medal: visible on the main screen as a flex.
+    // Collection medal capsule: shows equipped medal or medal count, tapping opens the Medal Cabinet
     {
       const medalTier = this.getFiveHeartTier();
+      const qStats = this.getDailyQuestStats();
       const mx = rk.x + rk.w + ll.s(6);
-      const mw = ll.s(42);
+      const mw = ll.s(46);
+      const hasAnyMedal = medalTier > 0 || qStats.badgesCollected > 0;
       const mFill =
-        medalTier === 3 ? '#FACC15' : medalTier === 2 ? '#E2E8F0' : medalTier === 1 ? '#FDE68A' : '#E5E7EB';
+        medalTier === 3 ? '#FACC15' : medalTier === 2 ? '#E2E8F0' : hasAnyMedal ? '#FDE68A' : '#FFFBF0';
       spriteManager.drawCelPanel(
         ctx,
         mx,
@@ -16092,14 +17600,20 @@ export class GameCore {
         rk.h,
         rk.h * 0.5,
         mFill,
-        medalTier > 0 ? '#B45309' : '#9CA3AF',
+        hasAnyMedal ? '#B45309' : '#EFE3CC',
         ll.lw(2)
       );
-      ctx.fillStyle = medalTier > 0 ? '#7C2D12' : '#6B7280';
-      ctx.font = `bold ${ll.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillStyle = hasAnyMedal ? '#7C2D12' : '#8C6239';
+      ctx.font = `bold ${ll.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, `♥${this.getFiveHeartCount()}`, mx + mw * 0.5, rk.y + rk.h * 0.5);
+      ResourceManager.drawText(
+        ctx,
+        qStats.badgesCollected > 0 ? `🏅${qStats.badgesCollected}` : '🏅勋章',
+        mx + mw * 0.5,
+        rk.y + rk.h * 0.5,
+        mw - ll.s(4)
+      );
     }
 
     // Master sound toggle (top-right, always visible)
@@ -16138,6 +17652,17 @@ export class GameCore {
     }
     const cb = ll.challengeBtnRect;
     this.drawLobbyDockButton(ctx, cb.x, cb.y, cb.w, cb.h, 'challenge', '每日挑战', '#FCE7F3', '#DB2777');
+    if (this.hasDailyChallengeNotif()) {
+      const cbx = cb.x + cb.w - ll.s(6);
+      const cby = cb.y + ll.s(6);
+      ctx.fillStyle = '#DC2626';
+      ctx.strokeStyle = '#FFFDF5';
+      ctx.lineWidth = ll.lw(1.6);
+      ctx.beginPath();
+      ctx.arc(cbx, cby, ll.s(5.5), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
 
     if (this.maxUnlockedLevel < 4) {
       ctx.fillStyle = 'rgba(74, 44, 24, 0.48)';
@@ -16284,77 +17809,377 @@ export class GameCore {
       ctx.textAlign = 'right';
       ResourceManager.drawText(
         ctx,
-        questReady ? '去图鉴接取特需 ›' : '去图鉴看看 ›',
+        questReady ? '去每日挑战接单 ›' : '去图鉴看看 ›',
         gr.x + gr.w - ll.s(10),
         gr.y + gr.h - ll.s(9)
       );
     }
 
-    if (this.showMedalPanel) {
-      ctx.fillStyle = 'rgba(20, 12, 6, 0.62)';
-      ctx.fillRect(0, 0, ll.w, ll.h);
-      const mw = Math.min(ll.s(300), ll.stageWidth - ll.s(32));
-      const mh = ll.s(330);
-      const mx = ll.cx - mw * 0.5;
-      const my = ll.titleY + ll.s(40);
-      ResourceManager.drawCreamPanel(ctx, mx, my, mw, mh, ll.s(16));
-      ctx.fillStyle = INK;
-      ctx.font = `900 ${ll.font(18, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    if (this.showProfile) this.renderProfileModal(ctx, ll);
+    if (this.showMedalPanel) this.renderMedalCabinetModal(ctx, ll);
+  }
+
+  /**
+   * Draws an illustrated hand-crafted medal emblem (top V-ribbon + metallic badge disc + star/heart crest).
+   */
+  private drawMedalEmblem(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number,
+    tone: 'bronze' | 'silver' | 'gold' | 'amethyst' | 'locked',
+    crest: 'star' | 'heart' = 'star'
+  ): void {
+    ctx.save();
+    const palette = {
+      bronze: { ribbon: '#DC2626', outer: '#D97706', inner: '#FDE68A', stroke: '#78350F', icon: '#92400E' },
+      silver: { ribbon: '#2563EB', outer: '#94A3B8', inner: '#F1F5F9', stroke: '#334155', icon: '#475569' },
+      gold: { ribbon: '#DC2626', outer: '#F59E0B', inner: '#FEF08A', stroke: '#78350F', icon: '#B45309' },
+      amethyst: { ribbon: '#7C3AED', outer: '#A78BFA', inner: '#F3E8FF', stroke: '#4C1D95', icon: '#6D28D9' },
+      locked: { ribbon: '#D6C2A3', outer: '#E5D5BC', inner: '#FAF3E6', stroke: '#A8835A', icon: '#A8835A' },
+    }[tone];
+
+    // Top ribbon tails
+    const ribW = r * 1.15;
+    const ribH = r * 0.95;
+    ctx.fillStyle = palette.ribbon;
+    ctx.strokeStyle = palette.stroke;
+    ctx.lineWidth = Math.max(1.2, r * 0.13);
+    ctx.beginPath();
+    ctx.moveTo(cx - ribW * 0.55, cy - r - ribH * 0.45);
+    ctx.lineTo(cx + ribW * 0.55, cy - r - ribH * 0.45);
+    ctx.lineTo(cx + ribW * 0.36, cy - r * 0.2);
+    ctx.lineTo(cx - ribW * 0.36, cy - r * 0.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Ribbon center stripe
+    ctx.fillStyle = 'rgba(255, 253, 245, 0.38)';
+    ctx.fillRect(cx - ribW * 0.12, cy - r - ribH * 0.4, ribW * 0.24, ribH * 0.72);
+
+    // Outer metallic medal disc
+    ctx.fillStyle = palette.outer;
+    ctx.strokeStyle = palette.stroke;
+    ctx.lineWidth = Math.max(1.4, r * 0.15);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner bright disc
+    ctx.fillStyle = palette.inner;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Center crest
+    ctx.fillStyle = palette.icon;
+    ctx.font = `900 ${Math.round(r * 0.96)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tone === 'locked' ? '🔒' : crest === 'heart' ? '♥' : '★', cx, cy + r * 0.05);
+    ctx.restore();
+  }
+
+  /**
+   * Unified Medal Cabinet ("荣誉勋章馆"):
+   * 1. Top showcase card: 5-Heart Neighbor Grand Medals (铜章 +5% / 银章 +10% / 金章 +15% global tip bonus).
+   * 2. Four District Category Tabs matching 街坊图鉴 (老街坊 / 老巷 CBD / 码头山城 / 新街区).
+   * 3. Spacious 2×2 showcase cards (4 medals per page) with custom medal emblems, neighbor portraits,
+   *    and clear equip status pills — zero crowding and zero text compression.
+   */
+  private renderMedalCabinetModal(
+    ctx: CanvasRenderingContext2D,
+    ll: ReturnType<GameCore['getLobbyLayout']>
+  ): void {
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 12, 6, 0.68)';
+    ctx.fillRect(0, 0, ll.w, ll.h);
+
+    const mw = Math.min(ll.s(334), ll.stageWidth - ll.s(18));
+    const mh = Math.min(ll.safeHeight - ll.s(20), ll.s(468));
+    const mx = ll.cx - mw * 0.5;
+    const my = Math.max(ll.topPad + ll.s(12), (ll.h - mh) * 0.46);
+    ResourceManager.drawCreamPanel(ctx, mx, my, mw, mh, ll.s(18));
+
+    const qStats = this.getDailyQuestStats();
+    const equippedBadge = this.getEquippedBadgeTitle();
+
+    // Modal Title & Close Icon
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${ll.font(17, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '荣誉勋章馆', mx + ll.s(18), my + ll.s(24));
+
+    ctx.fillStyle = '#8C6239';
+    ctx.textAlign = 'right';
+    ctx.font = `bold ${ll.font(14, 11)}px sans-serif`;
+    ResourceManager.drawText(ctx, '✕', mx + mw - ll.s(18), my + ll.s(24));
+
+    // Equipped status pill right next to title
+    const eqPillW = ll.s(146);
+    const eqPillH = ll.s(20);
+    const eqPillX = mx + mw - ll.s(38) - eqPillW;
+    const eqPillY = my + ll.s(14);
+    ctx.fillStyle = equippedBadge ? '#FEF3C7' : '#F5EFE2';
+    ctx.strokeStyle = equippedBadge ? '#D97706' : '#D6C2A3';
+    ctx.lineWidth = ll.lw(1.3);
+    ctx.beginPath();
+    ctx.roundRect(eqPillX, eqPillY, eqPillW, eqPillH, eqPillH * 0.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = equippedBadge ? '#92400E' : '#8C6239';
+    ctx.font = `bold ${ll.font(9.2, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ResourceManager.drawText(
+      ctx,
+      equippedBadge ? `🏅 佩戴中：${equippedBadge}` : '暂未佩戴特需勋章',
+      eqPillX + eqPillW * 0.5,
+      eqPillY + eqPillH * 0.52
+    );
+
+    // Section 1: 5-Heart Neighbor Grand Medals Showcase Card
+    const sec1Y = my + ll.s(42);
+    const sec1H = ll.s(86);
+    ctx.fillStyle = '#FFF7E6';
+    ctx.strokeStyle = '#E5CFA8';
+    ctx.lineWidth = ll.lw(1.5);
+    ctx.beginPath();
+    ctx.roundRect(mx + ll.s(14), sec1Y, mw - ll.s(28), sec1H, ll.s(12));
+    ctx.fill();
+    ctx.stroke();
+
+    const curTier = this.getFiveHeartTier();
+    const fiveHeartCnt = this.getFiveHeartCount();
+    const nextNeed =
+      curTier >= 3
+        ? '已达成金章 (+15%小费)'
+        : `再达成 ${[5, 10, 15][curTier] - fiveHeartCnt} 位5心升${['铜', '银', '金'][curTier]}章`;
+    ctx.fillStyle = '#7C2D12';
+    ctx.font = `900 ${ll.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ResourceManager.drawText(
+      ctx,
+      `♥ 5心街坊大勋章 (${fiveHeartCnt}/15位 · 自动加成)`,
+      mx + ll.s(22),
+      sec1Y + ll.s(16)
+    );
+    ctx.fillStyle = '#B45309';
+    ctx.font = `bold ${ll.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'right';
+    ResourceManager.drawText(ctx, nextNeed, mx + mw - ll.s(22), sec1Y + ll.s(16));
+
+    const grandTiers: {
+      name: string;
+      need: number;
+      tip: string;
+      tone: 'bronze' | 'silver' | 'gold';
+      fill: string;
+    }[] = [
+      { name: '铜章', need: 5, tip: '小费+5%', tone: 'bronze', fill: '#FEF3C7' },
+      { name: '银章', need: 10, tip: '小费+10%', tone: 'silver', fill: '#F1F5F9' },
+      { name: '金章', need: 15, tip: '小费+15%', tone: 'gold', fill: '#FEF08A' },
+    ];
+    const tGap = ll.s(7);
+    const tW = (mw - ll.s(44) - tGap * 2) / 3;
+    const tH = ll.s(46);
+    const tY = sec1Y + ll.s(31);
+    grandTiers.forEach((t, i) => {
+      const tx = mx + ll.s(22) + i * (tW + tGap);
+      const reached = fiveHeartCnt >= t.need;
+      const isCurrent = curTier === i + 1;
+      ctx.fillStyle = reached ? t.fill : '#FFFDF7';
+      ctx.strokeStyle = isCurrent ? '#B45309' : reached ? '#D97706' : '#DECBB1';
+      ctx.lineWidth = ll.lw(isCurrent ? 2 : 1.3);
+      ctx.beginPath();
+      ctx.roundRect(tx, tY, tW, tH, ll.s(9));
+      ctx.fill();
+      ctx.stroke();
+
+      this.drawMedalEmblem(
+        ctx,
+        tx + ll.s(16),
+        tY + tH * 0.56,
+        ll.s(9),
+        reached ? t.tone : 'locked',
+        'heart'
+      );
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = reached ? INK : '#8C6239';
+      ctx.font = `900 ${ll.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, `${t.name}·${t.need}位`, tx + ll.s(30), tY + ll.s(16));
+      ctx.fillStyle = reached ? '#B45309' : '#A8835A';
+      ctx.font = `bold ${ll.font(9, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, t.tip, tx + ll.s(30), tY + ll.s(32));
+    });
+
+    // Section 2 Header + 4 District Category Tabs (matching 街坊图鉴)
+    const sec2HeaderY = sec1Y + sec1H + ll.s(16);
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${ll.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ResourceManager.drawText(
+      ctx,
+      `★ 街坊特需专属勋章 (${qStats.badgesCollected}/${this.neighbors.length})`,
+      mx + ll.s(16),
+      sec2HeaderY
+    );
+    ctx.fillStyle = '#7C4A21';
+    ctx.font = `bold ${ll.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'right';
+    ResourceManager.drawText(
+      ctx,
+      '首通街坊特需专送即可永久点亮并佩戴',
+      mx + mw - ll.s(16),
+      sec2HeaderY
+    );
+
+    const districtTabs = [
+      { label: '老街坊', page: 0 },
+      { label: '老巷 CBD', page: 1 },
+      { label: '码头山城', page: 2 },
+      { label: '新街区', page: 3 },
+    ];
+    const tabY = sec2HeaderY + ll.s(12);
+    const tabGap = ll.s(6);
+    const tabW = (mw - ll.s(28) - tabGap * 3) / 4;
+    const tabH = ll.s(28);
+    this.medalTabRects = [];
+    districtTabs.forEach((tab, idx) => {
+      const tx = mx + ll.s(14) + idx * (tabW + tabGap);
+      const active = this.medalCabinetPage === tab.page;
+      const pageNeighbors = this.neighbors.slice(tab.page * 4, tab.page * 4 + 4);
+      const unlockedInTab = pageNeighbors.filter((n) => (n.specialQuestDoneCount ?? 0) > 0).length;
+      this.medalTabRects.push({ page: tab.page, x: tx, y: tabY, w: tabW, h: tabH });
+
+      ctx.fillStyle = active ? '#FACC15' : '#FFFDF5';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = ll.lw(active ? 1.9 : 1.4);
+      ctx.beginPath();
+      ctx.roundRect(tx, tabY, tabW, tabH, ll.s(8));
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = active ? INK : '#78553A';
+      ctx.font = `bold ${ll.font(9.8, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, '街坊勋章', ll.cx, my + ll.s(24));
-      ctx.fillStyle = '#8C6239';
-      ctx.font = `${ll.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, '集齐 5 心街坊，档位自动提升', ll.cx, my + ll.s(42));
-
-      const tiers = [
-        { name: '铜', need: 5, tip: '+5%', fill: '#FDE68A' },
-        { name: '银', need: 10, tip: '+10%', fill: '#E2E8F0' },
-        { name: '金', need: 15, tip: '+15%', fill: '#FACC15' },
-      ];
-      const curTier = this.getFiveHeartTier();
-      tiers.forEach((t, i) => {
-        const ry = my + ll.s(64) + i * ll.s(62);
-        const active = curTier === i + 1;
-        ctx.fillStyle = active ? 'rgba(250, 204, 21, 0.18)' : '#FFFDF5';
-        ctx.strokeStyle = active ? '#B45309' : '#D6C7AE';
-        ctx.lineWidth = ll.lw(active ? 2 : 1.2);
-        ctx.beginPath();
-        ctx.roundRect(mx + ll.s(14), ry, mw - ll.s(28), ll.s(54), ll.s(10));
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = t.fill;
-        ctx.strokeStyle = '#B45309';
-        ctx.lineWidth = ll.lw(1.4);
-        ctx.beginPath();
-        ctx.arc(mx + ll.s(36), ry + ll.s(27), ll.s(12), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = INK;
-        ctx.font = `900 ${ll.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textAlign = 'left';
-        ResourceManager.drawText(ctx, `${t.name}章`, mx + ll.s(56), ry + ll.s(20));
-        ctx.fillStyle = '#6B4226';
-        ctx.font = `${ll.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, `${t.need} 位 5 心街坊 · 小费 ${t.tip}`, mx + ll.s(56), ry + ll.s(36), mw - ll.s(96));
-      });
-
-      ctx.fillStyle = '#B45309';
-      ctx.font = `bold ${ll.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      const nextNeed = curTier >= 3 ? '已满级' : `再 ${[5, 10, 15][curTier] - this.getFiveHeartCount()} 位升${['铜', '银', '金'][curTier]}`;
       ResourceManager.drawText(
         ctx,
-        `当前 ${this.getFiveHeartCount()}/15 位 5 心 · ${nextNeed}`,
-        ll.cx,
-        my + mh - ll.s(22)
+        `${tab.label} ${unlockedInTab}/${pageNeighbors.length}`,
+        tx + tabW * 0.5,
+        tabY + tabH * 0.52
       );
-      ctx.fillStyle = '#A8835A';
-      ctx.font = `${ll.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, '点击任意处关闭', ll.cx, my + mh - ll.s(8));
-    }
+    });
 
-    if (this.showProfile) this.renderProfileModal(ctx, ll);
+    // Spacious 2×2 Showcase Card Grid (4 medals per page, generous breathing room)
+    const gridTop = tabY + tabH + ll.s(10);
+    const cellGapX = ll.s(10);
+    const cellGapY = ll.s(10);
+    const cellW = (mw - ll.s(28) - cellGapX) / 2;
+    const availGridH = my + mh - ll.s(30) - gridTop;
+    const cellH = Math.min(ll.s(112), (availGridH - cellGapY) / 2);
+
+    const pageStart = this.medalCabinetPage * 4;
+    const pageNeighbors = this.neighbors.slice(pageStart, pageStart + 4);
+
+    this.medalItemRects = [];
+    pageNeighbors.forEach((nb, localIdx) => {
+      const col = localIdx % 2;
+      const row = Math.floor(localIdx / 2);
+      const cx = mx + ll.s(14) + col * (cellW + cellGapX);
+      const cy = gridTop + row * (cellH + cellGapY);
+      const prefCfg = NEIGHBOR_PREFERENCE_CONFIGS[nb.id];
+      const badgeTitle = prefCfg?.specialRequest.badgeTitle ?? '邻里勋章';
+      const unlocked = (nb.specialQuestDoneCount ?? 0) > 0;
+      const equipped = unlocked && this.equippedBadgeNeighborId === nb.id;
+
+      this.medalItemRects.push({ neighborId: nb.id, x: cx, y: cy, w: cellW, h: cellH });
+
+      // Warm cream card base
+      ResourceManager.drawCreamPanel(ctx, cx, cy, cellW, cellH, ll.s(12));
+
+      if (equipped || unlocked) {
+        ctx.strokeStyle = equipped ? '#D97706' : '#7C3AED';
+        ctx.lineWidth = ll.lw(equipped ? 2.4 : 1.8);
+        ctx.beginPath();
+        ctx.roundRect(cx + ll.s(1), cy + ll.s(1), cellW - ll.s(2), cellH - ll.s(2), ll.s(11));
+        ctx.stroke();
+      }
+
+      // Top showcase header pill inside card
+      const headH = ll.s(24);
+      ctx.fillStyle = equipped ? '#FEF08A' : unlocked ? '#EDE9FE' : '#F5EFE2';
+      ctx.beginPath();
+      ctx.roundRect(cx + ll.s(8), cy + ll.s(8), cellW - ll.s(16), headH, ll.s(8));
+      ctx.fill();
+
+      // Medal title inside header pill (natural font spacing, no compression)
+      ctx.fillStyle = equipped ? '#78350F' : unlocked ? '#5B21B6' : '#6B4226';
+      ctx.font = `900 ${ll.font(11.5, 9.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, badgeTitle, cx + cellW * 0.5, cy + ll.s(8) + headH * 0.52);
+
+      // Middle area: Hand-drawn Medal Emblem on left + Neighbor info on right
+      const midY = cy + ll.s(56);
+      this.drawMedalEmblem(
+        ctx,
+        cx + ll.s(26),
+        midY + ll.s(2),
+        ll.s(12),
+        equipped ? 'gold' : unlocked ? 'amethyst' : 'locked',
+        'star'
+      );
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = INK;
+      ctx.font = `bold ${ll.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, nb.name, cx + ll.s(46), midY - ll.s(6));
+
+      ctx.fillStyle = unlocked ? '#6D28D9' : '#8C6239';
+      ctx.font = `${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        unlocked ? `已达成 ${nb.specialQuestDoneCount} 次特需` : `偏好：${prefCfg?.prefLabel ?? '特需专送'}`,
+        cx + ll.s(46),
+        midY + ll.s(9)
+      );
+
+      // Bottom tactile action pill
+      const pillX = cx + ll.s(10);
+      const pillW = cellW - ll.s(20);
+      const pillH = ll.s(20);
+      const pillY = cy + cellH - pillH - ll.s(8);
+      ctx.fillStyle = equipped ? '#15803D' : unlocked ? '#FACC15' : '#EFE5D3';
+      ctx.strokeStyle = equipped ? '#14532D' : unlocked ? INK : '#D6C2A3';
+      ctx.lineWidth = ll.lw(1.2);
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = equipped ? '#FFFFFF' : unlocked ? INK : '#7C5836';
+      ctx.font = `bold ${ll.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        equipped ? '✓ 当前已佩戴' : unlocked ? '点击佩戴勋章' : '特需专送首通解锁',
+        pillX + pillW * 0.5,
+        pillY + pillH * 0.52
+      );
+    });
+
+    ctx.fillStyle = '#A8835A';
+    ctx.font = `${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '点击空白处关闭', ll.cx, my + mh - ll.s(12));
+    ctx.restore();
   }
 
   private getLobbyGreetingRect(ll: ReturnType<GameCore['getLobbyLayout']>) {
@@ -16373,15 +18198,19 @@ export class GameCore {
     ll: ReturnType<GameCore['getLobbyLayout']>
   ): void {
     const { current: rank, next } = getRiderRank(this.totalEarnedCoins);
-    const w = Math.min(ll.stageWidth - ll.s(36), ll.s(298));
-    const h = ll.s(288);
+    const cityZone = this.getCurrentCityZone();
+    const cityTitle = this.getCurrentCityTitle();
+    const equippedBadge = this.getEquippedBadgeTitle();
+    const qStats = this.getDailyQuestStats();
+    const w = Math.min(ll.stageWidth - ll.s(36), ll.s(308));
+    const h = ll.s(328);
     const x = ll.cx - w * 0.5;
-    const y = Math.max(ll.topPad + ll.s(40), (ll.h - h) * 0.42);
+    const y = Math.max(ll.topPad + ll.s(24), (ll.h - h) * 0.44);
 
     ctx.save();
-    ctx.fillStyle = 'rgba(20, 12, 6, 0.55)';
+    ctx.fillStyle = 'rgba(20, 12, 6, 0.58)';
     ctx.fillRect(0, 0, ll.w, ll.h);
-    spriteManager.drawCelPanel(ctx, x, y, w, h, ll.s(18), '#FFFDF5', '#D9B98C', ll.lw(2.6));
+    ResourceManager.drawCreamPanel(ctx, x, y, w, h, ll.s(18));
 
     ctx.fillStyle = INK;
     ctx.font = `900 ${ll.font(16, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
@@ -16394,8 +18223,8 @@ export class GameCore {
     ResourceManager.drawText(ctx, '✕', x + w - ll.s(16), y + ll.s(24));
 
     const avX = x + ll.s(40);
-    const avY = y + ll.s(66);
-    const avR = ll.s(22);
+    const avY = y + ll.s(62);
+    const avR = ll.s(21);
     ctx.fillStyle = rank.badgeBg;
     ctx.strokeStyle = rank.badgeBorder;
     ctx.lineWidth = ll.lw(2.2);
@@ -16411,31 +18240,127 @@ export class GameCore {
     ctx.textAlign = 'left';
     ctx.fillStyle = INK;
     ctx.font = `900 ${ll.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, `Lv.${rank.level} ${rank.title}`, x + ll.s(72), y + ll.s(58), w - ll.s(92));
+    ResourceManager.drawText(
+      ctx,
+      equippedBadge ? `Lv.${rank.level} ${rank.title} · 🏅${equippedBadge}` : `Lv.${rank.level} ${rank.title}`,
+      x + ll.s(70),
+      y + ll.s(54),
+      w - ll.s(88)
+    );
     ctx.fillStyle = '#8C6239';
     ctx.font = `bold ${ll.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, `累计赚取 ${this.totalEarnedCoins} 金币 · ${this.totalDeliveries} 单`, x + ll.s(72), y + ll.s(77), w - ll.s(92));
+    ResourceManager.drawText(
+      ctx,
+      `累计赚取 ${this.totalEarnedCoins} 金币 · ${this.totalDeliveries} 单`,
+      x + ll.s(70),
+      y + ll.s(73),
+      w - ll.s(90)
+    );
+
+    // 1. City Warzone & City Title selector bar (clean rounded card without cel bottom stripe)
+    const cityBarRect = {
+      x: x + ll.s(16),
+      y: y + ll.s(92),
+      w: w - ll.s(32),
+      h: ll.s(30),
+    };
+    this.profileCityBtnRect = cityBarRect;
+    ctx.fillStyle = cityZone.bgTint;
+    ctx.strokeStyle = cityZone.color;
+    ctx.lineWidth = ll.lw(1.6);
+    ctx.beginPath();
+    ctx.roundRect(cityBarRect.x, cityBarRect.y, cityBarRect.w, cityBarRect.h, ll.s(9));
+    ctx.fill();
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = INK;
+    ctx.font = `bold ${ll.font(10, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `📍 ${cityZone.platePrefix}·${cityZone.name} · 战区称号「${cityTitle.title}」`,
+      cityBarRect.x + ll.s(10),
+      cityBarRect.y + cityBarRect.h * 0.52,
+      cityBarRect.w - ll.s(64)
+    );
+    ctx.textAlign = 'right';
+    ctx.fillStyle = cityZone.color;
+    ctx.font = `900 ${ll.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      '切换战区 ›',
+      cityBarRect.x + cityBarRect.w - ll.s(10),
+      cityBarRect.y + cityBarRect.h * 0.52
+    );
+
+    // 2. Equipped Medal selector bar (clean rounded card without cel bottom stripe)
+    const badgeBarRect = {
+      x: x + ll.s(16),
+      y: y + ll.s(128),
+      w: w - ll.s(32),
+      h: ll.s(30),
+    };
+    this.profileBadgeBtnRect = badgeBarRect;
+    ctx.fillStyle = equippedBadge ? '#FEF3C7' : '#F5F3FF';
+    ctx.strokeStyle = equippedBadge ? '#D97706' : '#7C3AED';
+    ctx.lineWidth = ll.lw(1.6);
+    ctx.beginPath();
+    ctx.roundRect(badgeBarRect.x, badgeBarRect.y, badgeBarRect.w, badgeBarRect.h, ll.s(9));
+    ctx.fill();
+    ctx.stroke();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = INK;
+    ctx.font = `bold ${ll.font(10, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      equippedBadge
+        ? `🏅 佩戴勋章：「${equippedBadge}」 (${qStats.badgesCollected}/15)`
+        : `🏅 荣誉勋章：已解锁 ${qStats.badgesCollected}/15 枚`,
+      badgeBarRect.x + ll.s(10),
+      badgeBarRect.y + badgeBarRect.h * 0.52,
+      badgeBarRect.w - ll.s(64)
+    );
+    ctx.textAlign = 'right';
+    ctx.fillStyle = equippedBadge ? '#B45309' : '#6D28D9';
+    ctx.font = `900 ${ll.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      '勋章馆/切换 ›',
+      badgeBarRect.x + badgeBarRect.w - ll.s(10),
+      badgeBarRect.y + badgeBarRect.h * 0.52
+    );
 
     const rows: [string, string][] = [
       ['今日营收', `¥${this.todayEarnings}`],
-      ['今日单量', `${this.todayDeliveries} 单`],
-      ['最佳单局', `¥${this.bestReward}`],
+      ['城市赛战绩', `最高¥${this.cityLeagueBest} · ${this.cityLeagueBestStreak}连胜`],
+      ['战区贡献', `${this.cityContribution} 分 (${this.cityLeagueClears}胜)`],
       ['金币余额', `${this.coins}`],
     ];
-    let ry = y + ll.s(106);
+    let ry = y + ll.s(176);
     rows.forEach(([label, val]) => {
       ctx.textAlign = 'left';
       ctx.fillStyle = '#6B4226';
       ctx.font = `${ll.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, label, x + ll.s(18), ry, w * 0.55);
+      ResourceManager.drawText(ctx, label, x + ll.s(18), ry, w * 0.48);
       ctx.textAlign = 'right';
       ctx.fillStyle = INK;
-      ctx.font = `bold ${ll.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, val, x + w - ll.s(18), ry, w * 0.4);
-      ry += ll.s(24);
+      ctx.font = `bold ${ll.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, val, x + w - ll.s(18), ry, w * 0.48);
+      ry += ll.s(22);
     });
 
-    const barY = y + h - ll.s(60);
+    // Clean warm divider line right below 金币余额
+    const dividerY = y + ll.s(258);
+    ctx.strokeStyle = '#E5CFA8';
+    ctx.lineWidth = ll.lw(1.2);
+    ctx.beginPath();
+    ctx.moveTo(x + ll.s(18), dividerY);
+    ctx.lineTo(x + w - ll.s(18), dividerY);
+    ctx.stroke();
+
+    // Rank progress bar sitting compactly right below the divider
+    const barY = dividerY + ll.s(12);
     ctx.fillStyle = 'rgba(74, 44, 24, 0.12)';
     ctx.beginPath();
     ctx.roundRect(x + ll.s(18), barY, w - ll.s(36), ll.s(8), ll.s(4));
@@ -16450,23 +18375,24 @@ export class GameCore {
       ctx.fillStyle = '#8C6239';
       ctx.font = `bold ${ll.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ResourceManager.drawText(ctx, 
+      ResourceManager.drawText(
+        ctx,
         `距离 Lv.${next.level} ${next.title} 还差 ${Math.max(0, next.minCoins - this.totalEarnedCoins)} 金币`,
         ll.cx,
-        barY + ll.s(26),
+        barY + ll.s(21),
         w - ll.s(30)
       );
     } else {
       ctx.fillStyle = '#B91C1C';
       ctx.font = `bold ${ll.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ResourceManager.drawText(ctx, '已达最高荣誉 · 货塔宗师', ll.cx, barY + ll.s(26));
+      ResourceManager.drawText(ctx, '已达最高荣誉 · 货塔宗师', ll.cx, barY + ll.s(21));
     }
 
     ctx.fillStyle = '#B07A45';
     ctx.font = `${ll.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ResourceManager.drawText(ctx, '点击任意处关闭', ll.cx, y + h - ll.s(10));
+    ResourceManager.drawText(ctx, '点击任意处关闭', ll.cx, y + h - ll.s(11));
     ctx.restore();
   }
 
@@ -19210,23 +21136,25 @@ export class GameCore {
       ctx.stroke();
     }
 
-    const plateLabel = isPackTruck
-      ? '货车05'
+    const platePrefix = this.getCurrentCityZone().platePrefix;
+    const plateSuffix = isPackTruck
+      ? '货05'
       : isPackTrike
-        ? '三轮04'
+        ? '三04'
         : isPackFlagship
-          ? '★15联名'
-          : `快递0${packVeh.id.replace('v', '')}`;
+          ? '★15'
+          : `0${packVeh.id.replace('v', '')}`;
+    const plateLabel = `${platePrefix}·${plateSuffix}`;
     ctx.fillStyle = '#FFFDF5';
     ctx.strokeStyle = INK;
     ctx.lineWidth = pk.lw(1.6);
-    ctx.fillRect(centerX - pk.s(18), baseY - pk.s(4), pk.s(36), pk.s(10));
-    ctx.strokeRect(centerX - pk.s(18), baseY - pk.s(4), pk.s(36), pk.s(10));
+    ctx.fillRect(centerX - pk.s(22), baseY - pk.s(4), pk.s(44), pk.s(10));
+    ctx.strokeRect(centerX - pk.s(22), baseY - pk.s(4), pk.s(44), pk.s(10));
     ctx.fillStyle = INK;
-    ctx.font = `bold ${pk.font(7.5)}px sans-serif`;
+    ctx.font = `bold ${pk.font(7.2)}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, plateLabel, centerX, baseY + pk.s(1));
+    ResourceManager.drawText(ctx, plateLabel, centerX, baseY + pk.s(1), pk.s(40));
 
     // Sprung chassis platform deck beam + themed tower skin rack details
     this.renderTowerSkinRackDetails(
@@ -21291,7 +23219,28 @@ export class GameCore {
       veh.accentColor,
       packedParcels,
       true,
-      (renderCtx, pos) => this.renderProtagonist25D(renderCtx, pos.x, pos.y, veh, packedParcels),
+      (renderCtx, pos) => {
+        const rollInRatio =
+          this.challengeMode === 'city' && this.cityTrackRollInTimer > 0
+            ? Math.max(0, Math.min(1, this.cityTrackRollInTimer / 1.15))
+            : 0;
+        const rollOffsetY = Math.pow(rollInRatio, 2.1) * viewportAdapter.ws(115);
+        if (rollInRatio > 0.02) {
+          renderCtx.save();
+          renderCtx.strokeStyle = `rgba(254, 240, 138, ${rollInRatio * 0.7})`;
+          renderCtx.lineWidth = viewportAdapter.ws(2.2);
+          for (let i = -2; i <= 2; i++) {
+            if (i === 0) continue;
+            const lx = pos.x + i * viewportAdapter.ws(16);
+            renderCtx.beginPath();
+            renderCtx.moveTo(lx, pos.y + rollOffsetY + viewportAdapter.ws(10));
+            renderCtx.lineTo(lx, pos.y + rollOffsetY + viewportAdapter.ws(36));
+            renderCtx.stroke();
+          }
+          renderCtx.restore();
+        }
+        this.renderProtagonist25D(renderCtx, pos.x, pos.y + rollOffsetY, veh, packedParcels);
+      },
       {
         renderBehindPlayer: (layerCtx, splitY) => {
           this.obstacleManager.renderLayer(layerCtx, -Infinity, splitY);
@@ -21899,6 +23848,21 @@ export class GameCore {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(ctx, `🎉 ${festivalRun.name} · 目标 5 单`, dl.cx, topBadgeY + topBadgeH * 0.5, topBadgeW - dl.s(12));
+    } else if (this.activeSpecialQuestNeighborId) {
+      const qNb = this.neighbors.find((n) => n.id === this.activeSpecialQuestNeighborId);
+      const qPref = NEIGHBOR_PREFERENCE_CONFIGS[this.activeSpecialQuestNeighborId];
+      spriteManager.drawCelPanel(ctx, topBadgeX, topBadgeY, topBadgeW, topBadgeH, topBadgeH * 0.5, '#F5F3FF', '#7C3AED', dl.lw(1.8));
+      ctx.fillStyle = '#5B21B6';
+      ctx.font = `bold ${dl.font(9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        `★ 特需专送 · ${qNb?.name ?? '街坊'}「${qPref?.specialRequest.title ?? '特别需求'}」`,
+        dl.cx,
+        topBadgeY + topBadgeH * 0.5,
+        topBadgeW - dl.s(12)
+      );
     } else if (this.challengeMode) {
       spriteManager.drawCelPanel(ctx, topBadgeX, topBadgeY, topBadgeW, topBadgeH, topBadgeH * 0.5, '#FCE7F3', '#DB2777', dl.lw(1.8));
       ctx.fillStyle = '#9D174D';
@@ -24135,19 +26099,27 @@ export class GameCore {
     ctx.font = `bold ${Math.max(12, Math.min(sm.font(20, 14), 20 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ResourceManager.drawText(ctx, 
-      this.challengeMode
-        ? this.challengeMode === 'daily'
-          ? this.levelPassed
-            ? '🎯 每日挑战完成！'
-            : '🎯 每日挑战结束'
-          : '🏁 无尽冲分结束'
-        : this.isFestivalChallenge
-          ? this.levelPassed
-            ? `🎉 ${getFestivalById(this.activeFestival)?.name ?? '节日挑战'} 完成！`
-            : `${getFestivalById(this.activeFestival)?.name ?? '节日挑战'} 未达标`
-          : this.levelPassed
-            ? `第 ${levelCfg.level} 关 通关！`
-            : `第 ${levelCfg.level} 关 未达标`,
+      this.activeSpecialQuestNeighborId
+        ? this.levelPassed
+          ? '★ 街坊特需专送 完成！'
+          : '★ 街坊特需专送 未达标'
+        : this.challengeMode
+          ? this.challengeMode === 'daily'
+            ? this.levelPassed
+              ? '🎯 每日挑战完成！'
+              : '🎯 每日挑战结束'
+            : this.challengeMode === 'city'
+              ? this.levelPassed
+                ? `🏙️ ${this.getCurrentCityZone().name}争霸 完成！`
+                : `🏙️ ${this.getCurrentCityZone().name}争霸 未达标`
+              : '🏁 无尽冲分结束'
+          : this.isFestivalChallenge
+            ? this.levelPassed
+              ? `🎉 ${getFestivalById(this.activeFestival)?.name ?? '节日挑战'} 完成！`
+              : `${getFestivalById(this.activeFestival)?.name ?? '节日挑战'} 未达标`
+            : this.levelPassed
+              ? `第 ${levelCfg.level} 关 通关！`
+              : `第 ${levelCfg.level} 关 未达标`,
       sm.cx,
       ry + sm.s(32),
       rw - sm.s(24)
@@ -24466,7 +26438,12 @@ export class GameCore {
         ctx.font = `${Math.max(8, Math.min(sm.font(9.5, 7.5), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ResourceManager.drawText(ctx, namesLine, sm.cx, badgeY + badgeH * 0.72, badgeMaxW);
       }
-    } else if (this.levelPassed && !this.isFestivalChallenge && !this.challengeMode) {
+    } else if (
+      this.levelPassed &&
+      !this.isFestivalChallenge &&
+      !this.challengeMode &&
+      !this.activeSpecialQuestNeighborId
+    ) {
       const badgeH = Math.max(18, sm.s(26));
       const badgeY = barY - badgeH - sm.s(8);
       rowsBottomLimit = badgeY - sm.s(8);
@@ -24584,13 +26561,17 @@ export class GameCore {
       nextBtnRect.y,
       nextBtnRect.w,
       nextBtnRect.h,
-      this.challengeMode
-        ? '再冲一局'
-        : this.isFestivalChallenge
-          ? '再跑一局'
-          : this.levelPassed
-            ? `第 ${this.currentLevel + 1} 关 →`
-            : '同货架重装',
+      this.activeSpecialQuestNeighborId
+        ? this.levelPassed
+          ? '返回每日挑战'
+          : '重试特需专送'
+        : this.challengeMode
+          ? '再冲一局'
+          : this.isFestivalChallenge
+            ? '再跑一局'
+            : this.levelPassed
+              ? `第 ${this.currentLevel + 1} 关 →`
+              : '同货架重装',
       'green',
       sm.font(16, 12),
       false
@@ -24951,13 +26932,15 @@ export class GameCore {
     ctx.roundRect(posterX + rp.s(10), posterY + rp.s(10), posterW - rp.s(20), headerH, rp.s(10));
     ctx.fill();
 
+    const posterCity = this.getCurrentCityZone();
+    const posterCityTitle = this.getCurrentCityTitle();
     ctx.fillStyle = '#FCD34D';
     ctx.font = `900 ${Math.max(8.5, rp.font(10, 8.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
     ResourceManager.drawText(
       ctx,
-      `老街速递 · ${districtName}战报`,
+      `老街速递 · ${posterCity.platePrefix}·${districtName}战报`,
       posterX + rp.s(20),
       posterY + rp.s(10) + 21 * u,
       contentW * 0.66
@@ -25111,8 +27094,8 @@ export class GameCore {
     ctx.font = `900 ${Math.max(6.5, rp.font(7.5, 6.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, '老街单王', 0, -stampR * 0.24);
-    ResourceManager.drawText(ctx, '官方认证', 0, stampR * 0.26);
+    ResourceManager.drawText(ctx, `${posterCity.platePrefix}单王`, 0, -stampR * 0.24);
+    ResourceManager.drawText(ctx, posterCityTitle.title, 0, stampR * 0.26);
     ctx.restore();
 
     // Right tower panel inside centerpiece
@@ -25922,12 +27905,12 @@ export class GameCore {
     ctx.fillStyle = INK;
     ctx.font = `bold ${cl.font(17.5, 13.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ResourceManager.drawText(ctx, '街坊图鉴 · 邻里满意度', cl.cx, cl.titleY - cl.s(4));
+    ResourceManager.drawText(ctx, '街坊图鉴', cl.cx, cl.titleY - cl.s(4));
     ctx.fillStyle = qStats.ready > 0 ? '#6D28D9' : '#8C6239';
     ctx.font = `bold ${cl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(
       ctx,
-      `今日特需 ${qStats.completedToday}/${qStats.unlockedTotal} · 专属徽章 ${qStats.badgesCollected}/${this.neighbors.length}`,
+      `5心街坊 ${this.getFiveHeartCount()}/${this.neighbors.length} · 今日特需 ${qStats.completedToday}/${qStats.unlockedTotal} · 🏅勋章 ${qStats.badgesCollected}/${this.neighbors.length} ›`,
       cl.cx,
       cl.titleY + cl.s(12)
     );
@@ -25941,6 +27924,10 @@ export class GameCore {
     codexTabs.forEach((tab, idx) => {
       const tx = cl.tabStartX + idx * (cl.tabW + cl.tabGap);
       const active = this.codexPage === tab.page;
+      const pageNeighbors = this.neighbors.slice(tab.page * 4, tab.page * 4 + 4);
+      const tabHasNotif = pageNeighbors.some(
+        (n) => this.isNeighborUnlocked(n) && (this.neighborGiftClaimable(n) || this.isNeighborDailyQuestReady(n))
+      );
       ctx.fillStyle = active ? '#FACC15' : '#FFFDF5';
       ctx.strokeStyle = INK;
       ctx.lineWidth = cl.lw(1.8);
@@ -25953,6 +27940,15 @@ export class GameCore {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(ctx, active ? `● ${tab.label}` : tab.label, tx + cl.tabW * 0.5, cl.tabY + cl.tabH * 0.5);
+      if (tabHasNotif) {
+        ctx.fillStyle = '#DC2626';
+        ctx.strokeStyle = '#FFFDF5';
+        ctx.lineWidth = cl.lw(1.2);
+        ctx.beginPath();
+        ctx.arc(tx + cl.tabW - cl.s(4), cl.tabY + cl.s(4), cl.s(4), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     });
 
     const pageStart = this.codexPage * 4;
@@ -25973,6 +27969,7 @@ export class GameCore {
       const questDoneToday = !!n.specialQuestUnlocked && n.specialQuestDay === todayKey();
       const streak = n.prefStreak ?? 0;
       const streakTarget = prefCfg?.specialRequest.streakTarget ?? 3;
+      const hearts = this.getHeartLevel(n);
 
       ResourceManager.drawCreamPanel(ctx, cx, cy, cl.cardW, cl.cardH, cl.s(14));
 
@@ -25983,7 +27980,7 @@ export class GameCore {
         ctx.roundRect(cx - cl.s(2), cy - cl.s(2), cl.cardW + cl.s(4), cl.cardH + cl.s(4), cl.s(15));
         ctx.stroke();
       }
-      if (unlocked && (questReady || this.getHeartLevel(n) >= 5)) {
+      if (unlocked && (questReady || hearts >= 5)) {
         ctx.strokeStyle = questReady ? '#7C3AED' : '#F59E0B';
         ctx.lineWidth = cl.lw(2);
         ctx.beginPath();
@@ -25991,7 +27988,8 @@ export class GameCore {
         ctx.stroke();
       }
 
-      ctx.fillStyle = unlocked ? (questReady ? '#EDE9FE' : '#FEF08A') : '#E2E8F0';
+      // Header pill: Neighbor Name on left + Familiarity Hearts always on right (never overwritten by special request tag)
+      ctx.fillStyle = unlocked ? '#FEF08A' : '#E2E8F0';
       ctx.strokeStyle = INK;
       ctx.lineWidth = cl.lw(1.6);
       ctx.beginPath();
@@ -26000,38 +27998,33 @@ export class GameCore {
       ctx.stroke();
 
       ctx.fillStyle = INK;
-      ctx.font = `bold ${cl.font(12, 10)}px sans-serif`;
+      ctx.font = `bold ${cl.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ctx.textBaseline = 'alphabetic';
+      ctx.textBaseline = 'middle';
       ResourceManager.drawText(
         ctx,
         `${idx + 1}. ${n.name}`,
-        cx + cl.s(13),
-        cy + cl.s(26),
-        unlocked ? cl.cardW - cl.s(54) : cl.cardW - cl.s(26)
+        cx + cl.s(16),
+        cy + cl.s(22),
+        unlocked ? cl.cardW - cl.s(66) : cl.cardW - cl.s(30)
       );
 
-      // Compact top-right quest/badge dot on card header
-      if (unlocked && questReady) {
-        ctx.fillStyle = '#7C3AED';
-        ctx.font = `bold ${cl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      if (unlocked) {
         ctx.textAlign = 'right';
-        ResourceManager.drawText(ctx, '★特需', cx + cl.cardW - cl.s(14), cy + cl.s(25));
-      } else if (unlocked && (n.specialQuestDoneCount ?? 0) > 0) {
-        ctx.fillStyle = '#15803D';
-        ctx.font = `bold ${cl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textAlign = 'right';
-        ResourceManager.drawText(ctx, '✓徽章', cx + cl.cardW - cl.s(14), cy + cl.s(25));
+        ctx.fillStyle = hearts > 0 ? '#E11D48' : '#9C7A54';
+        ctx.font = `900 ${cl.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, `♥ ${hearts}/5`, cx + cl.cardW - cl.s(16), cy + cl.s(22));
       }
 
+      // Character portrait centered with generous headroom and footroom
       ctx.save();
       if (!unlocked) ctx.globalAlpha = 0.38;
       const portraitAction: NpcActionMode = unlocked && isSelected ? this.codexActionMode : 'idle';
-      const portraitScale = isSelected ? 1.28 : 1.2;
+      const portraitScale = isSelected ? 1.15 : 1.08;
       ResourceManager.drawNeighborCharacter(
         ctx,
         cx + cl.cardW * 0.5,
-        cy + Math.round(cl.cardH * 0.6),
+        cy + Math.round(cl.cardH * 0.54),
         n.id,
         portraitScale,
         unlocked,
@@ -26041,28 +28034,12 @@ export class GameCore {
       );
       ctx.restore();
 
+      // Clean, breathable bottom footer: 1 slim progress bar + 1 well-spaced summary caption
       if (unlocked) {
-        const hearts = this.getHeartLevel(n);
-        for (let hi = 0; hi < 5; hi++) {
-          ctx.save();
-          ctx.globalAlpha = hi < hearts ? 1 : 0.16;
-          ResourceManager.drawIcon(
-            ctx,
-            'heart',
-            cx + cl.cardW * 0.5 + (hi - 2) * cl.s(8),
-            cy + cl.s(39),
-            cl.s(3)
-          );
-          ctx.restore();
-        }
-      }
-
-      if (unlocked) {
-        // Satisfaction bar + numeric readout
-        const barW = cl.cardW - cl.s(28);
-        const barH = cl.s(6);
-        const barX = cx + cl.s(14);
-        const barY = cy + cl.cardH - cl.s(35);
+        const barW = cl.cardW - cl.s(32);
+        const barH = cl.s(5.5);
+        const barX = cx + cl.s(16);
+        const barY = cy + cl.cardH - cl.s(30);
         ctx.fillStyle = '#E7D8BF';
         ctx.beginPath();
         ctx.roundRect(barX, barY, barW, barH, barH * 0.5);
@@ -26072,46 +28049,41 @@ export class GameCore {
         ctx.roundRect(barX, barY, Math.max(barH, (barW * Math.max(0, Math.min(100, sat))) / 100), barH, barH * 0.5);
         ctx.fill();
 
-        ctx.fillStyle = satTier.color;
-        ctx.font = `bold ${cl.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textAlign = 'center';
-        ResourceManager.drawText(
-          ctx,
-          `满意 ${sat}% · ${satTier.label}`,
-          cx + cl.cardW * 0.5,
-          cy + cl.cardH - cl.s(21),
-          cl.cardW - cl.s(16)
-        );
-
-        const statusLine = questReady
-          ? '★ 今日特需可接取'
+        const footerText = questReady
+          ? `满意 ${sat}% · ★今日特需可接取`
           : questDoneToday
-            ? '✓ 今日特需已完成'
+            ? `满意 ${sat}% · ✓今日特需已完成`
             : streak > 0
-              ? `♥ 偏好连击 ${Math.min(streak, streakTarget)}/${streakTarget}`
-              : `偏好: ${prefCfg?.prefLabel ?? n.favParcel}`;
+              ? `满意 ${sat}% · 连击 ${Math.min(streak, streakTarget)}/${streakTarget}`
+              : `满意 ${sat}% · 偏好 ${prefCfg?.prefLabel ?? n.favParcel}`;
         ctx.fillStyle = questReady
           ? '#6D28D9'
           : questDoneToday
             ? '#15803D'
             : streak > 0
               ? '#BE185D'
-              : '#8C6239';
-        ctx.font = `bold ${cl.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, statusLine, cx + cl.cardW * 0.5, cy + cl.cardH - cl.s(8), cl.cardW - cl.s(16));
-      } else {
-        ctx.fillStyle = '#64748B';
-        ctx.font = `bold ${cl.font(11, 9)}px sans-serif`;
+              : satTier.color;
+        ctx.font = `bold ${cl.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
-        ResourceManager.drawText(ctx, `送达 ${n.deliveries}/2 解锁`, cx + cl.cardW * 0.5, cy + cl.cardH - cl.s(28));
-        ctx.fillStyle = '#8C6239';
-        ctx.font = `${cl.font(9.5, 8.2)}px sans-serif`;
+        ctx.textBaseline = 'middle';
         ResourceManager.drawText(
           ctx,
-          `偏好: ${prefCfg?.prefLabel ?? n.favParcel}`,
+          footerText,
           cx + cl.cardW * 0.5,
-          cy + cl.cardH - cl.s(12),
-          cl.cardW - cl.s(16)
+          cy + cl.cardH - cl.s(14),
+          cl.cardW - cl.s(20)
+        );
+      } else {
+        ctx.fillStyle = '#64748B';
+        ctx.font = `bold ${cl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(
+          ctx,
+          `🔒 送达 ${n.deliveries}/${CODEX_UNLOCK_DELIVERIES} 单解锁 · 偏好 ${prefCfg?.prefLabel ?? n.favParcel}`,
+          cx + cl.cardW * 0.5,
+          cy + cl.cardH - cl.s(18),
+          cl.cardW - cl.s(20)
         );
       }
     });
@@ -26137,9 +28109,10 @@ export class GameCore {
         ctx.textAlign = 'center';
         ctx.fillStyle = '#64748B';
         ctx.font = `bold ${cl.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, `🔒 再送 ${CODEX_UNLOCK_DELIVERIES - nb.deliveries} 单解锁街坊资料`, cl.cx, by + bh * 0.52);
+        ResourceManager.drawText(ctx, `🔒 再送 ${CODEX_UNLOCK_DELIVERIES - nb.deliveries} 单解锁街坊档案`, cl.cx, by + bh * 0.52);
         ctx.font = `${cl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, '解锁后可查看满意度反馈、特别需求与故事', cl.cx, by + bh * 0.78);
+        ResourceManager.drawText(ctx, '解锁后可查看熟悉度、满意度、特别需求与街坊故事', cl.cx, by + bh * 0.78);
+        if (this.showMedalPanel) this.renderMedalCabinetModal(ctx, this.getLobbyLayout());
         return;
       }
 
@@ -26150,78 +28123,64 @@ export class GameCore {
       const streakTarget = prefCfg?.specialRequest.streakTarget ?? 3;
       const questReady = this.isNeighborDailyQuestReady(nb);
       const questDoneToday = !!nb.specialQuestUnlocked && nb.specialQuestDay === todayKey();
+      const giftReady = this.neighborGiftClaimable(nb);
+      const hearts = this.getHeartLevel(nb);
 
       ctx.textAlign = 'left';
       ctx.fillStyle = '#B45309';
-      ctx.font = `bold ${cl.font(10.2, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${cl.font(10, 8.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        `♥ ${this.getHeartLevel(nb)}/5 · 满意 ${sat}% (${satTier.label}) · 偏好：${prefCfg?.prefLabel ?? nb.favParcel}`,
+        `熟悉度 ♥${hearts}/5 · 满意 ${sat}% (${satTier.label}) · 偏好：${prefCfg?.prefLabel ?? nb.favParcel}`,
         bx + cl.s(14),
         by + cl.s(40),
         bw - cl.s(28)
       );
 
-      ctx.fillStyle = questReady ? '#6D28D9' : questDoneToday ? '#15803D' : '#6B4226';
-      ctx.font = `bold ${cl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      const questLine = questReady && prefCfg
-        ? `★ 今日特需「${prefCfg.specialRequest.title}」可接取 (+${prefCfg.specialRequest.rewardCoins}币)`
-        : questDoneToday && prefCfg
-          ? `✓ 今日特需已完成 (累计${nb.specialQuestDoneCount ?? 1}次) · 徽章「${prefCfg.specialRequest.badgeTitle}」`
-          : prefCfg
-            ? `连续送达 ${Math.min(streak, streakTarget)}/${streakTarget} 次「${prefCfg.prefLabel}」解锁特别需求`
-            : '';
+      ctx.fillStyle = giftReady ? '#B45309' : questReady ? '#6D28D9' : questDoneToday ? '#15803D' : '#6B4226';
+      ctx.font = `bold ${cl.font(9.8, 8.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const questLine = giftReady
+        ? '🎁 熟悉度好感奖励已达成，打开【街坊档案】即可领取'
+        : questReady && prefCfg
+          ? `★ 今日特需「${prefCfg.specialRequest.title}」可接取 (+${prefCfg.specialRequest.rewardCoins}币)`
+          : questDoneToday && prefCfg
+            ? `✓ 今日特需已完成 · 🏅勋章「${prefCfg.specialRequest.badgeTitle}」`
+            : prefCfg
+              ? `偏好连击 ${Math.min(streak, streakTarget)}/${streakTarget} · 满 ${streakTarget} 连击解锁特需专送`
+              : '';
       ResourceManager.drawText(ctx, questLine, bx + cl.s(14), by + cl.s(58), bw - cl.s(28));
-
-      if (this.neighborGiftClaimable(nb)) {
-        const giftH = Math.min(cl.s(26), bh - cl.s(82));
-        const giftX = bx + cl.s(14);
-        const giftY = by + bh - giftH - cl.s(10);
-        ResourceManager.drawCandyButton(
-          ctx,
-          giftX,
-          giftY,
-          bw - cl.s(28),
-          giftH,
-          '领取礼物',
-          'gold',
-          cl.font(11, 9),
-          false
-        );
-        return;
-      }
 
       const pillGap = cl.s(8);
       const pillPad = cl.s(14);
-      const pillW = (bw - pillPad * 2 - pillGap * 3) / 4;
-      const pillH = Math.min(cl.s(24), bh - cl.s(82));
       const pillDefs: { key: string; label: string }[] = [
-        { key: 'story', label: '街坊故事' },
-        { key: 'feedback', label: questReady ? '★接取特需' : '满意·特需' },
+        { key: 'feedback', label: '街坊档案' },
         { key: 'wave', label: '挥手招呼' },
         { key: 'signature', label: '招牌动作' },
       ];
+      const pillW = (bw - pillPad * 2 - pillGap * (pillDefs.length - 1)) / pillDefs.length;
+      const pillH = Math.min(cl.s(24), bh - cl.s(82));
+      const archiveHasNotif = questReady || giftReady;
       pillDefs.forEach((btn, i) => {
         const px = bx + pillPad + i * (pillW + pillGap);
         const py = by + bh - pillH - cl.s(10);
         const isFeedbackPill = btn.key === 'feedback';
-        const active = btn.key !== 'story' && !isFeedbackPill && this.codexActionMode === btn.key;
+        const active = !isFeedbackPill && this.codexActionMode === btn.key;
         ctx.fillStyle =
           isFeedbackPill && questReady
             ? '#7C3AED'
             : isFeedbackPill
-              ? '#EDE9FE'
-              : btn.key === 'story'
-                ? '#FEF3C7'
-                : active
-                  ? '#FACC15'
-                  : '#FFFDF5';
+              ? '#FEF3C7'
+              : active
+                ? '#FACC15'
+                : '#FFFDF5';
         ctx.strokeStyle = isFeedbackPill
-          ? '#6D28D9'
-          : btn.key === 'story' || active
+          ? questReady
+            ? '#6D28D9'
+            : '#B45309'
+          : active
             ? '#B45309'
             : '#B59E7A';
-        ctx.lineWidth = cl.lw(isFeedbackPill || btn.key === 'story' || active ? 1.8 : 1.3);
+        ctx.lineWidth = cl.lw(isFeedbackPill || active ? 1.8 : 1.3);
         ctx.beginPath();
         ctx.roundRect(px, py, pillW, pillH, cl.s(7));
         ctx.fill();
@@ -26230,25 +28189,48 @@ export class GameCore {
           isFeedbackPill && questReady
             ? '#FFFFFF'
             : isFeedbackPill
-              ? '#5B21B6'
-              : btn.key === 'story'
-                ? '#92400E'
-                : active
-                  ? INK
-                  : '#78553A';
-        ctx.font = `bold ${cl.font(9.8, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+              ? '#92400E'
+              : active
+                ? INK
+                : '#78553A';
+        ctx.font = `bold ${cl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, btn.label, px + pillW * 0.5, py + pillH * 0.5, pillW - cl.s(4));
+        ResourceManager.drawText(ctx, btn.label, px + pillW * 0.5, py + pillH * 0.5, pillW - cl.s(6));
+        if (isFeedbackPill && archiveHasNotif) {
+          ctx.fillStyle = '#DC2626';
+          ctx.strokeStyle = '#FFFDF5';
+          ctx.lineWidth = cl.lw(1.2);
+          ctx.beginPath();
+          ctx.arc(px + pillW - cl.s(4), py + cl.s(4), cl.s(4), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
       });
-      this.renderCodexStory(ctx, nb, cl);
       this.renderCodexFeedback(ctx, nb, cl);
     } else {
-      ResourceManager.drawCandyButton(ctx, cl.cx - cl.s(115), cl.bioY + cl.s(20), cl.s(230), cl.s(46), '点击街坊查看满意度与特别需求', 'gold', cl.font(14, 11.5), false);
+      // Plain non-clickable hint text below the 2x2 grid (not a button)
+      ctx.fillStyle = '#8C6239';
+      ctx.font = `bold ${cl.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        '点击街坊查看街坊档案（熟悉度、满意度与特别需求）',
+        cl.cx,
+        cl.bioY + cl.bioH * 0.45,
+        cl.stageWidth - cl.s(36)
+      );
     }
+
+    if (this.showMedalPanel) this.renderMedalCabinetModal(ctx, this.getLobbyLayout());
   }
 
-  /** Modal showing neighbor satisfaction gauge, preference streak, Special Request Quest CTA, and recent delivery feedback log. */
+  /**
+   * Unified Neighbor Archive modal ("街坊档案"): streamlined top cards with Familiarity
+   * as the primary hero meter (showing the claim button ONLY when a gift is ready) and
+   * full 3-line story chapters in the lower section.
+   */
   private renderCodexFeedback(
     ctx: CanvasRenderingContext2D,
     nb: NeighborProfile,
@@ -26256,6 +28238,9 @@ export class GameCore {
   ): void {
     if (!this.showCodexFeedback) {
       this.codexQuestCtaRect = null;
+      this.codexGiftCtaRect = null;
+      this.codexBadgeEquipRect = null;
+      this.codexSubTabRects = [];
       return;
     }
     const prefCfg = NEIGHBOR_PREFERENCE_CONFIGS[nb.id];
@@ -26268,11 +28253,15 @@ export class GameCore {
     const questReady = this.isNeighborDailyQuestReady(nb);
     const questDoneToday = !!nb.specialQuestUnlocked && nb.specialQuestDay === todayKey();
     const doneCount = nb.specialQuestDoneCount ?? 0;
+    const hearts = this.getHeartLevel(nb);
+    const fam = nb.familiarity ?? 0;
+    const giftReady = this.neighborGiftClaimable(nb);
+    const isBadgeEquipped = doneCount > 0 && this.equippedBadgeNeighborId === nb.id;
 
-    const w = Math.min(cl.stageWidth - cl.s(24), cl.s(318));
-    const h = Math.min(cl.safeHeight - cl.s(42), cl.s(446));
+    const w = Math.min(cl.stageWidth - cl.s(22), cl.s(324));
+    const h = Math.min(cl.safeHeight - cl.s(18), cl.s(506));
     const x = cl.cx - w * 0.5;
-    const y = Math.max(cl.topPad + cl.s(16), (cl.h - h) * 0.44);
+    const y = Math.max(cl.topPad + cl.s(8), (cl.h - h) * 0.45);
 
     ctx.save();
     ctx.fillStyle = 'rgba(20, 12, 6, 0.64)';
@@ -26284,13 +28273,28 @@ export class GameCore {
     ctx.font = `900 ${cl.font(15.5, 12.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, `${nb.name} · 满意度与特需`, x + cl.s(16), y + cl.s(24), w - cl.s(32));
+    ResourceManager.drawText(
+      ctx,
+      `${nb.name} · 街坊档案`,
+      x + cl.s(16),
+      y + cl.s(21),
+      w - cl.s(90)
+    );
+    ctx.fillStyle = '#8C6239';
+    ctx.font = `bold ${cl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'right';
+    ResourceManager.drawText(
+      ctx,
+      `累计送达 ${nb.deliveries} 单`,
+      x + w - cl.s(16),
+      y + cl.s(21)
+    );
 
-    // Satisfaction meter card
+    // 1. Primary Hero Meter Card: Familiarity (熟悉度 · 5心成长) + Secondary Daily Status
     const mX = x + cl.s(14);
-    const mY = y + cl.s(44);
+    const mY = y + cl.s(38);
     const mW = w - cl.s(28);
-    const mH = cl.s(74);
+    const mH = cl.s(92);
     ctx.fillStyle = '#FFF7E6';
     ctx.strokeStyle = '#E5CFA8';
     ctx.lineWidth = cl.lw(1.5);
@@ -26299,48 +28303,109 @@ export class GameCore {
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = satTier.color;
-    ctx.font = `bold ${cl.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    // Row 1 (Primary): 5 Prominent Familiarity Hearts + Familiarity Progress (Claim button ONLY when ready)
+    for (let hi = 0; hi < 5; hi++) {
+      ctx.save();
+      ctx.globalAlpha = hi < hearts ? 1 : 0.22;
+      ResourceManager.drawIcon(
+        ctx,
+        'heart',
+        mX + cl.s(18) + hi * cl.s(14),
+        mY + cl.s(16),
+        cl.s(5)
+      );
+      ctx.restore();
+    }
     ctx.textAlign = 'left';
-    ResourceManager.drawText(ctx, `邻里满意度 ${sat}% · ${satTier.label}`, mX + cl.s(12), mY + cl.s(16), mW * 0.65);
-    ctx.fillStyle = '#8C6239';
-    ctx.font = `bold ${cl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#BE185D';
+    ctx.font = `900 ${cl.font(11.2, 9.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(
       ctx,
-      satTier.tipBonus > 0 ? `偏好小费 +¥${satTier.tipBonus}` : '偏好送达 +15%',
-      mX + mW - cl.s(12),
-      mY + cl.s(16)
+      `熟悉度 ${fam}/25`,
+      mX + cl.s(90),
+      mY + cl.s(16),
+      giftReady ? mW - cl.s(174) : mW - cl.s(102)
     );
 
-    // Satisfaction bar
-    const sbX = mX + cl.s(12);
-    const sbY = mY + cl.s(29);
-    const sbW = mW - cl.s(24);
-    const sbH = cl.s(9);
-    ctx.fillStyle = '#E7D8BF';
-    ctx.beginPath();
-    ctx.roundRect(sbX, sbY, sbW, sbH, sbH * 0.5);
-    ctx.fill();
-    ctx.fillStyle = satTier.color;
-    ctx.beginPath();
-    ctx.roundRect(sbX, sbY, Math.max(sbH, (sbW * Math.max(0, Math.min(100, sat))) / 100), sbH, sbH * 0.5);
-    ctx.fill();
+    if (giftReady) {
+      const gw = cl.s(76);
+      const gh = cl.s(20);
+      const gx = mX + mW - gw - cl.s(10);
+      const gy = mY + cl.s(6);
+      this.codexGiftCtaRect = { x: gx, y: gy, w: gw, h: gh };
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = cl.lw(1.5);
+      ctx.beginPath();
+      ctx.roundRect(gx, gy, gw, gh, gh * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${cl.font(9, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ResourceManager.drawText(ctx, '🎁 领取奖励', gx + gw * 0.5, gy + gh * 0.52);
+    } else {
+      this.codexGiftCtaRect = null;
+    }
 
-    // Preference & 3-pip streak row
+    // Familiarity primary progress bar (0..25)
+    const fbX = mX + cl.s(12);
+    const fbY = mY + cl.s(32);
+    const fbW = mW - cl.s(24);
+    const fbH = cl.s(8);
+    ctx.fillStyle = '#F3E3CE';
+    ctx.beginPath();
+    ctx.roundRect(fbX, fbY, fbW, fbH, fbH * 0.5);
+    ctx.fill();
+    const famRatio = Math.max(0, Math.min(1, fam / 25));
+    if (fam > 0) {
+      ctx.fillStyle = '#E11D48';
+      ctx.beginPath();
+      ctx.roundRect(fbX, fbY, Math.max(fbH, fbW * famRatio), fbH, fbH * 0.5);
+      ctx.fill();
+    }
+
+    // Divider line
+    ctx.strokeStyle = 'rgba(180, 130, 80, 0.22)';
+    ctx.lineWidth = cl.lw(1);
+    ctx.beginPath();
+    ctx.moveTo(mX + cl.s(12), mY + cl.s(48));
+    ctx.lineTo(mX + mW - cl.s(12), mY + cl.s(48));
+    ctx.stroke();
+
+    // Row 2: Daily Satisfaction & Tip Bonus (concise labels with ample spacing)
+    ctx.textAlign = 'left';
+    ctx.fillStyle = satTier.color;
+    ctx.font = `bold ${cl.font(9.8, 8.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `满意度 ${sat}% · ${satTier.label}`,
+      fbX,
+      mY + cl.s(60),
+      mW * 0.62
+    );
+    if (satTier.tipBonus > 0) {
+      ctx.fillStyle = '#8C6239';
+      ctx.font = `bold ${cl.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'right';
+      ResourceManager.drawText(ctx, `偏好小费 +¥${satTier.tipBonus}`, mX + mW - cl.s(12), mY + cl.s(60));
+    }
+
+    // Row 3: Heart Favorite / Route Preference & 3-pip streak
     ctx.textAlign = 'left';
     ctx.fillStyle = '#6B4226';
-    ctx.font = `bold ${cl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, `路线偏好：${prefCfg.prefLabel}`, sbX, mY + cl.s(54), mW * 0.54);
+    ctx.font = `bold ${cl.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, `心头好偏好：${prefCfg.prefLabel}`, fbX, mY + cl.s(78), mW * 0.56);
 
-    const pipR = cl.s(5.5);
-    const pipGap = cl.s(15);
+    const pipR = cl.s(5);
+    const pipGap = cl.s(14);
     const pipStartX = mX + mW - cl.s(14) - (target - 1) * pipGap;
-    const pipY = mY + cl.s(54);
+    const pipY = mY + cl.s(78);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#BE185D';
-    ctx.font = `bold ${cl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, `连击 ${Math.min(streak, target)}/${target}`, pipStartX - cl.s(10), pipY);
+    ctx.font = `bold ${cl.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, `连击 ${Math.min(streak, target)}/${target}`, pipStartX - cl.s(9), pipY);
     for (let i = 0; i < target; i++) {
       const filled = nb.specialQuestUnlocked || i < streak;
       ctx.fillStyle = filled ? '#DB2777' : '#E2D3BA';
@@ -26352,9 +28417,9 @@ export class GameCore {
       ctx.stroke();
     }
 
-    // Special Request Quest Card
-    const qY = mY + mH + cl.s(10);
-    const qH = questReady ? cl.s(124) : cl.s(98);
+    // 2. Special Request Quest Card (streamlined 3-row hierarchy, low visual density)
+    const qY = mY + mH + cl.s(7);
+    const qH = questReady ? cl.s(92) : cl.s(72);
     ctx.fillStyle = questReady ? '#F5F3FF' : questDoneToday ? '#ECFDF5' : '#F8FAFC';
     ctx.strokeStyle = questReady ? '#7C3AED' : questDoneToday ? '#16A34A' : '#CBD5E1';
     ctx.lineWidth = cl.lw(1.8);
@@ -26363,42 +28428,73 @@ export class GameCore {
     ctx.fill();
     ctx.stroke();
 
+    // Row 1: Title on left + Reward on right
     ctx.textAlign = 'left';
-    ctx.fillStyle = questReady ? '#5B21B6' : questDoneToday ? '#166534' : '#475569';
-    ctx.font = `900 ${cl.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillStyle = questReady ? '#5B21B6' : questDoneToday ? '#166534' : '#334155';
+    ctx.font = `900 ${cl.font(11.2, 9.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(
       ctx,
-      `★ 特别需求：${req.title}`,
+      `★ 特需：${req.title}`,
       mX + cl.s(12),
-      qY + cl.s(18),
-      mW - cl.s(24)
+      qY + cl.s(16),
+      mW * 0.62
     );
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#B45309';
+    ctx.font = `bold ${cl.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `+${req.rewardCoins}币 · 熟悉度+1`,
+      mX + mW - cl.s(12),
+      qY + cl.s(16)
+    );
+
+    // Row 2: Dedicated cargo + Medal info (with clickable equip pill when unlocked)
+    ctx.textAlign = 'left';
     ctx.fillStyle = '#6B4226';
-    ctx.font = `bold ${cl.font(9.8, 8.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(
-      ctx,
-      `指定货物：${req.parcelName} · 奖励 +${req.rewardCoins}币 + 熟悉度+1`,
-      mX + cl.s(12),
-      qY + cl.s(38),
-      mW - cl.s(24)
-    );
-    ctx.fillStyle = doneCount > 0 ? '#B45309' : '#64748B';
-    ctx.font = `bold ${cl.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `bold ${cl.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(
       ctx,
       doneCount > 0
-        ? `★ 已收集徽章「${req.badgeTitle}」 · 累计完成 ${doneCount} 次`
-        : `首通解锁专属徽章「${req.badgeTitle}」(每日可重复完成)`,
+        ? `专送：${req.parcelName} · 🏅勋章「${req.badgeTitle}」`
+        : `专送：${req.parcelName} · 首通解锁专属勋章「${req.badgeTitle}」`,
       mX + cl.s(12),
-      qY + cl.s(56),
-      mW - cl.s(24)
+      qY + cl.s(35),
+      doneCount > 0 ? mW - cl.s(86) : mW - cl.s(24)
     );
 
+    if (doneCount > 0) {
+      const bwBtn = cl.s(62);
+      const bhBtn = cl.s(18);
+      const bxBtn = mX + mW - bwBtn - cl.s(10);
+      const byBtn = qY + cl.s(26);
+      this.codexBadgeEquipRect = { x: bxBtn, y: byBtn, w: bwBtn, h: bhBtn };
+      ctx.fillStyle = isBadgeEquipped ? '#FEF3C7' : '#EDE9FE';
+      ctx.strokeStyle = isBadgeEquipped ? '#D97706' : '#7C3AED';
+      ctx.lineWidth = cl.lw(1.3);
+      ctx.beginPath();
+      ctx.roundRect(bxBtn, byBtn, bwBtn, bhBtn, bhBtn * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isBadgeEquipped ? '#92400E' : '#5B21B6';
+      ctx.font = `900 ${cl.font(8.2, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ResourceManager.drawText(
+        ctx,
+        isBadgeEquipped ? '✓ 已佩戴' : '佩戴勋章',
+        bxBtn + bwBtn * 0.5,
+        byBtn + bhBtn * 0.52
+      );
+    } else {
+      this.codexBadgeEquipRect = null;
+    }
+
+    // Row 3: Action button OR concise status line
     if (questReady) {
       const ctaW = mW - cl.s(24);
-      const ctaH = cl.s(34);
+      const ctaH = cl.s(29);
       const ctaX = mX + cl.s(12);
-      const ctaY = qY + qH - ctaH - cl.s(10);
+      const ctaY = qY + qH - ctaH - cl.s(8);
       this.codexQuestCtaRect = { x: ctaX, y: ctaY, w: ctaW, h: ctaH };
       ResourceManager.drawCandyButton(
         ctx,
@@ -26406,138 +28502,131 @@ export class GameCore {
         ctaY,
         ctaW,
         ctaH,
-        '接取今日特需 · 立即发车 →',
+        '接取特需专送 · 立即发车 →',
         'gold',
-        cl.font(12.5, 10),
+        cl.font(11.5, 9.5),
         false
       );
     } else {
       this.codexQuestCtaRect = null;
       ctx.fillStyle = questDoneToday ? '#15803D' : '#7C2D12';
-      ctx.font = `bold ${cl.font(9.8, 8.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${cl.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
         questDoneToday
-          ? '✓ 今日特需已完成！明天登录刷新可继续收集收益'
-          : `🔒 连续完好送达 ${target} 次「${prefCfg.prefLabel}」即可永久解锁`,
+          ? '✓ 今日特需已完成（次日 00:00 刷新）'
+          : `🔒 连续完好送达 ${target} 次「${prefCfg.prefLabel}」永久激活`,
         mX + cl.s(12),
-        qY + cl.s(78),
+        qY + cl.s(54),
         mW - cl.s(24)
       );
     }
 
-    // Recent Delivery Feedback Log
-    const logTop = qY + qH + cl.s(12);
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#7C4A21';
-    ctx.font = `900 ${cl.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, '最近收货反馈记录', mX + cl.s(2), logTop);
-
+    // 3. Lower Merged Section: Sub-tabs for "街坊故事" (full 3-line display per chapter) & "收货反馈"
+    const subTop = qY + qH + cl.s(8);
+    const chapters = nb.storyChapters ?? [];
+    const unlockedChCount = chapters.filter((ch) => this.isChapterUnlocked(nb, ch)).length;
     const logs = (nb.feedbackLog ?? []).slice(0, 3);
-    if (logs.length === 0) {
-      ctx.fillStyle = '#94A3B8';
-      ctx.font = `${cl.font(9.8, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(
-        ctx,
-        `暂无反馈记录，给${nb.dest}送达「${prefCfg.prefLabel}」积累好评吧！`,
-        mX + cl.s(2),
-        logTop + cl.s(26),
-        mW - cl.s(4)
-      );
-    } else {
-      const rowH = Math.min(cl.s(36), Math.max(cl.s(26), (y + h - cl.s(26) - (logTop + cl.s(14))) / 3));
-      logs.forEach((entry, i) => {
-        const ry = logTop + cl.s(14) + i * rowH;
-        const moodIcon = entry.mood === 'love' ? '♥' : entry.mood === 'bad' ? '!' : '○';
-        const moodColor = entry.mood === 'love' ? '#DB2777' : entry.mood === 'bad' ? '#DC2626' : '#0284C7';
-        ctx.fillStyle = moodColor;
-        ctx.font = `bold ${cl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const tabW = (mW - cl.s(8)) * 0.5;
+    const tabH = cl.s(23);
+    const subTabs: { tab: 'story' | 'log'; label: string }[] = [
+      { tab: 'story', label: `街坊故事 (${unlockedChCount}/${chapters.length})` },
+      { tab: 'log', label: `收货反馈 (${logs.length})` },
+    ];
+    this.codexSubTabRects = [];
+    subTabs.forEach((st, idx) => {
+      const tx = mX + idx * (tabW + cl.s(8));
+      const active = this.codexModalSubTab === st.tab;
+      this.codexSubTabRects.push({ tab: st.tab, x: tx, y: subTop, w: tabW, h: tabH });
+      ctx.fillStyle = active ? '#FACC15' : '#FFFDF5';
+      ctx.strokeStyle = active ? '#B45309' : '#D6C7AE';
+      ctx.lineWidth = cl.lw(active ? 1.7 : 1.2);
+      ctx.beginPath();
+      ctx.roundRect(tx, subTop, tabW, tabH, cl.s(7));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = active ? INK : '#78553A';
+      ctx.font = `bold ${cl.font(9.8, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, st.label, tx + tabW * 0.5, subTop + tabH * 0.5);
+    });
+
+    const contentTop = subTop + tabH + cl.s(7);
+    const contentBottom = y + h - cl.s(20);
+    const availH = Math.max(cl.s(72), contentBottom - contentTop);
+
+    if (this.codexModalSubTab === 'story') {
+      const chStride = availH / Math.max(1, chapters.length);
+      chapters.forEach((ch, i) => {
+        const cy = contentTop + i * chStride;
+        const unlocked = this.isChapterUnlocked(nb, ch);
         ctx.textAlign = 'left';
-        ResourceManager.drawText(ctx, `${moodIcon} ${entry.parcelName}`, mX + cl.s(2), ry + cl.s(7), mW * 0.65);
-        ctx.fillStyle = '#94A3B8';
-        ctx.font = `${cl.font(8.2, 7.2)}px sans-serif`;
-        ctx.textAlign = 'right';
-        ResourceManager.drawText(ctx, entry.day, mX + mW - cl.s(2), ry + cl.s(7));
-        ctx.fillStyle = '#6B4226';
-        ctx.font = `${cl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textAlign = 'left';
-        ResourceManager.drawText(ctx, entry.note, mX + cl.s(12), ry + cl.s(21), mW - cl.s(14));
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = unlocked ? '#7C4A21' : '#94A3B8';
+        ctx.font = `900 ${cl.font(9.8, 8.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const reqHint = !unlocked
+          ? ch.minFamiliarity
+            ? `（熟悉度达 ${ch.minFamiliarity >= 25 ? 5 : 4} 心解锁）`
+            : `（再送 ${Math.max(1, ch.minDeliveries - nb.deliveries)} 单解锁）`
+          : '';
+        ResourceManager.drawText(
+          ctx,
+          unlocked ? `${ch.title}` : `🔒 第 ${i + 1} 幕 · 未解锁 ${reqHint}`,
+          mX + cl.s(4),
+          cy + cl.s(7),
+          mW - cl.s(8)
+        );
+        if (unlocked) {
+          ctx.fillStyle = '#6B4226';
+          ctx.font = `${cl.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ResourceManager.drawText(ctx, ch.line, mX + cl.s(4), cy + cl.s(20), mW - cl.s(8));
+          ctx.fillStyle = '#15803D';
+          ctx.font = `${cl.font(8.4, 7.3)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ResourceManager.drawText(ctx, ch.unboxLine, mX + cl.s(4), cy + cl.s(32), mW - cl.s(8));
+        }
       });
+    } else {
+      if (logs.length === 0) {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = `${cl.font(9.8, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(
+          ctx,
+          `暂无反馈记录，给${nb.dest}送达「${prefCfg.prefLabel}」积累好评吧！`,
+          cl.cx,
+          contentTop + availH * 0.45,
+          mW - cl.s(8)
+        );
+      } else {
+        const rowH = Math.min(cl.s(36), availH / 3);
+        logs.forEach((entry, i) => {
+          const ry = contentTop + i * rowH;
+          const moodIcon = entry.mood === 'love' ? '♥' : entry.mood === 'bad' ? '!' : '○';
+          const moodColor = entry.mood === 'love' ? '#DB2777' : entry.mood === 'bad' ? '#DC2626' : '#0284C7';
+          ctx.fillStyle = moodColor;
+          ctx.font = `bold ${cl.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ResourceManager.drawText(ctx, `${moodIcon} ${entry.parcelName}`, mX + cl.s(4), ry + cl.s(9), mW * 0.65);
+          ctx.fillStyle = '#94A3B8';
+          ctx.font = `${cl.font(8.2, 7.2)}px sans-serif`;
+          ctx.textAlign = 'right';
+          ResourceManager.drawText(ctx, entry.day, mX + mW - cl.s(4), ry + cl.s(9));
+          ctx.fillStyle = '#6B4226';
+          ctx.font = `${cl.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.textAlign = 'left';
+          ResourceManager.drawText(ctx, entry.note, mX + cl.s(12), ry + cl.s(23), mW - cl.s(16));
+        });
+      }
     }
 
     ctx.fillStyle = '#A8835A';
     ctx.font = `${cl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ResourceManager.drawText(ctx, '点击空白处关闭', cl.cx, y + h - cl.s(10));
-    ctx.restore();
-  }
-
-  /** Full story reader: shows every chapter already unlocked for this neighbour. */
-  private renderCodexStory(
-    ctx: CanvasRenderingContext2D,
-    nb: NeighborProfile,
-    cl: ReturnType<GameCore['getCodexLayout']>
-  ): void {
-    if (!this.showCodexStory) return;
-    const w = Math.min(cl.stageWidth - cl.s(28), cl.s(312));
-    const h = Math.min(cl.safeHeight - cl.s(48), cl.s(430));
-    const x = cl.cx - w * 0.5;
-    const y = Math.max(cl.topPad + cl.s(20), (cl.h - h) * 0.42);
-
-    ctx.save();
-    ctx.fillStyle = 'rgba(20, 12, 6, 0.62)';
-    ctx.fillRect(0, 0, cl.w, cl.h);
-    ResourceManager.drawCreamPanel(ctx, x, y, w, h, cl.s(16));
-
-    ctx.fillStyle = INK;
-    ctx.font = `900 ${cl.font(16, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, `${nb.name} · 街坊故事`, x + cl.s(18), y + cl.s(24), w - cl.s(36));
-
-    const chapters = nb.storyChapters ?? [];
-    const chapterStride = Math.min(
-      cl.s(88),
-      (h - cl.s(74)) / Math.max(1, chapters.length)
-    );
-    chapters.forEach((ch, i) => {
-      const cy = y + cl.s(52) + i * chapterStride;
-      const unlocked = this.isChapterUnlocked(nb, ch);
-      ctx.fillStyle = unlocked ? '#7C4A21' : '#94A3B8';
-      ctx.font = `900 ${cl.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, unlocked ? ch.title : `第 ${i + 1} 幕 · 未解锁`, x + cl.s(18), cy, w - cl.s(36));
-      if (!unlocked) {
-        ctx.fillStyle = '#94A3B8';
-        ctx.font = `${cl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(
-          ctx,
-          ch.minFamiliarity
-            ? `熟悉度达到 ${ch.minFamiliarity} 解锁`
-            : `再送 ${Math.max(1, ch.minDeliveries - nb.deliveries)} 单解锁`,
-          x + cl.s(18),
-          cy + cl.s(18),
-          w - cl.s(36)
-        );
-        return;
-      }
-      ctx.fillStyle = '#6B4226';
-      ctx.font = `${cl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, ch.line, x + cl.s(18), cy + cl.s(17), w - cl.s(36));
-      ctx.fillStyle = '#15803D';
-      ctx.font = `${cl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, ch.unboxLine, x + cl.s(18), cy + cl.s(33), w - cl.s(36));
-      ctx.strokeStyle = 'rgba(146, 64, 14, 0.18)';
-      ctx.lineWidth = cl.lw(1);
-      ctx.beginPath();
-      ctx.moveTo(x + cl.s(18), cy + cl.s(48));
-      ctx.lineTo(x + w - cl.s(18), cy + cl.s(48));
-      ctx.stroke();
-    });
-
-    ctx.fillStyle = '#A8835A';
-    ctx.font = `${cl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ResourceManager.drawText(ctx, '点击任意处关闭', cl.cx, y + h - cl.s(10));
+    ResourceManager.drawText(ctx, '点击空白处关闭', cl.cx, y + h - cl.s(10));
     ctx.restore();
   }
 
@@ -26556,7 +28645,14 @@ export class GameCore {
     const remoteLive = lbStatus === 'online';
     const remoteCache = lbStatus === 'offline' && lbEntries.length > 0;
     const showRemote = remoteLive || remoteCache;
-    const boardTitle = '🏆 今日单王';
+    const homeCity = this.getCurrentCityZone();
+    const homeTitle = this.getCurrentCityTitle();
+    const boardTitle =
+      this.leaderboardViewTab === 'city'
+        ? '🏙️ 城市快递争霸'
+        : this.leaderboardSameCityOnly
+          ? `🏆 ${homeCity.platePrefix}·同城单王`
+          : '🏆 今日单王';
 
     ctx.save();
     ctx.font = `bold ${lb.font(19, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
@@ -26568,16 +28664,17 @@ export class GameCore {
     ResourceManager.drawText(ctx, boardTitle, lb.cx, lb.titleY);
     ctx.restore();
 
-    const tabs: { key: 'earnings' | 'tower'; label: string }[] = [
+    const tabs: { key: 'earnings' | 'tower' | 'city'; label: string }[] = [
       { key: 'earnings', label: '今日营收' },
       { key: 'tower', label: '极限货塔' },
+      { key: 'city', label: '城市争霸' },
     ];
     tabs.forEach((t, i) => {
       const tx = lb.tabStartX + i * (lb.tabW + lb.tabGap);
       const ty = lb.tabY;
       const tw = lb.tabW;
       const th = lb.tabH;
-      const active = this.leaderboardTab === t.key;
+      const active = this.leaderboardViewTab === t.key;
 
       ctx.fillStyle = active ? '#FACC15' : '#FFFDF5';
       ctx.strokeStyle = active ? '#B45309' : INK;
@@ -26594,8 +28691,239 @@ export class GameCore {
       ResourceManager.drawText(ctx, t.label, tx + tw * 0.5, ty + th * 0.5);
     });
 
-    // Global percentile: cheap aggregate, no friend graph needed.
     const pctRect = lb.percentileRect;
+    ResourceManager.drawCreamPanel(ctx, pctRect.x, pctRect.y, pctRect.w, pctRect.h, lb.s(12));
+
+    // Top-right action pills inside percentileRect:
+    // 1. citySwitchRect ("📍沪A·切换")
+    const cs = lb.citySwitchRect;
+    ctx.fillStyle = homeCity.bgTint;
+    ctx.strokeStyle = homeCity.color;
+    ctx.lineWidth = lb.lw(1.4);
+    ctx.beginPath();
+    ctx.roundRect(cs.x, cs.y, cs.w, cs.h, cs.h * 0.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = homeCity.color;
+    ctx.font = `900 ${lb.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, `📍${homeCity.platePrefix}·切换`, cs.x + cs.w * 0.5, cs.y + cs.h * 0.52);
+
+    if (this.leaderboardViewTab !== 'city') {
+      // 2. scopeToggleRect ("同城榜" / "全国榜")
+      const st = lb.scopeToggleRect;
+      ctx.fillStyle = this.leaderboardSameCityOnly ? '#FEF08A' : '#F3E8D2';
+      ctx.strokeStyle = this.leaderboardSameCityOnly ? '#B45309' : '#A8835A';
+      ctx.lineWidth = lb.lw(1.3);
+      ctx.beginPath();
+      ctx.roundRect(st.x, st.y, st.w, st.h, st.h * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = this.leaderboardSameCityOnly ? '#92400E' : '#6B4226';
+      ctx.font = `900 ${lb.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        this.leaderboardSameCityOnly ? '✓同城榜' : '全国榜',
+        st.x + st.w * 0.5,
+        st.y + st.h * 0.52
+      );
+    }
+
+    if (this.leaderboardViewTab === 'city') {
+      // City League summary header inside percentileRect
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = homeCity.color;
+      ctx.font = `900 ${lb.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `${homeCity.platePrefix}·${homeCity.name} · 称号「${homeTitle.title}」`,
+        pctRect.x + lb.s(12),
+        pctRect.y + lb.s(16),
+        pctRect.w - lb.s(82)
+      );
+      ctx.fillStyle = '#78553A';
+      ctx.font = `bold ${lb.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const nextHint = homeTitle.nextNeed
+        ? `连胜 ${this.cityLeagueStreak}/${this.cityLeagueBestStreak}场 · 最高 ¥${this.cityLeagueBest} · 贡献 ${this.cityContribution}/${homeTitle.nextNeed}`
+        : `连胜 ${this.cityLeagueStreak}/${this.cityLeagueBestStreak}场 · 最高 ¥${this.cityLeagueBest} · 已激活+1绑带`;
+      ResourceManager.drawText(
+        ctx,
+        nextHint,
+        pctRect.x + lb.s(12),
+        pctRect.y + lb.s(34),
+        pctRect.w - lb.s(24)
+      );
+      const barX = pctRect.x + lb.s(12);
+      const barY = pctRect.y + pctRect.h - lb.s(10);
+      const barW = pctRect.w - lb.s(24);
+      const prog = homeTitle.nextNeed
+        ? Math.max(0.06, Math.min(1, this.cityContribution / homeTitle.nextNeed))
+        : 1;
+      ctx.fillStyle = 'rgba(74, 44, 24, 0.12)';
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, lb.s(5), lb.s(2.5));
+      ctx.fill();
+      ctx.fillStyle = homeCity.color;
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW * prog, lb.s(5), lb.s(2.5));
+      ctx.fill();
+
+      // Build 8-city standings (use online standings if available, enriched with daily deterministic baseline + player contribution + streak)
+      const now = new Date();
+      const daySeed = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+      const remoteCityMap = new Map(
+        leaderboard.cityStandings.map((c) => [c.cityId, c])
+      );
+      const cityRows = CITY_ZONES.map((z, idx) => {
+        const remote = remoteCityMap.get(z.id);
+        const dailyWave = ((daySeed * (idx + 3) * 37) % 1900) - 700;
+        const playerBoost =
+          z.id === this.riderCityId
+            ? this.todayEarnings +
+              this.cityContribution * 6 +
+              this.cityLeagueBest +
+              this.cityLeagueBestStreak * 120
+            : 0;
+        const totalScore =
+          remote && remote.score > 0
+            ? Math.max(remote.score, z.baseDailyHeat + dailyWave + playerBoost)
+            : Math.max(1200, z.baseDailyHeat + dailyWave + playerBoost);
+        const riders =
+          remote && remote.riders > 0
+            ? remote.riders
+            : 28 + ((daySeed + idx * 13) % 45) + (z.id === this.riderCityId ? 1 : 0);
+        return {
+          zone: z,
+          totalScore,
+          riders,
+          isHome: z.id === this.riderCityId,
+        };
+      }).sort((a, b) => b.totalScore - a.totalScore);
+
+      cityRows.slice(0, 6).forEach((row, idx) => {
+        const ey = lb.listTop + idx * lb.rowStride;
+        const eh = lb.rowH;
+        const rowX = lb.rowX;
+        const rowW = lb.rowW;
+        const isHome = row.isHome;
+
+        ResourceManager.drawCreamPanel(ctx, rowX, ey, rowW, eh, lb.s(12));
+        if (isHome) {
+          ctx.fillStyle = 'rgba(254, 243, 199, 0.55)';
+          ctx.beginPath();
+          ctx.roundRect(rowX, ey, rowW, eh, lb.s(12));
+          ctx.fill();
+          ctx.strokeStyle = row.zone.color;
+          ctx.lineWidth = lb.lw(2);
+          ctx.stroke();
+        }
+
+        const rankNum = idx + 1;
+        const midY = ey + eh * 0.5;
+        const iconX = rowX + lb.s(24);
+        if (rankNum <= 3) {
+          ctx.fillStyle = rankNum === 1 ? '#F59E0B' : rankNum === 2 ? '#94A3B8' : '#D97706';
+          ctx.beginPath();
+          ctx.arc(iconX, midY, lb.s(13), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = lb.lw(1.4);
+          ctx.stroke();
+          ctx.fillStyle = '#FFFDF5';
+          ctx.font = `bold ${lb.font(11.5, 9.5)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ResourceManager.drawText(
+            ctx,
+            rankNum === 1 ? '🥇' : rankNum === 2 ? '🥈' : '🥉',
+            iconX,
+            midY
+          );
+        } else {
+          ctx.fillStyle = '#78553A';
+          ctx.font = `900 ${lb.font(14, 11.5)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ResourceManager.drawText(ctx, `#${rankNum}`, iconX, midY);
+        }
+
+        // Plate prefix badge (use rich dark zone.color so white text is high-contrast)
+        const plateW = lb.s(36);
+        const plateH = lb.s(22);
+        const plateX = rowX + lb.s(44);
+        const plateY = midY - plateH * 0.5;
+        ctx.fillStyle = row.zone.color;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = lb.lw(1.3);
+        ctx.beginPath();
+        ctx.roundRect(plateX, plateY, plateW, plateH, lb.s(5));
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FFFDF5';
+        ctx.font = `900 ${lb.font(10, 8.5)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, row.zone.platePrefix, plateX + plateW * 0.5, midY + 0.5);
+
+        const textX = plateX + plateW + lb.s(10);
+        const topLineY = ey + Math.round(eh * 0.42);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = INK;
+        ctx.font = isHome
+          ? `900 ${lb.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`
+          : `bold ${lb.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(
+          ctx,
+          isHome ? `${row.zone.name} (我的战区)` : row.zone.name,
+          textX,
+          topLineY
+        );
+
+        // Heat score aligned on top line (smaller font, raised position, dark high-contrast color)
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = isHome ? row.zone.color : rankNum <= 3 ? '#15803D' : '#374151';
+        ctx.font = `900 ${lb.font(12, 10)}px sans-serif`;
+        ResourceManager.drawText(
+          ctx,
+          `热度 ${row.totalScore}`,
+          rowX + rowW - lb.s(14),
+          topLineY
+        );
+
+        // Full-width specialty line below with no horizontal compression
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = '#78553A';
+        ctx.font = `${lb.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(
+          ctx,
+          `特产：${row.zone.specialtyDesc} · ${row.riders}位骑手`,
+          textX,
+          ey + Math.round(eh * 0.77)
+        );
+      });
+
+      ResourceManager.drawCandyButton(
+        ctx,
+        lb.ctaRect.x,
+        lb.ctaRect.y,
+        lb.ctaRect.w,
+        lb.ctaRect.h,
+        `🏙️ 代表「${homeCity.platePrefix}·${homeCity.name}」出战`,
+        'gold',
+        lb.font(15, 12),
+        false
+      );
+      return;
+    }
+
+    // Standard 今日营收 / 极限货塔 percentile card content
     const pctTab = this.leaderboardTab;
     const pct = leaderboard.percentile[pctTab];
     const pctScore = this.getLeaderboardTabScore(pctTab);
@@ -26613,24 +28941,7 @@ export class GameCore {
           ? `${pctScore} 格`
           : `${pctScore} 局`;
 
-    ResourceManager.drawCreamPanel(ctx, pctRect.x, pctRect.y, pctRect.w, pctRect.h, lb.s(12));
-    const lbTier = this.getFiveHeartTier();
-    if (lbTier > 0) {
-      const tierNames = ['', '铜', '银', '金'];
-      const bx = pctRect.x + pctRect.w - lb.s(66);
-      ctx.fillStyle = lbTier === 3 ? '#FACC15' : lbTier === 2 ? '#E2E8F0' : '#FDE68A';
-      ctx.strokeStyle = '#B45309';
-      ctx.lineWidth = lb.lw(1.4);
-      ctx.beginPath();
-      ctx.roundRect(bx, pctRect.y + lb.s(7), lb.s(58), lb.s(18), lb.s(9));
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#7C2D12';
-      ctx.font = `bold ${lb.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, `勋章·${tierNames[lbTier]}`, bx + lb.s(29), pctRect.y + lb.s(16));
-    }
+    const rightReserve = lb.s(138);
     if (pct && pct.percentile !== null && pct.total >= 20) {
       const strong = pct.percentile >= 80;
       const mid = pct.percentile >= 50;
@@ -26639,61 +28950,53 @@ export class GameCore {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = accent;
-      ctx.font = `900 ${lb.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `900 ${lb.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        `你超过了全服 ${pct.percentile}% 的玩家`,
+        `超过全服 ${pct.percentile}% 骑手`,
         pctRect.x + lb.s(12),
-        pctRect.y + lb.s(14),
-        pctRect.w - lb.s(24)
+        pctRect.y + lb.s(16),
+        pctRect.w - rightReserve
       );
       ctx.fillStyle = '#78553A';
       ctx.font = `bold ${lb.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        `${pctLabels[pctTab]} ${pctScoreText} · 第 ${pct.rank} / ${pct.total} 名`,
+        `[${homeCity.platePrefix}] ${pctLabels[pctTab]} ${pctScoreText} · 第 ${pct.rank}/${pct.total} 名`,
         pctRect.x + lb.s(12),
-        pctRect.y + lb.s(30),
+        pctRect.y + lb.s(33),
         pctRect.w - lb.s(24)
       );
       const barX = pctRect.x + lb.s(12);
-      const barY = pctRect.y + pctRect.h - lb.s(12);
+      const barY = pctRect.y + pctRect.h - lb.s(11);
       const barW = pctRect.w - lb.s(24);
       ctx.fillStyle = 'rgba(74, 44, 24, 0.12)';
       ctx.beginPath();
-      ctx.roundRect(barX, barY, barW, lb.s(6), lb.s(3));
+      ctx.roundRect(barX, barY, barW, lb.s(5), lb.s(2.5));
       ctx.fill();
       ctx.fillStyle = barColor;
       ctx.beginPath();
-      ctx.roundRect(barX, barY, Math.max(lb.s(4), (barW * pct.percentile) / 100), lb.s(6), lb.s(3));
+      ctx.roundRect(barX, barY, Math.max(lb.s(4), (barW * pct.percentile) / 100), lb.s(5), lb.s(2.5));
       ctx.fill();
-    } else if (pct && pct.total > 0) {
+    } else {
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#B45309';
-      ctx.font = `bold ${lb.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, '新榜期 · 名次正在积累', pctRect.x + lb.s(12), pctRect.y + lb.s(22), pctRect.w - lb.s(24));
+      ctx.font = `bold ${lb.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `${homeCity.platePrefix}·${homeCity.name} · 「${homeTitle.title}」`,
+        pctRect.x + lb.s(12),
+        pctRect.y + lb.s(17),
+        pctRect.w - rightReserve
+      );
       ctx.fillStyle = '#8C6239';
       ctx.font = `bold ${lb.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        `${pctLabels[pctTab]} ${pctScoreText} · 第 ${pct.rank} / ${pct.total} 名`,
+        `我的${pctLabels[pctTab]}：${pctScoreText} · 战区贡献 ${this.cityContribution} 分`,
         pctRect.x + lb.s(12),
-        pctRect.y + lb.s(38),
-        pctRect.w - lb.s(24)
-      );
-    } else {
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#8C6239';
-      ctx.font = `bold ${lb.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(
-        ctx,
-        leaderboard.percentileStatus === 'loading'
-          ? '正在获取全服排名…'
-          : '全服榜未连接 · 当前为本地数据',
-        pctRect.x + pctRect.w * 0.5,
-        pctRect.y + pctRect.h * 0.5,
+        pctRect.y + lb.s(37),
         pctRect.w - lb.s(24)
       );
     }
@@ -26702,6 +29005,7 @@ export class GameCore {
       id: string;
       name: string;
       title: string;
+      cityId: CityId;
       avatarColor: string;
       earnings: number;
       tower: number;
@@ -26713,31 +29017,66 @@ export class GameCore {
     }
 
     const practiceCompetitors: Competitor[] = [
-      { id: 'afei', name: '闪电阿飞', title: 'Lv.8 秋名山电驴神', avatarColor: '#EF4444', earnings: 2380, tower: 12, single: 860, clean: 8, intact: 9, badge: 3 },
-      { id: 'baishitong', name: '老街百事通', title: 'Lv.7 熟客巷子王', avatarColor: '#3B82F6', earnings: 1850, tower: 10, single: 680, clean: 6, intact: 8, badge: 2 },
-      { id: 'xiaomei', name: '甜心小美', title: 'Lv.6 蛋糕保鲜仙子', avatarColor: '#EC4899', earnings: 1480, tower: 8, single: 560, clean: 5, intact: 7, badge: 2 },
-      { id: 'laozhou', name: '旋风老周', title: 'Lv.5 顺路打包圣手', avatarColor: '#F59E0B', earnings: 1180, tower: 9, single: 490, clean: 7, intact: 6, badge: 1 },
-      { id: 'cainiao', name: '实习菜鸟', title: 'Lv.2 新手实习小哥', avatarColor: '#8B5CF6', earnings: 420, tower: 5, single: 240, clean: 2, intact: 2, badge: 0 },
+      { id: 'afei', name: '闪电阿飞', title: 'Lv.8 秋名山电驴神', cityId: this.riderCityId, avatarColor: '#EF4444', earnings: 2380, tower: 12, single: 860, clean: 8, intact: 9, badge: 3 },
+      { id: 'baishitong', name: '老街百事通', title: 'Lv.7 熟客巷子王', cityId: 'cq', avatarColor: '#3B82F6', earnings: 1850, tower: 10, single: 680, clean: 6, intact: 8, badge: 2 },
+      { id: 'xiaomei', name: '甜心小美', title: 'Lv.6 蛋糕保鲜仙子', cityId: this.riderCityId, avatarColor: '#EC4899', earnings: 1480, tower: 8, single: 560, clean: 5, intact: 7, badge: 2 },
+      { id: 'laozhou', name: '旋风老周', title: 'Lv.5 顺路打包圣手', cityId: 'gz', avatarColor: '#F59E0B', earnings: 1180, tower: 9, single: 490, clean: 7, intact: 6, badge: 1 },
+      { id: 'ahu', name: '弄堂阿虎', title: 'Lv.5 窄巷飞驰王', cityId: this.riderCityId, avatarColor: '#10B981', earnings: 920, tower: 7, single: 410, clean: 5, intact: 5, badge: 1 },
+      { id: 'cainiao', name: '实习菜鸟', title: 'Lv.2 新手实习小哥', cityId: 'bj', avatarColor: '#8B5CF6', earnings: 420, tower: 5, single: 240, clean: 2, intact: 2, badge: 0 },
     ];
 
-    const remoteCompetitors: Competitor[] = lbEntries.filter((entry) => !entry.isPlayer).map((entry) => ({
-      id: entry.playerId,
-      name: entry.name,
-      title: `Lv.${entry.level} ${entry.title}`,
-      avatarColor: entry.isPlayer
-        ? '#FACC15'
-        : ['#EF4444', '#3B82F6', '#EC4899', '#F59E0B', '#8B5CF6'][Math.abs(entry.playerId.charCodeAt(0) || 0) % 5],
-      earnings: entry.earnings,
-      tower: entry.tower,
-      single: entry.single,
-      clean: entry.clean,
-      intact: entry.intact,
-      badge: entry.badge ?? 0,
-      isPlayer: entry.isPlayer,
-    }));
-    const competitors = showRemote ? remoteCompetitors : practiceCompetitors;
+    const playerRank = getRiderRank(this.totalEarnedCoins).current;
+    const playerEntry: Competitor = {
+      id: 'player_me',
+      name: `你 (${homeTitle.title})`,
+      title: `Lv.${playerRank.level} ${playerRank.title}`,
+      cityId: this.riderCityId,
+      avatarColor: '#FACC15',
+      earnings: this.todayEarnings,
+      tower: this.todayBestTowerUnits,
+      single: this.bestReward,
+      clean: 0,
+      intact: 0,
+      badge: this.getFiveHeartTier(),
+      isPlayer: true,
+    };
 
-    const sorted = [...competitors].sort((a, b) => {
+    const remoteCompetitors: Competitor[] = lbEntries.map((entry, i) => {
+      const fallbackCity = CITY_ZONES[i % CITY_ZONES.length].id;
+      const validCity = CITY_ZONES.some((c) => c.id === entry.cityId)
+        ? (entry.cityId as CityId)
+        : entry.isPlayer
+          ? this.riderCityId
+          : fallbackCity;
+      return {
+        id: entry.playerId,
+        name: entry.name,
+        title: `Lv.${entry.level} ${entry.title}`,
+        cityId: validCity,
+        avatarColor: entry.isPlayer
+          ? '#FACC15'
+          : ['#EF4444', '#3B82F6', '#EC4899', '#F59E0B', '#8B5CF6'][Math.abs(entry.playerId.charCodeAt(0) || 0) % 5],
+        earnings: entry.earnings,
+        tower: entry.tower,
+        single: entry.single,
+        clean: entry.clean,
+        intact: entry.intact,
+        badge: entry.badge ?? 0,
+        isPlayer: entry.isPlayer,
+      };
+    });
+
+    const baseList = showRemote
+      ? remoteCompetitors.some((c) => c.isPlayer)
+        ? remoteCompetitors
+        : [...remoteCompetitors, playerEntry]
+      : [...practiceCompetitors, playerEntry];
+
+    const filtered = this.leaderboardSameCityOnly
+      ? baseList.filter((c) => c.cityId === this.riderCityId)
+      : baseList;
+
+    const sorted = [...filtered].sort((a, b) => {
       if (this.leaderboardTab === 'earnings') return b.earnings - a.earnings;
       if (this.leaderboardTab === 'tower') return b.tower - a.tower;
       if (this.leaderboardTab === 'clean') return b.clean - a.clean;
@@ -26751,6 +29090,7 @@ export class GameCore {
       const rowX = lb.rowX;
       const rowW = lb.rowW;
       const isMe = entry.isPlayer;
+      const entryCity = getCityZoneById(entry.cityId);
 
       ResourceManager.drawCreamPanel(ctx, rowX, ey, rowW, eh, lb.s(12));
 
@@ -26823,7 +29163,7 @@ export class GameCore {
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#FFFDF5';
+      ctx.fillStyle = isMe ? INK : '#FFFDF5';
       ctx.font = `bold ${lb.font(11, 9)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -26853,12 +29193,24 @@ export class GameCore {
         rowNameX = textX + lb.s(18);
       }
       ctx.fillStyle = INK;
-      ctx.font = isMe ? `900 ${lb.font(14, 11)}px "PingFang SC", "Microsoft YaHei", sans-serif` : `bold ${lb.font(13.5, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, entry.name, rowNameX, ey + Math.round(eh * 0.42), rowW - lb.s(180) - (rowNameX - textX));
+      ctx.font = isMe ? `900 ${lb.font(13.5, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif` : `bold ${lb.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `[${entryCity.platePrefix}] ${entry.name}`,
+        rowNameX,
+        ey + Math.round(eh * 0.42),
+        rowW - lb.s(164) - (rowNameX - textX)
+      );
 
       ctx.fillStyle = '#78553A';
-      ctx.font = `${lb.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, entry.title, textX, ey + Math.round(eh * 0.75), rowW - lb.s(180));
+      ctx.font = `${lb.font(10, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `${entryCity.name} · ${entry.title}`,
+        textX,
+        ey + Math.round(eh * 0.75),
+        rowW - lb.s(164)
+      );
 
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
@@ -26874,8 +29226,8 @@ export class GameCore {
                 : `¥${entry.single}`;
 
       ctx.fillStyle = isMe ? '#D97706' : rankNum <= 3 ? '#15803D' : '#374151';
-      ctx.font = `900 ${lb.font(16, 12)}px sans-serif`;
-      ResourceManager.drawText(ctx, scoreVal, rowX + rowW - lb.s(16), midY);
+      ctx.font = `900 ${lb.font(15.5, 12)}px sans-serif`;
+      ResourceManager.drawText(ctx, scoreVal, rowX + rowW - lb.s(14), midY);
     });
 
     if (sorted.length === 0) {
@@ -27059,48 +29411,63 @@ export class GameCore {
     const ds = dailySystem.snapshot;
     const nextDay = dailySystem.nextSignInDay();
     const rewards = dailySystem.signInRewards;
+    const readyQuests = this.neighbors.filter((n) => this.isNeighborDailyQuestReady(n));
+    const qStats = this.getDailyQuestStats();
 
     ctx.fillStyle = '#F7F1E3';
     ctx.fillRect(0, 0, ch.w, ch.h);
     ResourceManager.drawBackButton(ctx, ch.backRect.x, ch.backRect.y, ch.backRect.w);
 
     ctx.fillStyle = INK;
-    ctx.font = `bold ${ch.font(19, 15)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `bold ${ch.font(18.5, 14.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ResourceManager.drawText(ctx, '每日挑战', ch.cx, ch.titleY);
     ctx.fillStyle = '#8C6239';
-    ctx.font = `bold ${ch.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, '每天一次 · 完成即得 120 金币', ch.cx, ch.subY);
+    ctx.font = `bold ${ch.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, '每日签到 + 限时挑战 + 街坊特需专送', ch.cx, ch.subY);
 
-    // 7-day sign-in card
+    const drawCardRedDot = (rx: number, ry: number) => {
+      ctx.fillStyle = '#DC2626';
+      ctx.strokeStyle = '#FFFDF5';
+      ctx.lineWidth = ch.lw(1.6);
+      ctx.beginPath();
+      ctx.arc(rx, ry, ch.s(5.5), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    };
+
+    // 1. 7-day sign-in card
     const sr = ch.signInRect;
     ResourceManager.drawCreamPanel(ctx, sr.x, sr.y, sr.w, sr.h, ch.s(12));
+    if (dailySystem.needsSignIn()) {
+      drawCardRedDot(sr.x + sr.w - ch.s(6), sr.y + ch.s(6));
+    }
     ctx.fillStyle = '#7C4A21';
     ctx.font = `900 ${ch.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, '7 天签到', sr.x + ch.s(12), sr.y + ch.s(16));
+    ResourceManager.drawText(ctx, '7 天签到', sr.x + ch.s(12), sr.y + ch.s(15));
     ctx.fillStyle = '#8C6239';
     ctx.font = `bold ${ch.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'right';
-    ResourceManager.drawText(ctx, `已签 ${ds.claimedDays.length}/7 天`, sr.x + sr.w - ch.s(12), sr.y + ch.s(16));
+    ResourceManager.drawText(ctx, `已签 ${ds.claimedDays.length}/7 天`, sr.x + sr.w - ch.s(16), sr.y + ch.s(15));
     ctx.textAlign = 'left';
 
     const step = (sr.w - ch.s(32)) / 7;
     for (let i = 0; i < 7; i++) {
       const cx = sr.x + ch.s(16) + step * (i + 0.5);
-      const cy = sr.y + ch.s(40);
+      const cy = sr.y + ch.s(37);
       const claimed = ds.claimedDays.includes(i + 1);
       const isNext = dailySystem.needsSignIn() && nextDay === i + 1;
       ctx.beginPath();
-      ctx.arc(cx, cy, ch.s(8), 0, Math.PI * 2);
+      ctx.arc(cx, cy, ch.s(7.5), 0, Math.PI * 2);
       ctx.fillStyle = claimed ? '#F59E0B' : isNext ? '#FEF3C7' : '#F1E7D6';
       ctx.fill();
       ctx.strokeStyle = isNext ? '#D97706' : '#D6C2A3';
       ctx.lineWidth = ch.lw(isNext ? 2 : 1.2);
       ctx.stroke();
       ctx.fillStyle = claimed ? '#FFFDF5' : '#8C6239';
-      ctx.font = `900 ${ch.font(8, 7)}px sans-serif`;
+      ctx.font = `900 ${ch.font(7.8, 6.8)}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(ctx, String(i + 1), cx, cy + 0.5);
@@ -27112,12 +29479,12 @@ export class GameCore {
       ctx,
       nextDay === 7 ? '第 7 天：+200 金币' : `第 ${nextDay} 天：+${rewards[nextDay - 1]} 金币`,
       sr.x + ch.s(12),
-      sr.y + ch.s(66),
-      sr.w - ch.s(112)
+      sr.y + ch.s(62),
+      sr.w - ch.s(108)
     );
     ctx.fillStyle = '#A8835A';
     ctx.font = `${ch.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, '第 7 天限定涂装「七日同行」', sr.x + ch.s(12), sr.y + ch.s(88), sr.w - ch.s(112));
+    ResourceManager.drawText(ctx, '第 7 天限定涂装「七日同行」', sr.x + ch.s(12), sr.y + ch.s(81), sr.w - ch.s(108));
 
     const doubleReady =
       REWARDED_AD_UNIT_ID.length > 0 && !ds.signInDoubled && ds.lastSignInReward > 0;
@@ -27134,41 +29501,52 @@ export class GameCore {
       false
     );
 
-    // Daily challenge card (one-off)
+    // 2. Daily challenge card (老街限时 5 单)
     const cr = ch.cardRect;
-    ResourceManager.drawCreamPanel(ctx, cr.x, cr.y, cr.w, cr.h, ch.s(14));
+    const modesUnlocked = this.maxUnlockedLevel >= 4;
+    ResourceManager.drawCreamPanel(ctx, cr.x, cr.y, cr.w, cr.h, ch.s(13));
+    if (modesUnlocked && !ds.challengeDone) {
+      drawCardRedDot(cr.x + cr.w - ch.s(6), cr.y + ch.s(6));
+    }
     ctx.fillStyle = '#FEF08A';
     ctx.strokeStyle = '#B45309';
-    ctx.lineWidth = ch.lw(1.4);
+    ctx.lineWidth = ch.lw(1.3);
     ctx.beginPath();
-    ctx.roundRect(cr.x + ch.s(12), cr.y + ch.s(12), ch.s(70), ch.s(20), ch.s(10));
+    ctx.roundRect(cr.x + ch.s(12), cr.y + ch.s(10), ch.s(68), ch.s(18), ch.s(9));
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#92400E';
-    ctx.font = `900 ${ch.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `900 ${ch.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, '每日挑战', cr.x + ch.s(47), cr.y + ch.s(22));
+    ResourceManager.drawText(ctx, '每日挑战', cr.x + ch.s(46), cr.y + ch.s(19));
 
-    ctx.fillStyle = INK;
-    ctx.font = `900 ${ch.font(20, 15)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'left';
-    ResourceManager.drawText(ctx, '老街限时 5 单', cr.x + ch.s(14), cr.y + ch.s(54), cr.w - ch.s(28));
-    ctx.fillStyle = '#6B4226';
-    ctx.font = `bold ${ch.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, '120 秒 · 目标 5 单 · 固定机制', cr.x + ch.s(14), cr.y + ch.s(76), cr.w - ch.s(28));
     ctx.fillStyle = ds.challengeDone ? '#15803D' : '#8C6239';
-    ctx.font = `bold ${ch.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `bold ${ch.font(8.8, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'right';
     ResourceManager.drawText(
       ctx,
-      ds.challengeDone ? '今日已完成 · 明天再来' : '完成后自动结算 +120 金币',
+      ds.challengeDone ? '✓ 今日已完成' : '通关奖励 +120 金币',
+      cr.x + cr.w - ch.s(16),
+      cr.y + ch.s(19)
+    );
+
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${ch.font(15.5, 12.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ResourceManager.drawText(ctx, '老街限时 5 单', cr.x + ch.s(14), cr.y + ch.s(47), cr.w - ch.s(28));
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `bold ${ch.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      '120 秒 · 目标 5 单 · 限高 3 格与窄巷特训',
       cr.x + ch.s(14),
-      cr.y + ch.s(98),
+      cr.y + ch.s(66),
       cr.w - ch.s(28)
     );
 
     const cta = ch.ctaRect;
-    const modesUnlocked = this.maxUnlockedLevel >= 4;
     ResourceManager.drawCandyButton(
       ctx,
       cta.x,
@@ -27177,19 +29555,222 @@ export class GameCore {
       cta.h,
       !modesUnlocked ? '通过第 4 关解锁' : ds.challengeDone ? '今日已完成' : '开始每日挑战 · 120秒',
       !modesUnlocked || ds.challengeDone ? 'cream' : 'gold',
-      ch.font(13, 11),
+      ch.font(12, 10),
       false
     );
+
+    // 3. Neighbor Special Request Mission card (街坊特需专送 · 独立关卡)
+    const qr = ch.specialQuestRect;
+    ResourceManager.drawCreamPanel(ctx, qr.x, qr.y, qr.w, qr.h, ch.s(13));
+    if (readyQuests.length > 0) {
+      drawCardRedDot(qr.x + qr.w - ch.s(6), qr.y + ch.s(6));
+    }
+
+    ctx.fillStyle = readyQuests.length > 0 ? '#EDE9FE' : '#F1F5F9';
+    ctx.strokeStyle = readyQuests.length > 0 ? '#6D28D9' : '#64748B';
+    ctx.lineWidth = ch.lw(1.3);
+    ctx.beginPath();
+    ctx.roundRect(qr.x + ch.s(12), qr.y + ch.s(10), ch.s(72), ch.s(18), ch.s(9));
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = readyQuests.length > 0 ? '#5B21B6' : '#475569';
+    ctx.font = `900 ${ch.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '★ 街坊特需', qr.x + ch.s(48), qr.y + ch.s(19));
+
+    if (readyQuests.length > 0) {
+      if (this.dailySpecialQuestIdx >= readyQuests.length) {
+        this.dailySpecialQuestIdx = 0;
+      }
+      const qNb = readyQuests[this.dailySpecialQuestIdx];
+      const qPref = NEIGHBOR_PREFERENCE_CONFIGS[qNb.id];
+      const qReq = qPref?.specialRequest;
+
+      if (readyQuests.length > 1) {
+        const sw = ch.specialQuestSwitchRect;
+        ctx.fillStyle = '#F5F3FF';
+        ctx.strokeStyle = '#7C3AED';
+        ctx.lineWidth = ch.lw(1.2);
+        ctx.beginPath();
+        ctx.roundRect(sw.x, sw.y, sw.w, sw.h, sw.h * 0.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#6D28D9';
+        ctx.font = `900 ${ch.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(
+          ctx,
+          `切换 (${this.dailySpecialQuestIdx + 1}/${readyQuests.length}) ›`,
+          sw.x + sw.w * 0.5,
+          sw.y + sw.h * 0.52
+        );
+      } else {
+        ctx.fillStyle = '#6D28D9';
+        ctx.font = `bold ${ch.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(
+          ctx,
+          `独立专送任务 · 不占主线`,
+          qr.x + qr.w - ch.s(16),
+          qr.y + ch.s(19)
+        );
+      }
+
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${ch.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ResourceManager.drawText(
+        ctx,
+        `${qNb.name} · 「${qReq?.title ?? '特别需求'}」`,
+        qr.x + ch.s(14),
+        qr.y + ch.s(46),
+        qr.w - ch.s(28)
+      );
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `bold ${ch.font(9.3, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `专送货物：${qReq?.parcelName ?? qNb.favParcel} · 限时 95 秒单趟专送`,
+        qr.x + ch.s(14),
+        qr.y + ch.s(64),
+        qr.w - ch.s(28)
+      );
+      ctx.fillStyle = '#6D28D9';
+      ctx.font = `bold ${ch.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `奖励 +${qReq?.rewardCoins ?? 150} 金币 · 熟悉度 +1 · 徽章「${qReq?.badgeTitle ?? '邻里徽章'}」`,
+        qr.x + ch.s(14),
+        qr.y + ch.s(80),
+        qr.w - ch.s(28)
+      );
+
+      const qCta = ch.specialQuestCtaRect;
+      ResourceManager.drawCandyButton(
+        ctx,
+        qCta.x,
+        qCta.y,
+        qCta.w,
+        qCta.h,
+        `接取特需专送 · 出发 (${qNb.name}) →`,
+        'gold',
+        ch.font(12, 10),
+        false
+      );
+    } else if (qStats.unlockedTotal > 0) {
+      ctx.fillStyle = '#15803D';
+      ctx.font = `bold ${ch.font(8.8, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        `✓ 今日已完成 ${qStats.completedToday}/${qStats.unlockedTotal}`,
+        qr.x + qr.w - ch.s(16),
+        qr.y + ch.s(19)
+      );
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${ch.font(14.5, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ResourceManager.drawText(
+        ctx,
+        '今日街坊特需专送已全部完成',
+        qr.x + ch.s(14),
+        qr.y + ch.s(46),
+        qr.w - ch.s(28)
+      );
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `bold ${ch.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `已收集专属徽章 ${qStats.badgesCollected}/${this.neighbors.length} · 明天 00:00 刷新特需任务`,
+        qr.x + ch.s(14),
+        qr.y + ch.s(66),
+        qr.w - ch.s(28)
+      );
+      const qCta = ch.specialQuestCtaRect;
+      ResourceManager.drawCandyButton(
+        ctx,
+        qCta.x,
+        qCta.y,
+        qCta.w,
+        qCta.h,
+        '今日特需已完成 · 查看街坊图鉴 ›',
+        'cream',
+        ch.font(11.5, 9.5),
+        false
+      );
+    } else {
+      ctx.fillStyle = '#8C6239';
+      ctx.font = `bold ${ch.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        '偏好连击 3 次解锁',
+        qr.x + qr.w - ch.s(16),
+        qr.y + ch.s(19)
+      );
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${ch.font(14.5, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ResourceManager.drawText(
+        ctx,
+        '暂无待接取的街坊特需任务',
+        qr.x + ch.s(14),
+        qr.y + ch.s(46),
+        qr.w - ch.s(28)
+      );
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `bold ${ch.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        '连续完好送达 3 次街坊偏好包裹，即可激活独立特需任务',
+        qr.x + ch.s(14),
+        qr.y + ch.s(66),
+        qr.w - ch.s(28)
+      );
+      const qCta = ch.specialQuestCtaRect;
+      ResourceManager.drawCandyButton(
+        ctx,
+        qCta.x,
+        qCta.y,
+        qCta.w,
+        qCta.h,
+        '前往街坊图鉴查看偏好 ›',
+        'cream',
+        ch.font(11.5, 9.5),
+        false
+      );
+    }
 
     ctx.fillStyle = '#A8835A';
     ctx.font = `${ch.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ResourceManager.drawText(ctx, '每天 00:00 重置 · 完成一次即可', ch.cx, ch.noteY, ch.stageWidth - ch.s(36));
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(
+      ctx,
+      '每天 00:00 重置 · 街坊特需为独立专送关卡',
+      ch.cx,
+      ch.noteY,
+      ch.stageWidth - ch.s(36)
+    );
   }
 
   private handleChallengeHubTap(x: number, y: number): void {
     const ch = this.getChallengeHubLayout();
-    if (x >= ch.backRect.x && x <= ch.backRect.x + ch.backRect.w && y >= ch.backRect.y && y <= ch.backRect.y + ch.backRect.h) {
+    const readyQuests = this.neighbors.filter((n) => this.isNeighborDailyQuestReady(n));
+    if (
+      x >= ch.backRect.x &&
+      x <= ch.backRect.x + ch.backRect.w &&
+      y >= ch.backRect.y &&
+      y <= ch.backRect.y + ch.backRect.h
+    ) {
       this.state = 'LOBBY';
       platform.playSound('tap');
       return;
@@ -27240,6 +29821,33 @@ export class GameCore {
       }
       platform.playSound('upgrade');
       this.startPicking(undefined, 'daily');
+      return;
+    }
+    if (
+      readyQuests.length > 1 &&
+      x >= ch.specialQuestSwitchRect.x - ch.s(4) &&
+      x <= ch.specialQuestSwitchRect.x + ch.specialQuestSwitchRect.w + ch.s(4) &&
+      y >= ch.specialQuestSwitchRect.y - ch.s(4) &&
+      y <= ch.specialQuestSwitchRect.y + ch.specialQuestSwitchRect.h + ch.s(4)
+    ) {
+      this.dailySpecialQuestIdx = (this.dailySpecialQuestIdx + 1) % readyQuests.length;
+      platform.playSound('tap');
+      return;
+    }
+    if (
+      x >= ch.specialQuestCtaRect.x &&
+      x <= ch.specialQuestCtaRect.x + ch.specialQuestCtaRect.w &&
+      y >= ch.specialQuestCtaRect.y &&
+      y <= ch.specialQuestCtaRect.y + ch.specialQuestCtaRect.h
+    ) {
+      if (readyQuests.length > 0) {
+        const qNb = readyQuests[this.dailySpecialQuestIdx % readyQuests.length];
+        this.startSpecialQuestMission(qNb.id);
+      } else {
+        this.state = 'CODEX';
+        this.codexSelectedIdx = -1;
+        platform.playSound('tap');
+      }
     }
   }
 
@@ -27249,54 +29857,124 @@ export class GameCore {
     const override = platform.loadData<string>('festivalOverride', '');
     const active = getActiveFestival(now, override);
     const status = getFestivalStatuses(now, override)[0];
+    const cityZone = this.getCurrentCityZone();
+    const cityTitle = this.getCurrentCityTitle();
 
     ctx.fillStyle = '#F7F1E3';
     ctx.fillRect(0, 0, fl.w, fl.h);
     ResourceManager.drawBackButton(ctx, fl.backRect.x, fl.backRect.y, fl.backRect.w);
 
     ctx.fillStyle = INK;
-    ctx.font = `bold ${fl.font(19, 15)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `bold ${fl.font(18, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ResourceManager.drawText(ctx, '玩法', fl.cx, fl.titleY);
     ctx.fillStyle = '#8C6239';
-    ctx.font = `bold ${fl.font(10, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, '本期活动 + 无尽冲分', fl.cx, fl.subY);
+    ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, '城市快递赛 + 本期活动 + 无尽冲分', fl.cx, fl.subY);
 
     const drawChip = (x: number, y: number, label: string, tint: string, ink: string) => {
       ctx.fillStyle = tint;
       ctx.strokeStyle = ink;
-      ctx.lineWidth = fl.lw(1.4);
+      ctx.lineWidth = fl.lw(1.3);
       ctx.beginPath();
-      ctx.roundRect(x, y, fl.s(68), fl.s(20), fl.s(10));
+      ctx.roundRect(x, y, fl.s(72), fl.s(18), fl.s(9));
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = ink;
-      ctx.font = `900 ${fl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `900 ${fl.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, label, x + fl.s(34), y + fl.s(10));
+      ResourceManager.drawText(ctx, label, x + fl.s(36), y + fl.s(9.5));
     };
 
-    const er = fl.eventRect;
-    ResourceManager.drawCreamPanel(ctx, er.x, er.y, er.w, er.h, fl.s(14));
-    drawChip(er.x + fl.s(12), er.y + fl.s(12), '本期活动', '#FEF08A', '#B45309');
+    // 1. City Courier League Card (城市快递赛)
+    const cr = fl.cityRect;
+    ResourceManager.drawCreamPanel(ctx, cr.x, cr.y, cr.w, cr.h, fl.s(13));
+    drawChip(cr.x + fl.s(12), cr.y + fl.s(10), '城市快递赛', cityZone.bgTint, cityZone.color);
+
+    // Top-right switch city pill
+    const cs = fl.citySwitchRect;
+    ctx.fillStyle = '#FFF9EC';
+    ctx.strokeStyle = cityZone.color;
+    ctx.lineWidth = fl.lw(1.3);
+    ctx.beginPath();
+    ctx.roundRect(cs.x, cs.y, cs.w, cs.h, cs.h * 0.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = cityZone.color;
+    ctx.font = `900 ${fl.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, `📍${cityZone.platePrefix}·切换`, cs.x + cs.w * 0.5, cs.y + cs.h * 0.52);
+
+    const cityTierProf = this.getCityChallengeTierProfile();
     ctx.fillStyle = INK;
-    ctx.font = `900 ${fl.font(19, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `900 ${fl.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ResourceManager.drawText(ctx, active?.name ?? '老街节日', er.x + fl.s(14), er.y + fl.s(54), er.w - fl.s(28));
-    ctx.fillStyle = '#6B4226';
-    ctx.font = `${fl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, active?.desc ?? '', er.x + fl.s(14), er.y + fl.s(74), er.w - fl.s(28));
-    ctx.fillStyle = '#8C6239';
-    ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(
       ctx,
-      status ? `剩 ${status.daysRemaining} 天 · 3 天轮换` : '3 天轮换',
-      er.x + fl.s(14),
-      er.y + fl.s(94),
-      er.w - fl.s(28)
+      `${cityZone.name} · ${cityTierProf.tierName} (${cityTierProf.goalDeliveries}单)`,
+      cr.x + fl.s(14),
+      cr.y + fl.s(45),
+      cr.w - fl.s(28)
     );
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `${fl.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `特产：${cityZone.specialtyDesc}`,
+      cr.x + fl.s(14),
+      cr.y + fl.s(62)
+    );
+    ctx.fillStyle = cityZone.color;
+    ctx.font = `bold ${fl.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const streakInfo =
+      this.cityLeagueBestStreak > 0
+        ? `连胜${this.cityLeagueStreak}/${this.cityLeagueBestStreak}场 · 最高¥${this.cityLeagueBest}`
+        : `通关+${cityTierProf.rewardCoins}币/+${cityTierProf.rewardContrib}贡献`;
+    ResourceManager.drawText(
+      ctx,
+      `称号「${cityTitle.title}」· ${streakInfo}`,
+      cr.x + fl.s(14),
+      cr.y + fl.s(78)
+    );
+    ResourceManager.drawCandyButton(
+      ctx,
+      fl.cityCta.x,
+      fl.cityCta.y,
+      fl.cityCta.w,
+      fl.cityCta.h,
+      `出战${cityZone.platePrefix}·${cityTierProf.tierName} (${cityTierProf.timeLimitSec}秒)`,
+      'gold',
+      fl.font(12, 10),
+      false
+    );
+
+    // 2. Festival Event Card (本期活动)
+    const er = fl.eventRect;
+    ResourceManager.drawCreamPanel(ctx, er.x, er.y, er.w, er.h, fl.s(13));
+    drawChip(er.x + fl.s(12), er.y + fl.s(10), '本期活动', '#FEF08A', '#B45309');
+    if (status) {
+      ctx.fillStyle = '#8C6239';
+      ctx.font = `bold ${fl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        `剩 ${status.daysRemaining} 天 · 3天轮换`,
+        er.x + er.w - fl.s(14),
+        er.y + fl.s(19)
+      );
+    }
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${fl.font(15.5, 12.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ResourceManager.drawText(ctx, active?.name ?? '老街节日', er.x + fl.s(14), er.y + fl.s(45), er.w - fl.s(28));
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `${fl.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, active?.desc ?? '', er.x + fl.s(14), er.y + fl.s(62), er.w - fl.s(28));
     if (active) {
       const fProg = this.getFestivalUnlockProgress(active.id);
       const hasTower = TOWER_SKINS.some((t) => t.festivalId === active.id);
@@ -27307,7 +29985,7 @@ export class GameCore {
           : `累计通关 ${fProg.clears} 场 · 最高 ${fProg.bestStars > 0 ? `${fProg.bestStars}★` : '待首通'}`;
       ctx.fillStyle = '#B45309';
       ctx.font = `bold ${fl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, progLine, er.x + fl.s(14), er.y + fl.s(112), er.w - fl.s(28));
+      ResourceManager.drawText(ctx, progLine, er.x + fl.s(14), er.y + fl.s(78), er.w - fl.s(28));
     }
     ResourceManager.drawCandyButton(
       ctx,
@@ -27317,33 +29995,38 @@ export class GameCore {
       fl.eventCta.h,
       active ? '开始本期活动 · 120秒' : '暂无活动',
       active ? 'gold' : 'cream',
-      fl.font(13, 11),
+      fl.font(12, 10),
       false
     );
 
+    // 3. Endless Run Card (无尽冲分)
     const xr = fl.endlessRect;
-    ResourceManager.drawCreamPanel(ctx, xr.x, xr.y, xr.w, xr.h, fl.s(14));
-    drawChip(xr.x + fl.s(12), xr.y + fl.s(12), '无尽冲分', '#EDE9FE', '#6D28D9');
-    ctx.fillStyle = INK;
-    ctx.font = `900 ${fl.font(19, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'left';
-    ResourceManager.drawText(ctx, '老街连送冲分', xr.x + fl.s(14), xr.y + fl.s(54), xr.w - fl.s(28));
-    ctx.fillStyle = '#6B4226';
-    ctx.font = `${fl.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, '180 秒 · 不限单量 · 时间随送达增加', xr.x + fl.s(14), xr.y + fl.s(74), xr.w - fl.s(28));
+    ResourceManager.drawCreamPanel(ctx, xr.x, xr.y, xr.w, xr.h, fl.s(13));
+    drawChip(xr.x + fl.s(12), xr.y + fl.s(10), '无尽冲分', '#EDE9FE', '#6D28D9');
     const best = platform.loadData<number>('endlessBest', 0);
     ctx.fillStyle = '#15803D';
-    ctx.font = `bold ${fl.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, `个人最佳 ¥${best}`, xr.x + fl.s(14), xr.y + fl.s(94), xr.w - fl.s(28));
+    ctx.font = `bold ${fl.font(8.8, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, `最佳 ¥${best}`, xr.x + xr.w - fl.s(14), xr.y + fl.s(19));
+
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${fl.font(15.5, 12.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ResourceManager.drawText(ctx, '老街连送冲分', xr.x + fl.s(14), xr.y + fl.s(45), xr.w - fl.s(28));
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `${fl.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, '180 秒 · 不限单量 · 时间随送达增加', xr.x + fl.s(14), xr.y + fl.s(62), xr.w - fl.s(28));
     const endlessPct = leaderboard.challengePercentiles.endless;
     const endlessPctLine = endlessPct
       ? endlessPct.total >= 20 && endlessPct.percentile !== null
         ? `全服超过 ${endlessPct.percentile}% 的骑手`
         : '新榜期 · 跑一局就能留下名字'
-      : '全服榜未连接';
+      : '全服榜未连接 · 本地记录实时保存';
     ctx.fillStyle = '#B45309';
     ctx.font = `bold ${fl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, endlessPctLine, xr.x + fl.s(14), xr.y + fl.s(112), xr.w - fl.s(28));
+    ResourceManager.drawText(ctx, endlessPctLine, xr.x + fl.s(14), xr.y + fl.s(78), xr.w - fl.s(28));
     ResourceManager.drawCandyButton(
       ctx,
       fl.endlessCta.x,
@@ -27352,17 +30035,27 @@ export class GameCore {
       fl.endlessCta.h,
       '开始无尽冲分 · 180秒',
       'green',
-      fl.font(13, 11),
+      fl.font(12, 10),
       false
     );
 
     ctx.fillStyle = '#A8835A';
     ctx.font = `${fl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ResourceManager.drawText(ctx, '活动每 3 天轮换 · 无尽累计最高分', fl.cx, fl.noteY, fl.stageWidth - fl.s(36));
+    ResourceManager.drawText(
+      ctx,
+      '城市赛贡献可晋升战区称号 · 活动每3天轮换',
+      fl.cx,
+      fl.noteY,
+      fl.stageWidth - fl.s(36)
+    );
   }
 
   private handleFestivalSelectTap(x: number, y: number): void {
+    if (this.showCityPickerModal) {
+      this.handleCityPickerModalTap(x, y);
+      return;
+    }
     const fl = this.getFestivalLayout();
     if (
       x >= fl.backRect.x &&
@@ -27372,6 +30065,26 @@ export class GameCore {
     ) {
       this.state = 'LOBBY';
       platform.playSound('tap');
+      return;
+    }
+    if (
+      x >= fl.citySwitchRect.x - fl.s(2) &&
+      x <= fl.citySwitchRect.x + fl.citySwitchRect.w + fl.s(2) &&
+      y >= fl.citySwitchRect.y - fl.s(2) &&
+      y <= fl.citySwitchRect.y + fl.citySwitchRect.h + fl.s(2)
+    ) {
+      this.pendingCitySwitchId = null;
+      this.showCityPickerModal = true;
+      platform.playSound('tap');
+      return;
+    }
+    if (
+      x >= fl.cityCta.x &&
+      x <= fl.cityCta.x + fl.cityCta.w &&
+      y >= fl.cityCta.y &&
+      y <= fl.cityCta.y + fl.cityCta.h
+    ) {
+      this.enterCityChallenge();
       return;
     }
     if (

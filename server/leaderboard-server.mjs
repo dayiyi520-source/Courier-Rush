@@ -24,7 +24,8 @@ const festivalFile = path.join(dataDir, 'festivals.json');
 const challengeFile = path.join(dataDir, 'challenges.json');
 const TABS = new Set(['earnings', 'tower', 'single', 'clean', 'intact']);
 const FESTIVALS = new Set(['spring_festival', 'mid_autumn', 'double_eleven', 'rainy_tarp', 'winter_warm']);
-const CHALLENGE_MODES = new Set(['daily', 'endless']);
+const CHALLENGE_MODES = new Set(['daily', 'endless', 'city']);
+const CITY_IDS = ['sh', 'bj', 'gz', 'sz', 'cd', 'cq', 'hz', 'wh'];
 
 fs.mkdirSync(dataDir, { recursive: true });
 
@@ -69,7 +70,7 @@ function loadChallenges() {
   try {
     return JSON.parse(fs.readFileSync(challengeFile, 'utf8'));
   } catch {
-    return { daily: {}, endless: {} };
+    return { daily: {}, endless: {}, city: {} };
   }
 }
 
@@ -113,6 +114,47 @@ app.get('/api/leaderboard', (req, res) => {
   res.json({ date, tab, entries });
 });
 
+app.get('/api/city/leaderboard', (_req, res) => {
+  const date = todayKey();
+  const data = load();
+  const day = data[date] || {};
+  const cityBuckets = {};
+  for (const cid of CITY_IDS) {
+    cityBuckets[cid] = {
+      cityId: cid,
+      score: 0,
+      riders: 0,
+      topRider: '',
+      topScore: 0,
+      topStreak: 0,
+    };
+  }
+  for (const entry of Object.values(day)) {
+    const cid = CITY_IDS.includes(entry.cityId) ? entry.cityId : 'sh';
+    const bucket = cityBuckets[cid];
+    const cityBest = Number(entry.cityBestScore ?? 0);
+    const bestStreak = Number(entry.cityBestStreak ?? 0);
+    const riderScore =
+      Number(entry.earnings ?? 0) +
+      Number(entry.tower ?? 0) * 60 +
+      cityBest +
+      bestStreak * 120;
+    bucket.score += riderScore;
+    bucket.riders += 1;
+    if (bestStreak > bucket.topStreak) {
+      bucket.topStreak = bestStreak;
+    }
+    if (riderScore > bucket.topScore) {
+      bucket.topScore = riderScore;
+      bucket.topRider = entry.name || '老街骑手';
+    }
+  }
+  const entries = Object.values(cityBuckets)
+    .sort((a, b) => b.score - a.score)
+    .map((item, idx) => ({ ...item, rank: idx + 1 }));
+  res.json({ date, entries });
+});
+
 app.get('/api/percentile', (req, res) => {
   const tab = String(req.query.tab || 'earnings');
   if (!TABS.has(tab)) return res.status(400).json({ error: 'invalid tab' });
@@ -142,6 +184,7 @@ app.post('/api/leaderboard/submit', (req, res) => {
   const playerId = String(body.playerId || '').slice(0, 64);
   if (!playerId) return res.status(400).json({ error: 'playerId required' });
   const name = String(body.name || '匿名骑手').slice(0, 16).replace(/[<>&]/g, '');
+  const cityId = CITY_IDS.includes(String(body.cityId || '')) ? String(body.cityId) : 'sh';
   const date = todayKey();
   const data = load();
   const day = data[date] || {};
@@ -150,6 +193,7 @@ app.post('/api/leaderboard/submit', (req, res) => {
   const entry = {
     playerId,
     name,
+    cityId,
     level: clampNumber(body.level ?? 1, 1, 99),
     title: String(body.title || '实习小骑手').slice(0, 24),
     earnings: Math.max(prev.earnings ?? 0, clampNumber(body.earnings ?? 0, 0, 1000000)),
@@ -158,6 +202,9 @@ app.post('/api/leaderboard/submit', (req, res) => {
     clean: Math.max(prev.clean ?? 0, clampNumber(body.clean ?? 0, 0, 10000)),
     intact: Math.max(prev.intact ?? 0, clampNumber(body.intact ?? 0, 0, 10000)),
     badge: Math.max(prev.badge ?? 0, clampNumber(body.badge ?? 0, 0, 3)),
+    cityBestScore: Math.max(prev.cityBestScore ?? 0, clampNumber(body.cityBestScore ?? 0, 0, 1000000)),
+    cityStreak: clampNumber(body.cityStreak ?? prev.cityStreak ?? 0, 0, 999),
+    cityBestStreak: Math.max(prev.cityBestStreak ?? 0, clampNumber(body.cityBestStreak ?? 0, 0, 999)),
     updatedAt: Date.now(),
   };
   day[playerId] = entry;
@@ -218,7 +265,7 @@ app.get('/api/challenge/leaderboard', (req, res) => {
   const limit = clampNumber(req.query.limit ?? 20, 1, 50);
   const date = todayKey();
   const all = loadChallenges();
-  const board = mode === 'daily' ? all.daily?.[date] || {} : all.endless || {};
+  const board = mode === 'daily' || mode === 'city' ? all[mode]?.[date] || {} : all.endless || {};
   const entries = Object.values(board)
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || (a.updatedAt ?? 0) - (b.updatedAt ?? 0))
     .slice(0, limit)
@@ -230,8 +277,9 @@ app.get('/api/challenge/percentile', (req, res) => {
   const mode = String(req.query.mode || 'endless');
   if (!CHALLENGE_MODES.has(mode)) return res.status(400).json({ error: 'invalid mode' });
   const score = clampNumber(req.query.score ?? 0, 0, 1000000);
+  const date = todayKey();
   const data = loadChallenges();
-  const board = data[mode] || {};
+  const board = mode === 'daily' || mode === 'city' ? data[mode]?.[date] || {} : data[mode] || {};
   const values = Object.values(board).map((entry) => Number(entry.score ?? 0));
   const total = values.length;
   if (total === 0) {
@@ -254,27 +302,41 @@ app.post('/api/challenge/submit', (req, res) => {
   const playerId = String(body.playerId || '').slice(0, 64);
   if (!playerId) return res.status(400).json({ error: 'playerId required' });
   const name = String(body.name || '匿名骑手').slice(0, 16).replace(/[<>&]/g, '');
+  const cityId = CITY_IDS.includes(String(body.cityId || '')) ? String(body.cityId) : 'sh';
   const date = todayKey();
   const all = loadChallenges();
-  if (mode === 'daily') {
-    if (!all.daily) all.daily = {};
-    if (!all.daily[date]) all.daily[date] = {};
+  if (mode === 'daily' || mode === 'city') {
+    if (!all[mode]) all[mode] = {};
+    if (!all[mode][date]) all[mode][date] = {};
   } else if (!all.endless) {
     all.endless = {};
   }
-  const board = mode === 'daily' ? all.daily[date] : all.endless;
+  const board = mode === 'daily' || mode === 'city' ? all[mode][date] : all.endless;
   const prev = board[playerId] || {};
+  const nextStreak = clampNumber(body.streak ?? prev.streak ?? 0, 0, 999);
+  const nextBestStreak = Math.max(
+    prev.bestStreak ?? 0,
+    nextStreak,
+    clampNumber(body.bestStreak ?? 0, 0, 999)
+  );
   board[playerId] = {
     playerId,
     name,
+    cityId,
     level: clampNumber(body.level ?? 1, 1, 99),
     title: String(body.title || '实习小骑手').slice(0, 24),
     score: Math.max(prev.score ?? 0, clampNumber(body.score ?? 0, 0, 1000000)),
+    streak: nextStreak,
+    bestStreak: nextBestStreak,
+    tier: clampNumber(body.tier ?? prev.tier ?? 1, 1, 3),
     updatedAt: Date.now(),
   };
   saveChallenges(all);
   const sorted = Object.values(board).sort(
-    (a, b) => (b.score ?? 0) - (a.score ?? 0) || (a.updatedAt ?? 0) - (b.updatedAt ?? 0)
+    (a, b) =>
+      (b.score ?? 0) - (a.score ?? 0) ||
+      (b.bestStreak ?? 0) - (a.bestStreak ?? 0) ||
+      (a.updatedAt ?? 0) - (b.updatedAt ?? 0)
   );
   const rank = sorted.findIndex((e) => e.playerId === playerId) + 1;
   res.json({ ok: true, mode, date, rank, entry: board[playerId] });

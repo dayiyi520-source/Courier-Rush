@@ -8,7 +8,7 @@
 import { platform } from './PlatformAdapter';
 
 export type LeaderboardTab = 'earnings' | 'tower' | 'single' | 'clean' | 'intact';
-export type ChallengeMode = 'daily' | 'endless';
+export type ChallengeMode = 'daily' | 'endless' | 'city';
 export type LeaderboardStatus = 'idle' | 'loading' | 'online' | 'offline';
 
 export interface LeaderboardEntry {
@@ -16,15 +16,29 @@ export interface LeaderboardEntry {
   name: string;
   level: number;
   title: string;
+  cityId?: string;
   earnings: number;
   tower: number;
   single: number;
   clean: number;
   intact: number;
   badge?: number;
+  cityBestScore?: number;
+  cityStreak?: number;
+  cityBestStreak?: number;
   updatedAt?: number;
   rank?: number;
   isPlayer?: boolean;
+}
+
+export interface CityStandingEntry {
+  cityId: string;
+  score: number;
+  riders: number;
+  topRider?: string;
+  topScore?: number;
+  topStreak?: number;
+  rank?: number;
 }
 
 export interface FestivalEntry {
@@ -32,6 +46,7 @@ export interface FestivalEntry {
   name: string;
   level: number;
   title: string;
+  cityId?: string;
   score: number;
   rank?: number;
   isPlayer?: boolean;
@@ -42,7 +57,11 @@ export interface ChallengeEntry {
   name: string;
   level: number;
   title: string;
+  cityId?: string;
   score: number;
+  streak?: number;
+  bestStreak?: number;
+  tier?: number;
   rank?: number;
   isPlayer?: boolean;
 }
@@ -63,7 +82,11 @@ export interface LeaderboardRun {
   intact: number;
   level: number;
   title: string;
+  cityId?: string;
   badge?: number;
+  cityBestScore?: number;
+  cityStreak?: number;
+  cityBestStreak?: number;
 }
 
 export const DEFAULT_LEADERBOARD_API_URL = 'http://127.0.0.1:8787';
@@ -88,12 +111,16 @@ class LeaderboardService {
   public challengeBoards: Record<ChallengeMode, ChallengeEntry[]> = {
     daily: [],
     endless: [],
+    city: [],
   };
   public challengeStatuses: Record<ChallengeMode, LeaderboardStatus> = {
     daily: 'idle',
     endless: 'idle',
+    city: 'idle',
   };
   public challengeLastError: string = '';
+  public cityStandings: CityStandingEntry[] = [];
+  public cityStandingsStatus: LeaderboardStatus = 'idle';
   /** Global percentile for the endless board (no friend graph needed). */
   public challengePercentiles: Partial<
     Record<ChallengeMode, { total: number; rank: number | null; percentile: number | null }>
@@ -267,12 +294,16 @@ class LeaderboardService {
       name: this.alias,
       level: run.level,
       title: run.title,
+      cityId: run.cityId ?? 'sh',
       earnings: run.earnings,
       tower: run.tower,
       single: run.single,
       clean: run.clean,
       intact: run.intact,
       badge: run.badge ?? 0,
+      cityBestScore: run.cityBestScore ?? 0,
+      cityStreak: run.cityStreak ?? 0,
+      cityBestStreak: run.cityBestStreak ?? 0,
     };
     const result = await platform.postJson<{ ok?: boolean }>(
       `${this.apiUrl.replace(/\/$/, '')}/api/leaderboard/submit`,
@@ -284,6 +315,27 @@ class LeaderboardService {
       return;
     }
     platform.saveData('leaderboardPending', null);
+  }
+
+  public async refreshCityStandings(): Promise<void> {
+    if (!this.apiUrl) {
+      this.cityStandingsStatus = 'offline';
+      this.cityStandings = [];
+      return;
+    }
+    this.cityStandingsStatus = 'loading';
+    const data = await platform.getJson<{ entries?: CityStandingEntry[] }>(
+      `${this.apiUrl.replace(/\/$/, '')}/api/city/leaderboard`
+    );
+    if (data && Array.isArray(data.entries)) {
+      this.cityStandings = data.entries;
+      this.cityStandingsStatus = 'online';
+      platform.saveData('cityStandingsCache', { entries: this.cityStandings });
+    } else {
+      const cached = platform.loadData<{ entries?: CityStandingEntry[] }>('cityStandingsCache', {});
+      this.cityStandings = Array.isArray(cached.entries) ? cached.entries : [];
+      this.cityStandingsStatus = 'offline';
+    }
   }
 
   public async flushPending(): Promise<void> {
@@ -339,7 +391,9 @@ class LeaderboardService {
     mode: ChallengeMode,
     score: number,
     level: number,
-    title: string
+    title: string,
+    cityId?: string,
+    extra?: { streak?: number; bestStreak?: number; tier?: number }
   ): Promise<void> {
     if (!this.apiUrl || score <= 0) return;
     void platform.postJson<{ ok?: boolean }>(
@@ -350,7 +404,11 @@ class LeaderboardService {
         name: this.alias,
         level,
         title,
+        cityId: cityId ?? 'sh',
         score,
+        streak: extra?.streak ?? 0,
+        bestStreak: extra?.bestStreak ?? 0,
+        tier: extra?.tier ?? 1,
       }
     );
   }

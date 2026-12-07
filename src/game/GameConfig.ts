@@ -498,6 +498,37 @@ export interface NeighborStoryChapter {
   unboxOutcome: 'delight' | 'cat_hijack' | 'oops';
 }
 
+export interface NeighborFeedbackEntry {
+  parcelName: string;
+  parcelType: ParcelType;
+  mood: 'love' | 'ok' | 'bad';
+  note: string;
+  day: string;
+}
+
+export interface NeighborSpecialRequest {
+  title: string;
+  parcelType: ParcelType;
+  parcelName: string;
+  urgency: ParcelUrgency;
+  rewardCoins: number;
+  badgeTitle: string;
+  streakTarget: number;
+  questLine: string;
+  questUnboxLine: string;
+}
+
+export interface NeighborPreferenceConfig {
+  /** Parcel types that satisfy this neighbor's route preference and advance their streak. */
+  preferredTypes: ParcelType[];
+  /** Short category label shown in Pickup & Codex (e.g., 健身长件, 冰饮续命). */
+  prefLabel: string;
+  lovedFeedback: string[];
+  neutralFeedback: string[];
+  damagedFeedback: string[];
+  specialRequest: NeighborSpecialRequest;
+}
+
 export interface NeighborProfile {
   id: NeighborId;
   name: string;
@@ -521,6 +552,18 @@ export interface NeighborProfile {
   /** Daily familiarity cap bookkeeping. */
   familiarityDay?: string;
   familiarityToday?: number;
+  /** Neighbor satisfaction score (0-100, starts at 50). Driven by parcel-type preference & intact delivery. */
+  satisfaction?: number;
+  /** Consecutive intact deliveries matching this neighbor's preferred parcel type(s). */
+  prefStreak?: number;
+  /** Recent delivery feedback entries (up to 5) shown in Codex. */
+  feedbackLog?: NeighborFeedbackEntry[];
+  /** Permanently unlocked once prefStreak reaches streakTarget; refreshes daily for collection. */
+  specialQuestUnlocked?: boolean;
+  /** Calendar YYYY-MM-DD when today's Special Request Quest was completed. */
+  specialQuestDay?: string;
+  /** Lifetime completions of this neighbor's Special Request Quest. */
+  specialQuestDoneCount?: number;
 }
 
 /** First level at which each neighbor can appear as a delivery destination. */
@@ -568,6 +611,291 @@ export const SPECIAL_ORDERS: Record<NeighborId, { type: ParcelType; urgency: Par
   station_attendant: { type: 'long', urgency: 'priority' },
   porter: { type: 'fan', urgency: 'express' },
 };
+
+export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceConfig> = {
+  programmer: {
+    preferredTypes: ['fresh'],
+    prefLabel: '冰饮生鲜',
+    lovedFeedback: ['冰度刚好，写代码瞬间提神！', '续命冰饮准点到，这波必须五星！'],
+    neutralFeedback: ['收到了，下次能顺带点冰饮就更棒了~', '件没问题，但更想喝口冰咖啡续命。'],
+    damagedFeedback: ['洒键盘旁边了…下次过坎稳一点啊！'],
+    specialRequest: {
+      title: '深夜版本续命箱',
+      parcelType: 'fresh',
+      parcelName: '双倍冰美式箱',
+      urgency: 'express',
+      rewardCoins: 180,
+      badgeTitle: '深夜续命官',
+      streakTarget: 3,
+      questLine: '全组都在等这箱冰美式上线，就信你了！',
+      questUnboxLine: '冰块还在咔咔响！全组起立为你鼓掌！',
+    },
+  },
+  mask_girl: {
+    preferredTypes: ['fragile'],
+    prefLabel: '甜品鲜花',
+    lovedFeedback: ['奶油和花瓣都完好无损，太贴心啦！', '每次送易碎品都这么稳，好评拉满！'],
+    neutralFeedback: ['收到啦~不过我平时更爱点甜品和鲜花。', '包裹不错，下次帮我带盒草莓蛋糕呀！'],
+    damagedFeedback: ['呜呜蹭花啦…易碎件一定要放顶层护好！'],
+    specialRequest: {
+      title: '限定草莓塔特送',
+      parcelType: 'fragile',
+      parcelName: '限定草莓塔',
+      urgency: 'express',
+      rewardCoins: 190,
+      badgeTitle: '护花甜品师',
+      streakTarget: 3,
+      questLine: '闺蜜聚会压轴甜品，拜托稳稳护送到！',
+      questUnboxLine: '丝毫不差！连糖霜都没抖落一粒！',
+    },
+  },
+  grandpa: {
+    preferredTypes: ['normal'],
+    prefLabel: '棋社急件',
+    lovedFeedback: ['送件利索又准时，比巷口信鸽还快！', '文件药盒干干爽爽，大爷记住你啦！'],
+    neutralFeedback: ['收下喽，不过老头子最常收的还是文件药盒。', '行嘞，下回有棋社信件优先给我送！'],
+    damagedFeedback: ['哎哟边角磕皱了，急件可得慢过坑！'],
+    specialRequest: {
+      title: '棋社决赛秘件',
+      parcelType: 'normal',
+      parcelName: '檀木象棋礼盒',
+      urgency: 'priority',
+      rewardCoins: 180,
+      badgeTitle: '凉亭信赖骑手',
+      streakTarget: 3,
+      questLine: '今儿棋社总决赛，这副珍藏棋就交给你送！',
+      questUnboxLine: '八哥都跟着鼓掌：好小伙，稳当！',
+    },
+  },
+  coach: {
+    preferredTypes: ['long'],
+    prefLabel: '健身器材/长件',
+    lovedFeedback: ['大件长器材都能稳稳扛来，核心够硬！', '这批铁馆长件太及时了，练完加练两组！'],
+    neutralFeedback: ['谢了小哥！下回有健身器材和长件尽管往铁馆送！', '收到了，铁馆最缺的还是长件器材！'],
+    damagedFeedback: ['器材刮漆了！窄巷侧挂得当心点啊兄弟！'],
+    specialRequest: {
+      title: '铁馆器材特送',
+      parcelType: 'long',
+      parcelName: '健身杠铃套件',
+      urgency: 'express',
+      rewardCoins: 200,
+      badgeTitle: '铁馆特约力士',
+      streakTarget: 3,
+      questLine: '新到的定制杠铃杆，全街只有你车架扛得住！',
+      questUnboxLine: '教练单手扛杆：稳得像磐石，铁馆封你MVP！',
+    },
+  },
+  auntie_lin: {
+    preferredTypes: ['fan', 'fresh'],
+    prefLabel: '厨电生鲜',
+    lovedFeedback: ['姨的铺子就缺这种好家电和新鲜食材！', '送得又快又稳，来拿个刚出笼的大肉包！'],
+    neutralFeedback: ['谢谢小伙子，铺子里平时最常买的是家电和生鲜。', '收到啦，下回生鲜厨电优先给姨留着！'],
+    damagedFeedback: ['哎呀摔松动了，重件可得放低垫底呀！'],
+    specialRequest: {
+      title: '早市黄金蒸屉单',
+      parcelType: 'fan',
+      parcelName: '商用蒸锅家电',
+      urgency: 'priority',
+      rewardCoins: 210,
+      badgeTitle: '老街暖胃搭档',
+      streakTarget: 3,
+      questLine: '早市加开新灶台，这台新厨电全指望你啦！',
+      questUnboxLine: '通电一试热气腾腾，林姨塞你一兜热包子！',
+    },
+  },
+  cat_cafe: {
+    preferredTypes: ['fragile', 'fresh'],
+    prefLabel: '猫咖鲜食/易碎',
+    lovedFeedback: ['罐头和猫薄荷盆栽完好无损，胖橘蹭你腿啦！', '送得这么温柔，全店小猫都给你点赞！'],
+    neutralFeedback: ['谢谢骑手~不过小猫们最期待鲜奶和花盆呢。', '收到了，下次多给我们送鲜食和易碎摆件呀！'],
+    damagedFeedback: ['猫爬架玻璃件裂了点…下回轻点刹车哦！'],
+    specialRequest: {
+      title: '胖橘生日罐头塔',
+      parcelType: 'fragile',
+      parcelName: '猫咪水晶礼盒',
+      urgency: 'priority',
+      rewardCoins: 210,
+      badgeTitle: '猫盟金牌骑士',
+      streakTarget: 3,
+      questLine: '胖橘今天过生日，这盒易碎礼盒千万稳住！',
+      questUnboxLine: '胖橘端坐开箱，赐你一枚金色肉垫印章！',
+    },
+  },
+  skater_boy: {
+    preferredTypes: ['long'],
+    prefLabel: '滑板长件潮玩',
+    lovedFeedback: ['长件板面一点没磕，压弯技术比我还帅！', '这单长件送到位，街头兄弟全服你！'],
+    neutralFeedback: ['谢啦老哥，不过我最爱收的还是长件潮玩！', '行！下回吉他长件记得直接甩我这儿！'],
+    damagedFeedback: ['板面边角蹭到了，过窄巷记得收着点！'],
+    specialRequest: {
+      title: '街头赛限定板面',
+      parcelType: 'long',
+      parcelName: '涂鸦定制滑板',
+      urgency: 'express',
+      rewardCoins: 220,
+      badgeTitle: '追风领航拍档',
+      streakTarget: 3,
+      questLine: '滑板决赛马上开场，限定长板全靠你飙过来！',
+      questUnboxLine: '阿亮当场腾空炫技：老哥太顶了！',
+    },
+  },
+  office_lady: {
+    preferredTypes: ['fresh'],
+    prefLabel: '下午茶冷链',
+    lovedFeedback: ['冰饮还挂着水珠，整层同事都夸你专业！', '准时又冰爽，双子塔最佳骑手非你莫属！'],
+    neutralFeedback: ['收到啦，下午茶时段还是最需要冰饮冷链哦。', '不错，下次奶茶咖啡单继续找你！'],
+    damagedFeedback: ['杯盖有点漏啦，颠簸路段记得降速！'],
+    specialRequest: {
+      title: '双子塔团建冰饮',
+      parcelType: 'fresh',
+      parcelName: '全组冰饮礼箱',
+      urgency: 'express',
+      rewardCoins: 230,
+      badgeTitle: 'CBD首席茶官',
+      streakTarget: 3,
+      questLine: '签约庆功下午茶，28楼全员等你冰爽送达！',
+      questUnboxLine: '全层欢呼！Vivi直接发了双倍庆功红包！',
+    },
+  },
+  fishmonger: {
+    preferredTypes: ['fresh'],
+    prefLabel: '码头冰鲜',
+    lovedFeedback: ['冷气足得冒泡，陈叔卖了二十年鱼就服你！', '冰鲜准时抢鲜到摊，今晚鱼汤管够！'],
+    neutralFeedback: ['收下了，码头摊位最要紧的还是冰鲜冷链！', '中！下回鲜奶冰鲜优先往江边送！'],
+    damagedFeedback: ['化水可不行，冰鲜得放顶层先送才稳！'],
+    specialRequest: {
+      title: '早市头茬冰鲜箱',
+      parcelType: 'fresh',
+      parcelName: '码头特级冰鲜',
+      urgency: 'express',
+      rewardCoins: 240,
+      badgeTitle: '码头抢鲜达人',
+      streakTarget: 3,
+      questLine: '头班渔船刚上岸的冰鲜，赶在开市前稳送到！',
+      questUnboxLine: '掀箱冰雾四散，整条码头都竖大拇指！',
+    },
+  },
+  dockworker: {
+    preferredTypes: ['normal', 'fan'],
+    prefLabel: '泊位单据/设备',
+    lovedFeedback: ['单据设备干爽准时，靠泊调度一点不耽误！', '江风这么大你还能稳送，真硬汉！'],
+    neutralFeedback: ['收到！泊位平时最常等的是报关文件和设备。', '妥了，下回文件重件继续靠你！'],
+    damagedFeedback: ['被江风晃磕着了，大风天绑带用起来！'],
+    specialRequest: {
+      title: '靠泊紧急调度箱',
+      parcelType: 'normal',
+      parcelName: '港务加急密件',
+      urgency: 'priority',
+      rewardCoins: 240,
+      badgeTitle: '泊位铁血信使',
+      streakTarget: 3,
+      questLine: '万吨货轮马上靠岸，这批港务密件不能误点！',
+      questUnboxLine: '汽笛长鸣！阿海把信号徽章别在你车头！',
+    },
+  },
+  tower_guard: {
+    preferredTypes: ['normal'],
+    prefLabel: '大堂证件文件',
+    lovedFeedback: ['证件文件整齐干爽，大堂签收效率第一！', '有你在，全楼访客急件从没出过岔子！'],
+    neutralFeedback: ['收到了，大堂前台最常收的还是文件证件。', 'OK！下次加急文件直接递我前台就行！'],
+    damagedFeedback: ['文件袋有点折痕，下次别压在重件底下！'],
+    specialRequest: {
+      title: '双子塔VIP通行证',
+      parcelType: 'normal',
+      parcelName: '贵宾门禁密盒',
+      urgency: 'priority',
+      rewardCoins: 230,
+      badgeTitle: '双子塔绿通骑手',
+      streakTarget: 3,
+      questLine: '高管峰会门禁卡，麻烦亲自送到大堂前台！',
+      questUnboxLine: '小周刷卡亮绿灯：以后进塔免登记！',
+    },
+  },
+  esports_manager: {
+    preferredTypes: ['fresh'],
+    prefLabel: '开黑冰饮',
+    lovedFeedback: ['冰饮到位，今晚五连胜稳了！五星走起！', '这速度比我网速还快，全馆玩家给你刷火箭！'],
+    neutralFeedback: ['谢啦兄弟，开黑夜还是冰奶茶最香！', '收到了，下次多带冰饮冲一波连胜！'],
+    damagedFeedback: ['洒了一点点，别急转弯把冰饮甩翻啦！'],
+    specialRequest: {
+      title: '决赛夜冰饮补给',
+      parcelType: 'fresh',
+      parcelName: '战队能量冰箱',
+      urgency: 'express',
+      rewardCoins: 240,
+      badgeTitle: '电竞神速辅助',
+      streakTarget: 3,
+      questLine: '赛点局全队渴疯了，这箱冰饮就是MVP助攻！',
+      questUnboxLine: '全馆欢呼GG！阿凯给你颁了黄金辅助章！',
+    },
+  },
+  drone_pilot: {
+    preferredTypes: ['normal', 'long'],
+    prefLabel: '航电件/长配件',
+    lovedFeedback: ['精密零件和机身长件分毫未损，空地绝配！', '地面交付比我无人机还准点，服气！'],
+    neutralFeedback: ['收到，天桥机位最缺的是文件零件和长配件。', '谢了，下回有航电长件优先派给我！'],
+    damagedFeedback: ['配件轻微震到了，颠簸路减速会更稳！'],
+    specialRequest: {
+      title: '天桥空投核心件',
+      parcelType: 'normal',
+      parcelName: '飞控精密模组',
+      urgency: 'express',
+      rewardCoins: 240,
+      badgeTitle: '空地联运指挥',
+      streakTarget: 3,
+      questLine: '新航线试飞核心模组，全靠你地面接力送到！',
+      questUnboxLine: '无人机腾空拉烟，空中画出五星好评！',
+    },
+  },
+  station_attendant: {
+    preferredTypes: ['long', 'normal'],
+    prefLabel: '站台标牌/急件',
+    lovedFeedback: ['掐点送达站台，比山城时刻表还准！', '长件站台牌稳稳落地，旅客都夸你！'],
+    neutralFeedback: ['收到喽，站台平时最紧要的是时刻文件与长标牌。', '妥当，下次站台长件急件继续找你！'],
+    damagedFeedback: ['坡道急刹蹭着了，进站提前减速最稳！'],
+    specialRequest: {
+      title: '山城站首班特件',
+      parcelType: 'long',
+      parcelName: '站台定制指示牌',
+      urgency: 'priority',
+      rewardCoins: 250,
+      badgeTitle: '山城准点标兵',
+      streakTarget: 3,
+      questLine: '列车进站前必须挂好新标牌，全靠你准点！',
+      questUnboxLine: '老周掐表：一秒不差！授予站台荣誉章！',
+    },
+  },
+  porter: {
+    preferredTypes: ['fan'],
+    prefLabel: '重型大件家电',
+    lovedFeedback: ['这么沉的家电塔都压得稳稳当当，真大力士！', '重件放底的本事一流，站台兄弟全服你！'],
+    neutralFeedback: ['收到！行李房最佩服的还是扛重件大电器的骑手！', '中！下回大件家电尽管装满送过来！'],
+    damagedFeedback: ['重件放太高摔晃啦，下次压低重心！'],
+    specialRequest: {
+      title: '山城重装货塔单',
+      parcelType: 'fan',
+      parcelName: '站台大功率冷风机',
+      urgency: 'express',
+      rewardCoins: 260,
+      badgeTitle: '山城货塔传奇',
+      streakTarget: 3,
+      questLine: '行李房暑天急需大冷风机，只有你压得住坡道！',
+      questUnboxLine: '阿力拍案叫绝：山城货塔王就是你！',
+    },
+  },
+};
+
+export function isParcelPreferredForNeighbor(neighborId: NeighborId, parcelType: ParcelType): boolean {
+  const cfg = NEIGHBOR_PREFERENCE_CONFIGS[neighborId];
+  return !!cfg && cfg.preferredTypes.includes(parcelType);
+}
+
+export function getSatisfactionTier(score: number): { label: string; color: string; tipBonus: number } {
+  if (score >= 90) return { label: '铁杆死忠', color: '#B45309', tipBonus: 40 };
+  if (score >= 70) return { label: '好评如潮', color: '#15803D', tipBonus: 25 };
+  if (score >= 45) return { label: '邻里满意', color: '#0369A1', tipBonus: 10 };
+  return { label: '尚待回暖', color: '#B91C1C', tipBonus: 0 };
+}
 
 export const FAMILIARITY_HEARTS = [3, 7, 12, 18, 25];
 
@@ -1580,6 +1908,21 @@ export interface LevelMechanics {
   lifoTower?: boolean;
 }
 
+export type LightTerrainKind = 'height_bar' | 'narrow_alley';
+
+export interface LevelTerrainProfile {
+  /** Which cargo-geometry build-check terrain gates appear on this route. */
+  kinds: LightTerrainKind[];
+  /** Overhead clearance height in tower grid units (towers taller than this clip the bar). */
+  clearanceHeight: number;
+  /** Seconds after departure before the first terrain gate spawns. */
+  firstDelaySec: number;
+  /** Seconds between terrain gates. */
+  intervalSec: number;
+  /** Compact Chinese preview tag shown in Pickup & Packing screens. */
+  previewTag: string;
+}
+
 export interface LevelConfig {
   level: number;
   name: string;
@@ -1598,6 +1941,8 @@ export interface LevelConfig {
   traffic: LevelTrafficProfile;
   suddenEvent: SuddenEventProfile;
   mechanics: LevelMechanics;
+  /** Cargo-geometry light terrain checks (height bars & narrow alleys) feeding back into packing. */
+  terrain?: LevelTerrainProfile;
   tutorialSteps?: {
     pickup: string;
     packing: string;
@@ -2022,6 +2367,61 @@ export function getLevelConfig(level: number): LevelConfig {
   };
   const mechanics: LevelMechanics = { ...baseMechanics, ...(focus?.mechanics ?? {}) };
 
+  // Cargo-geometry light terrain checks (Lv.5+ only; Lv.1-4 tutorials stay pure)
+  let terrain: LevelTerrainProfile | undefined;
+  if (lv >= 5) {
+    let kinds: LightTerrainKind[] = ['height_bar'];
+    let clearanceHeight = 3;
+    if (lv === 5 || lv === 6) {
+      kinds = ['height_bar'];
+      clearanceHeight = 3;
+    } else if (lv === 7 || lv === 8 || lv === 10) {
+      kinds = ['narrow_alley'];
+      clearanceHeight = 4;
+    } else if (lv === 9 || lv === 12) {
+      kinds = ['height_bar', 'narrow_alley'];
+      clearanceHeight = 3;
+    } else if (lv === 11) {
+      kinds = ['height_bar'];
+      clearanceHeight = 3;
+    } else if (district === 'old_street') {
+      kinds = tier % 3 === 2 ? ['height_bar', 'narrow_alley'] : ['narrow_alley'];
+      clearanceHeight = 3;
+    } else if (district === 'cbd_night') {
+      kinds = tier % 3 === 2 ? ['height_bar', 'narrow_alley'] : ['height_bar'];
+      clearanceHeight = 3;
+    } else if (district === 'cyber_city') {
+      kinds = tier % 2 === 0 ? ['height_bar', 'narrow_alley'] : ['height_bar'];
+      clearanceHeight = 3;
+    } else if (district === 'river_dock') {
+      kinds = tier % 3 === 1 ? ['narrow_alley'] : ['height_bar'];
+      clearanceHeight = 3;
+    } else if (district === 'mountain_station') {
+      kinds = ['height_bar', 'narrow_alley'];
+      clearanceHeight = 3;
+    } else {
+      kinds = lv % 2 === 0 ? ['height_bar'] : ['narrow_alley'];
+      clearanceHeight = 3;
+    }
+
+    const hasHeight = kinds.includes('height_bar');
+    const hasAlley = kinds.includes('narrow_alley');
+    const previewTag =
+      hasHeight && hasAlley
+        ? `🚧限高${clearanceHeight}格 + 🧱窄巷`
+        : hasHeight
+          ? `🚧限高${clearanceHeight}格 · 压低塔高`
+          : '🧱窄巷路段 · 忌侧挂外探';
+
+    terrain = {
+      kinds,
+      clearanceHeight,
+      firstDelaySec: Math.max(3.8, 4.8 - tier * 0.1),
+      intervalSec: Math.max(7.8, 10.2 - tier * 0.24),
+      previewTag,
+    };
+  }
+
   return {
     level: lv,
     name:
@@ -2059,6 +2459,7 @@ export function getLevelConfig(level: number): LevelConfig {
       allowedKinds: ['dropped_box', 'darting_pet', 'temp_control'],
     },
     mechanics,
+    terrain,
     focusTip: focus?.tip,
   };
 }

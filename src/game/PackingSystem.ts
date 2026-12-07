@@ -43,6 +43,21 @@ export interface ParcelInstance {
   towerY?: number;
   /** Which vehicle/rack mount slot carried this parcel (used for side-specific rendering). */
   mountKind?: MountSlotId;
+  /** Specific mount slot instance id (e.g. bed_1 / bed_2 / side_left_1) for accurate lateral CoM. */
+  mountSlotId?: string;
+  /** Planned 1-based street delivery stop order assigned during Pickup (1 = earliest stop). */
+  stopOrder?: number;
+  /** 'route' = base route order (counts toward level completion); 'bonus' = extra recipient order (boosts earnings). */
+  orderRole?: 'route' | 'bonus';
+  /** Fixed non-codex recipient identity for 'bonus' extra-income parcels. */
+  extraRecipientId?: string;
+  extraRecipientName?: string;
+  extraRecipientRole?: string;
+  /** Daily Special Request Quest parcel unlocked by consecutive preference deliveries. */
+  isSpecialQuest?: boolean;
+  specialQuestNeighborId?: NeighborId;
+  specialQuestTitle?: string;
+  specialQuestRewardCoins?: number;
   rotated: boolean;
 }
 
@@ -81,6 +96,343 @@ export interface TowerSynergyConnection {
   color: RouteColor;
 }
 
+export interface ParcelMassProfile {
+  /** Effective mass in kg-equivalent units. */
+  mass: number;
+  /** Internal horizontal CoM offset from parcel geometric center (tower grid units). */
+  dx: number;
+  /** Internal vertical CoM offset from parcel geometric center (tower grid units). */
+  dy: number;
+  /** Dynamic cornering slosh / inertia multiplier (liquids & tall items amplify whip). */
+  sloshFactor: number;
+  /** Compact weight class label shown on packing HUD. */
+  weightLabel: string;
+  /** Distinct CoM point marker color. */
+  dotColor: string;
+}
+
+export interface RigPhysicsBalance {
+  cargoMass: number;
+  comX: number;
+  comY: number;
+  comNorm: number;
+  heightNorm: number;
+  inertiaFactor: number;
+  /** Centrifugal rollover load when turning LEFT (pushes cargo RIGHT). >=0.88 = uncontrollable. */
+  leftTurnLoad: number;
+  /** Centrifugal rollover load when turning RIGHT (pushes cargo LEFT). >=0.88 = uncontrollable. */
+  rightTurnLoad: number;
+  peakTurnLoad: number;
+  handlingScore: number;
+  handlingTier: 'planted' | 'sluggish' | 'unstable' | 'uncontrollable';
+  handlingLabel: string;
+  /** Steady-state chassis roll angle in radians (- = lean left, + = lean right). */
+  chassisTiltRad: number;
+  /** Steady-state chassis roll angle in degrees (1 decimal place). */
+  chassisTiltDeg: number;
+  /** Left suspension strut compression factor (0 = unloaded, 1 = heavy, >1 = bottomed out). */
+  leftSuspensionCompression: number;
+  /** Right suspension strut compression factor (0 = unloaded, 1 = heavy, >1 = bottomed out). */
+  rightSuspensionCompression: number;
+  /** Structured warning severity for uneven-load handling difficulty feedback. */
+  handlingWarningLevel: 'none' | 'mild' | 'high' | 'critical';
+  /** Actionable warning copy explaining handling difficulty and counterweight advice. */
+  handlingAdvice: string;
+}
+
+/**
+ * Computes a parcel's true physical mass and internal center-of-mass point.
+ * Heavy motors (fan) and acoustic bodies (long/guitar) have eccentric CoMs that
+ * shift laterally when rotated, creating genuine balance & counterweight puzzles.
+ */
+export function getParcelMassProfile(parcel: ParcelInstance): ParcelMassProfile {
+  const baseWeight = Math.max(0.4, parcel.weight ?? PARCEL_TEMPLATES[parcel.type]?.weight ?? 1);
+  switch (parcel.type) {
+    case 'fan': {
+      // Heavy motor base: low when upright, pulls strongly to left side when rotated sideways
+      const fx = parcel.rotated ? -0.22 : 0;
+      const fy = parcel.rotated ? 0 : -0.22;
+      return {
+        mass: Math.max(2.6, baseWeight),
+        dx: fx * parcel.w,
+        dy: fy * parcel.h,
+        sloshFactor: 1.08,
+        weightLabel: '重',
+        dotColor: '#DC2626',
+      };
+    }
+    case 'long': {
+      // Guitar / long parcel: weighted body at one end; lying flat creates eccentric leverage
+      const fx = parcel.rotated ? 0.24 : 0;
+      const fy = parcel.rotated ? 0 : -0.24;
+      return {
+        mass: Math.max(1.35, baseWeight),
+        dx: fx * parcel.w,
+        dy: fy * parcel.h,
+        sloshFactor: 1.14,
+        weightLabel: '偏',
+        dotColor: '#D97706',
+      };
+    }
+    case 'fragile':
+      return {
+        mass: Math.max(1.6, baseWeight),
+        dx: 0,
+        dy: 0.14 * parcel.h,
+        sloshFactor: 1.12,
+        weightLabel: '高',
+        dotColor: '#E11D48',
+      };
+    case 'fresh':
+      return {
+        mass: Math.max(1.05, baseWeight),
+        dx: 0,
+        dy: -0.10 * parcel.h,
+        sloshFactor: 1.28,
+        weightLabel: '液',
+        dotColor: '#0284C7',
+      };
+    default:
+      return {
+        mass: baseWeight,
+        dx: 0,
+        dy: 0,
+        sloshFactor: 1.0,
+        weightLabel: '轻',
+        dotColor: '#16A34A',
+      };
+  }
+}
+
+/**
+ * Pure 2D physics solver computing composite CoM, rotational inertia, and
+ * left/right centrifugal cornering balance for both Packing preview and live Driving.
+ */
+export function computeRigPhysicsBalance(
+  towerItems: { parcel: ParcelInstance; x: number; y: number }[],
+  mounts: { parcel: ParcelInstance; kind: MountSlotId; slotId?: string }[],
+  towerWidth: number,
+  towerHeightLimit: number,
+  chassisMass: number = 1.35,
+  preview?: { parcel: ParcelInstance; x: number; y: number },
+  strapBound: boolean = false
+): RigPhysicsBalance {
+  const halfW = Math.max(0.5, towerWidth / 2);
+  let cargoMass = 0;
+  let momentX = 0;
+  let momentY = 0;
+  let sloshWeightSum = 0;
+  const points: { x: number; y: number; m: number }[] = [];
+
+  const addTowerItem = (parcel: ParcelInstance, x: number, y: number) => {
+    const prof = getParcelMassProfile(parcel);
+    const px = x + prof.dx;
+    const py = Math.max(0.15, y + parcel.h * 0.5 + prof.dy);
+    cargoMass += prof.mass;
+    momentX += px * prof.mass;
+    momentY += py * prof.mass;
+    sloshWeightSum += prof.sloshFactor * prof.mass;
+    points.push({ x: px, y: py, m: prof.mass });
+  };
+
+  for (const item of towerItems) {
+    addTowerItem(item.parcel, item.x, item.y);
+  }
+  if (preview) {
+    addTowerItem(preview.parcel, preview.x, preview.y);
+  }
+
+  const sideArm = halfW + 0.58;
+  let bedFallbackIdx = 0;
+  for (const m of mounts) {
+    const prof = getParcelMassProfile(m.parcel);
+    if (m.kind === 'side_left' || m.kind === 'side_right') {
+      const effM = prof.mass * 0.78;
+      const px = m.kind === 'side_left' ? -sideArm : sideArm;
+      const py = 0.75;
+      cargoMass += effM;
+      momentX += px * effM;
+      momentY += py * effM;
+      sloshWeightSum += prof.sloshFactor * effM;
+      points.push({ x: px, y: py, m: effM });
+    } else if (m.kind === 'bed') {
+      // Cargo bed pockets sit left (bed_1, bed_3) and right (bed_2, bed_4) of the rear axle:
+      // balanced pairs cancel laterally and anchor low CoM; one-sided bed loads visibly tilt the chassis.
+      let bedIdx = bedFallbackIdx++;
+      if (m.slotId && m.slotId.startsWith('bed_')) {
+        const parsed = parseInt(m.slotId.slice(4), 10);
+        if (!Number.isNaN(parsed) && parsed >= 1) bedIdx = parsed - 1;
+      }
+      const isLeftBed = bedIdx % 2 === 0;
+      const bedRow = Math.floor(bedIdx / 2);
+      const bedArm = halfW * 0.68 + (bedRow > 0 ? 0.34 : 0);
+      const px = isLeftBed ? -bedArm : bedArm;
+      const effM = prof.mass * 0.88;
+      const py = 0.26;
+      cargoMass += effM;
+      momentX += px * effM;
+      momentY += py * effM;
+      sloshWeightSum += 0.92 * effM;
+      points.push({ x: px, y: py, m: effM });
+    } else if (m.kind === 'front_hook') {
+      const effM = prof.mass * 0.45;
+      const py = 0.95;
+      cargoMass += effM;
+      momentY += py * effM;
+      sloshWeightSum += 1.15 * effM;
+      points.push({ x: 0, y: py, m: effM });
+    }
+  }
+
+  if (cargoMass <= 0.001) {
+    return {
+      cargoMass: 0,
+      comX: 0,
+      comY: 0,
+      comNorm: 0,
+      heightNorm: 0,
+      inertiaFactor: 1,
+      leftTurnLoad: 0,
+      rightTurnLoad: 0,
+      peakTurnLoad: 0,
+      handlingScore: 100,
+      handlingTier: 'planted',
+      handlingLabel: '空载待装',
+      chassisTiltRad: 0,
+      chassisTiltDeg: 0,
+      leftSuspensionCompression: 0,
+      rightSuspensionCompression: 0,
+      handlingWarningLevel: 'none',
+      handlingAdvice: '底盘水平·等待装车',
+    };
+  }
+
+  const comX = momentX / cargoMass;
+  const comY = momentY / cargoMass;
+  const comNorm = Math.max(-1.35, Math.min(1.35, comX / halfW));
+  const heightNorm = Math.max(0, Math.min(1.25, comY / Math.max(2.5, towerHeightLimit)));
+  const sloshAvg = sloshWeightSum / cargoMass;
+
+  // Rotational moment of inertia around deck pivot (0, 0)
+  let inertiaSum = 0;
+  for (const pt of points) {
+    inertiaSum += pt.m * ((pt.x - comX) * (pt.x - comX) + pt.y * pt.y * 0.45);
+  }
+  const inertiaFactor = Math.max(0.85, Math.min(2.2, 0.85 + Math.sqrt(inertiaSum / Math.max(1, cargoMass)) * 0.36));
+
+  // Vehicle + cargo combined rollover equilibrium under lateral cornering acceleration
+  const totalMass = cargoMass + Math.max(0.8, chassisMass);
+  const rigComX = momentX / totalMass;
+  const rigComY = (momentY + chassisMass * 0.28) / totalMass;
+  const trackHalf = Math.max(0.88, halfW * 0.82 + chassisMass * 0.14);
+
+  const strapCentrifugalMult = strapBound ? 0.56 : 1.0;
+  const strapBiasMult = strapBound ? 0.72 : 1.0;
+  const centrifugalMoment =
+    0.44 * rigComY * sloshAvg * (0.85 + 0.15 * inertiaFactor) * strapCentrifugalMult;
+  const staticBias =
+    (rigComX + Math.sign(comNorm) * Math.max(0, Math.abs(comNorm) - 0.18) * 0.34 * trackHalf) *
+    strapBiasMult;
+
+  // Turning LEFT produces outward centrifugal force to the RIGHT (+x);
+  // Turning RIGHT produces outward centrifugal force to the LEFT (-x).
+  const leftTurnLoad = Math.max(0.05, (staticBias + centrifugalMoment) / trackHalf);
+  const rightTurnLoad = Math.max(0.05, (-staticBias + centrifugalMoment) / trackHalf);
+  const peakTurnLoad = Math.max(leftTurnLoad, rightTurnLoad);
+  const asymmetry = Math.abs(leftTurnLoad - rightTurnLoad);
+
+  const handlingScore = Math.round(
+    Math.max(
+      5,
+      Math.min(
+        100,
+        100 - Math.max(0, peakTurnLoad - 0.26) * 96 - Math.max(0, asymmetry - 0.2) * 38
+      )
+    )
+  );
+
+  // Physical static chassis suspension roll angle from off-center gravitational torque
+  // (amplified slightly by vertical CoM lever arm and damped by chassis suspension stiffness + bungee strap cinching).
+  const stiffnessFactor = Math.max(0.95, 0.82 + chassisMass * 0.24);
+  const rawRollTorque = (rigComX / trackHalf) * (0.9 + heightNorm * 0.42) + comNorm * 0.28;
+  const chassisTiltRad = Math.max(
+    -0.145,
+    Math.min(0.145, ((rawRollTorque * 0.135) / stiffnessFactor) * (strapBound ? 0.62 : 1.0))
+  );
+  const chassisTiltDeg = Math.round(((chassisTiltRad * 180) / Math.PI) * 10) / 10;
+
+  // Left/right shock absorber compression (0 = unloaded, 1 = heavy, >1 = overloaded bottom-out)
+  const baseCompression = Math.min(0.85, (cargoMass / Math.max(1.2, chassisMass * 2.5)) * 0.65);
+  const rollShift = (chassisTiltRad / 0.145) * 0.62;
+  const leftSuspensionCompression = Math.max(0, Math.min(1.35, baseCompression - rollShift));
+  const rightSuspensionCompression = Math.max(0, Math.min(1.35, baseCompression + rollShift));
+
+  const effAbsCom = Math.abs(comNorm) * strapBiasMult;
+  let handlingTier: RigPhysicsBalance['handlingTier'] = 'planted';
+  let handlingWarningLevel: RigPhysicsBalance['handlingWarningLevel'] = 'none';
+  let handlingLabel = strapBound ? '绑带加固·稳健好开' : '配重稳健·转向丝滑';
+  let handlingAdvice = strapBound ? '防摔绑带已稳塔·可挡1次重撞' : '底盘平稳·转向轻松';
+  if (peakTurnLoad >= 0.86 || effAbsCom >= 0.65) {
+    handlingTier = 'uncontrollable';
+    handlingWarningLevel = 'critical';
+    handlingLabel = comNorm < -0.15 ? '严重偏左·右转极易失控!' : comNorm > 0.15 ? '严重偏右·左转极易失控!' : '重心过高·过弯极易失控!';
+    handlingAdvice =
+      comNorm < -0.15
+        ? '底盘大幅左倾·操控极难，请右侧配重'
+        : comNorm > 0.15
+          ? '底盘大幅右倾·操控极难，请左侧配重'
+          : '重心过高·急转易侧翻，重件请放低';
+  } else if (peakTurnLoad >= 0.66 || effAbsCom >= 0.45) {
+    handlingTier = 'unstable';
+    handlingWarningLevel = 'high';
+    handlingLabel = comNorm < -0.12 ? '重心偏左·右转猛甩' : comNorm > 0.12 ? '重心偏右·左转猛甩' : '重心偏高·急弯易甩';
+    handlingAdvice =
+      comNorm < -0.12
+        ? '左悬架压沉·右转易甩尾，建议右补配重'
+        : comNorm > 0.12
+          ? '右悬架压沉·左转易甩尾，建议左补配重'
+          : '货塔偏高·急弯晃动大，注意降重心';
+  } else if (peakTurnLoad >= 0.46 || effAbsCom >= 0.26) {
+    handlingTier = 'sluggish';
+    handlingWarningLevel = 'mild';
+    handlingLabel = strapBound
+      ? '绑带稳塔·晃动大降'
+      : comNorm < -0.1
+        ? '略偏左·转向微沉'
+        : comNorm > 0.1
+          ? '略偏右·转向微沉'
+          : '高度偏高·注意减速';
+    handlingAdvice = strapBound
+      ? '已绑防摔带·晃动大降，过弯仍请控速'
+      : comNorm < -0.1
+        ? '底盘轻度左倾·右转略沉'
+        : comNorm > 0.1
+          ? '底盘轻度右倾·左转略沉'
+          : '重心略高·过弯请提前减速';
+  }
+
+  return {
+    cargoMass,
+    comX,
+    comY,
+    comNorm,
+    heightNorm,
+    inertiaFactor,
+    leftTurnLoad,
+    rightTurnLoad,
+    peakTurnLoad,
+    handlingScore,
+    handlingTier,
+    handlingLabel,
+    chassisTiltRad,
+    chassisTiltDeg,
+    leftSuspensionCompression,
+    rightSuspensionCompression,
+    handlingWarningLevel,
+    handlingAdvice,
+  };
+}
+
 export interface TowerStrategyAnalysis {
   synergyConnections: TowerSynergyConnection[];
   synergyPairs: number;
@@ -93,6 +445,15 @@ export interface TowerStrategyAnalysis {
   buriedUrgentIds: string[];
   buriedUrgentOrderRanks: Record<string, number>;
   urgentTopBonus: boolean;
+  /** Earlier-stop parcels physically buried beneath later-stop parcels (causes mid-run bottom-pull shake). */
+  buriedStopOrderIds: string[];
+  /** True when >=2 loaded parcels are layered cleanly for top-down delivery streak. */
+  topDownOrderBonus: boolean;
+  /** True when a fan parcel cools an adjacent/nearby fresh parcel (2x fresh timer). */
+  fanColdChain: boolean;
+  fanColdChainParcelIds: string[];
+  /** True when heavy low-CoM / bed-ballasted setup enables smashing light obstacles. */
+  heavyBulldozer: boolean;
   comNorm: number;
   verticalCoMRatio: number;
   heavyLowBonus: boolean;
@@ -109,6 +470,12 @@ export interface PackingStats {
   loadRatio: number;
   /** Height-based occupancy kept for legacy displays. */
   fillRatio: number;
+  /** Total grid units occupied across rack + mounts. */
+  usedVolumeUnits?: number;
+  /** Total rack area units (towerWidth * towerHeightLimit). */
+  rackVolumeUnits?: number;
+  /** Count of parcels loaded onto vehicle/rack mount slots. */
+  mountCount?: number;
   isFull: boolean;
   synergyPairs: number;
   baseFreight: number;
@@ -574,16 +941,26 @@ export class PackingSystem {
     return Math.max(0, Math.floor(((this.towerWidth - parcel.w) / 2) * 2) / 2);
   }
 
-  /** Weighted average x of the stack; used by the driving sway. */
+  /** Weighted average x of the stack + side/bed mounts using true per-parcel CoM points. */
   public getCenterOfMass(): number {
-    let weightSum = 0;
-    let moment = 0;
-    for (const item of this.placed) {
-      const weight = Math.max(0.1, item.parcel.weight ?? 1);
-      weightSum += weight;
-      moment += (item.x ?? 0) * weight;
-    }
-    return weightSum > 0 ? moment / weightSum : 0;
+    return this.getRigPhysicsBalance().comX;
+  }
+
+  /** Full 2D CoM + centrifugal cornering balance analysis, with optional ghost placement preview & strap damping. */
+  public getRigPhysicsBalance(
+    chassisMass: number = 1.35,
+    preview?: { parcel: ParcelInstance; x: number; y: number },
+    strapBound: boolean = false
+  ): RigPhysicsBalance {
+    return computeRigPhysicsBalance(
+      this.placed.map((item) => ({ parcel: item.parcel, x: item.x ?? 0, y: item.y ?? 0 })),
+      this.mounts.map((m) => ({ parcel: m.parcel, kind: m.kind, slotId: m.slotId })),
+      this.towerWidth,
+      this.towerHeightLimit,
+      chassisMass,
+      preview,
+      strapBound
+    );
   }
 
   public getTowerPlaceCheck(
@@ -1008,6 +1385,76 @@ export class PackingSystem {
     });
     const urgentTopBonus = urgentCount > 0 && buriedUrgentIds.length === 0;
 
+    // Route stop-order check: detect earlier-stop parcels physically buried beneath later-stop parcels.
+    const buriedStopOrderIds: string[] = [];
+    for (let i = 0; i < this.placed.length; i++) {
+      const a = this.placed[i];
+      const stopA = a.parcel.stopOrder;
+      if (!stopA) continue;
+      const ax = a.x ?? 0;
+      const ax1 = ax - a.parcel.w / 2;
+      const ax2 = ax + a.parcel.w / 2;
+      const ay2 = (a.y ?? 0) + a.parcel.h;
+      const coveredByLaterStop = this.placed.some((b, j) => {
+        if (i === j || !b.parcel.stopOrder) return false;
+        if (b.parcel.stopOrder <= stopA) return false;
+        const bx = b.x ?? 0;
+        const bx1 = bx - b.parcel.w / 2;
+        const bx2 = bx + b.parcel.w / 2;
+        const by1 = b.y ?? 0;
+        return by1 >= ay2 - 0.01 && Math.min(ax2, bx2) - Math.max(ax1, bx1) > 0.01;
+      });
+      if (coveredByLaterStop) {
+        buriedStopOrderIds.push(a.parcel.id);
+      }
+    }
+    const loadedCount = this.placed.length + this.mounts.length;
+    const hasStopOrders =
+      this.placed.some((p) => !!p.parcel.stopOrder) || this.mounts.some((m) => !!m.parcel.stopOrder);
+    const topDownOrderBonus = loadedCount >= 2 && hasStopOrders && buriedStopOrderIds.length === 0;
+
+    // Build Synergy #1: ❄️ 风冷保鲜 (Fan adjacent to Fresh on tower, OR Fan in bed cooling base-level Fresh)
+    const fanColdChainSet = new Set<string>();
+    const hasBedFan = this.mounts.some((m) => m.kind === 'bed' && m.parcel.type === 'fan');
+    for (let i = 0; i < this.placed.length; i++) {
+      const a = this.placed[i];
+      if (a.parcel.type !== 'fresh') continue;
+      if (hasBedFan && (a.y ?? 0) <= 1.01) {
+        fanColdChainSet.add(a.parcel.id);
+        continue;
+      }
+      const ax = a.x ?? 0;
+      const ay = a.y ?? 0;
+      const ax1 = ax - a.parcel.w / 2;
+      const ax2 = ax + a.parcel.w / 2;
+      const ay1 = ay;
+      const ay2 = ay + a.parcel.h;
+      for (let j = 0; j < this.placed.length; j++) {
+        if (i === j) continue;
+        const b = this.placed[j];
+        if (b.parcel.type !== 'fan') continue;
+        const bx = b.x ?? 0;
+        const by = b.y ?? 0;
+        const bx1 = bx - b.parcel.w / 2;
+        const bx2 = bx + b.parcel.w / 2;
+        const by1 = by;
+        const by2 = by + b.parcel.h;
+        const touchH =
+          (Math.abs(ax2 - bx1) < 0.01 || Math.abs(bx2 - ax1) < 0.01) &&
+          Math.min(ay2, by2) - Math.max(ay1, by1) >= 0.45;
+        const touchV =
+          (Math.abs(ay2 - by1) < 0.01 || Math.abs(by2 - ay1) < 0.01) &&
+          Math.min(ax2, bx2) - Math.max(ax1, bx1) >= 0.45;
+        if (touchH || touchV) {
+          fanColdChainSet.add(a.parcel.id);
+          fanColdChainSet.add(b.parcel.id);
+          break;
+        }
+      }
+    }
+    const fanColdChainParcelIds = Array.from(fanColdChainSet);
+    const fanColdChain = fanColdChainParcelIds.length > 0;
+
     const com = this.getCenterOfMass();
     const comNorm = this.towerWidth > 0 ? com / (this.towerWidth / 2) : 0;
     const towerH = Math.max(1, this.getTowerHeight());
@@ -1043,10 +1490,26 @@ export class PackingSystem {
       }
     }
 
+    // Bed-stowed cargo acts as low-altitude ballast, pulling vertical CoM down and anchoring the rig!
+    let bedMountCount = 0;
+    for (const m of this.mounts) {
+      if (m.kind === 'bed') {
+        bedMountCount++;
+        const bw = Math.max(0.5, m.parcel.weight ?? 1.5);
+        wSum += bw;
+        yMoment += bw * 0.25;
+        if (bw >= 1.4) hasHeavyAtBase = true;
+      }
+    }
+
     const verticalCoMRatio = wSum > 0 ? yMoment / (wSum * towerH) : 0;
     const topHeavy =
       heavyOverLight || (this.placed.length >= 3 && towerH >= 3 && verticalCoMRatio > 0.58);
     const heavyLowBonus = hasHeavyAtBase && !topHeavy && Math.abs(comNorm) <= 0.34;
+    // Build Synergy #2: 🚜 重装压路 (Ballasted cargo bed OR low-profile heavy-anchored tower)
+    const heavyBulldozer =
+      (bedMountCount >= 1 && !topHeavy && Math.abs(comNorm) <= 0.42) ||
+      (heavyLowBonus && towerH <= 4 && this.placed.length >= 2);
 
     let stabilityTier: 'steady' | 'caution' | 'danger' = 'steady';
     if (Math.abs(comNorm) > 0.62 || topHeavy) {
@@ -1068,16 +1531,18 @@ export class PackingSystem {
               : '重心偏右'
             : cantileverCount > 0
               ? `半格咬合×${cantileverCount}`
-              : heavyLowBonus
-                ? '重物压底·稳!'
-                : this.placed.length > 0
-                  ? '重心居中·稳'
-                  : '等待装车';
+              : heavyBulldozer
+                ? '重装压路·稳!'
+                : heavyLowBonus
+                  ? '重物压底·稳!'
+                  : loadedCount > 0
+                    ? '重心居中·稳'
+                    : '等待装车';
 
     const stabilityBonusRate =
-      stabilityTier === 'steady' && this.placed.length >= 3 && heavyLowBonus
+      stabilityTier === 'steady' && loadedCount >= 3 && heavyLowBonus
         ? 0.08
-        : stabilityTier === 'steady' && this.placed.length >= 2
+        : stabilityTier === 'steady' && loadedCount >= 2
           ? 0.04
           : 0;
 
@@ -1093,6 +1558,11 @@ export class PackingSystem {
       buriedUrgentIds,
       buriedUrgentOrderRanks,
       urgentTopBonus,
+      buriedStopOrderIds,
+      topDownOrderBonus,
+      fanColdChain,
+      fanColdChainParcelIds,
+      heavyBulldozer,
       comNorm,
       verticalCoMRatio,
       heavyLowBonus,
@@ -1179,13 +1649,21 @@ export class PackingSystem {
   public computeTowerStats(colorBonusRate: number, fullLoadMoneyBonus: number): PackingStats {
     const totalCells = Math.max(1, this.towerHeightLimit);
     const usedCells = this.getTowerHeight();
+    const rackVolumeUnits = Math.max(1, this.towerWidth * this.towerHeightLimit);
+    let usedVolumeUnits = 0;
     let baseFreight = 0;
     let baseTip = 0;
     let hasLongParcel = false;
     for (const item of this.placed) {
+      usedVolumeUnits += Math.max(1, item.parcel.w * item.parcel.h);
       baseFreight += item.parcel.baseFee;
       baseTip += item.parcel.tip;
       if (item.parcel.type === 'long') hasLongParcel = true;
+    }
+    for (const m of this.mounts) {
+      baseFreight += m.parcel.baseFee;
+      baseTip += m.parcel.tip;
+      if (m.parcel.type === 'long') hasLongParcel = true;
     }
 
     const analysis = this.getTowerStrategyAnalysis();
@@ -1203,6 +1681,9 @@ export class PackingSystem {
       totalCells,
       loadRatio,
       fillRatio: totalCells > 0 ? Math.min(1, usedCells / totalCells) : 0,
+      usedVolumeUnits,
+      rackVolumeUnits,
+      mountCount: this.mounts.length,
       isFull,
       synergyPairs,
       baseFreight,

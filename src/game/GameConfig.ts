@@ -1358,7 +1358,7 @@ export const RIDER_TITLES: RiderRankTier[] = [
   {
     level: 1,
     minCoins: 0,
-    title: '实习生',
+    title: '实习骑手',
     badgeColor: '#475569',
     badgeBg: '#F1F5F9',
     badgeBorder: '#94A3B8',
@@ -1369,74 +1369,98 @@ export const RIDER_TITLES: RiderRankTier[] = [
   },
   {
     level: 2,
-    minCoins: 120,
+    minCoins: 400,
     title: '老街跑腿',
     badgeColor: '#0369A1',
     badgeBg: '#E0F2FE',
     badgeBorder: '#38BDF8',
     maxSelect: 6,
     shelfCount: 8,
-    priorityChance: 0.22,
-    expressChance: 0.08,
+    priorityChance: 0.2,
+    expressChance: 0.06,
   },
   {
     level: 3,
-    minCoins: 450,
+    minCoins: 1200,
     title: '飞毛腿骑手',
     badgeColor: '#15803D',
     badgeBg: '#DCFCE7',
     badgeBorder: '#4ADE80',
     maxSelect: 7,
     shelfCount: 9,
-    priorityChance: 0.26,
-    expressChance: 0.14,
+    priorityChance: 0.24,
+    expressChance: 0.12,
   },
   {
     level: 4,
-    minCoins: 1100,
+    minCoins: 2800,
+    title: '稳塔先锋',
+    badgeColor: '#0F766E',
+    badgeBg: '#CCFBF1',
+    badgeBorder: '#2DD4BF',
+    maxSelect: 8,
+    shelfCount: 9,
+    priorityChance: 0.28,
+    expressChance: 0.16,
+  },
+  {
+    level: 5,
+    minCoins: 5500,
     title: '金牌镖师',
     badgeColor: '#B45309',
     badgeBg: '#FEF3C7',
     badgeBorder: '#F59E0B',
     maxSelect: 8,
     shelfCount: 10,
-    priorityChance: 0.30,
-    expressChance: 0.20,
+    priorityChance: 0.31,
+    expressChance: 0.21,
   },
   {
-    level: 5,
-    minCoins: 2400,
+    level: 6,
+    minCoins: 9800,
     title: '极速单王',
     badgeColor: '#C2410C',
     badgeBg: '#FFEDD5',
     badgeBorder: '#FB923C',
-    maxSelect: 8,
+    maxSelect: 9,
     shelfCount: 11,
     priorityChance: 0.34,
-    expressChance: 0.26,
+    expressChance: 0.25,
   },
   {
-    level: 6,
-    minCoins: 4500,
+    level: 7,
+    minCoins: 16000,
     title: '传奇督运',
     badgeColor: '#6D28D9',
     badgeBg: '#EDE9FE',
     badgeBorder: '#A78BFA',
     maxSelect: 9,
     shelfCount: 12,
-    priorityChance: 0.38,
-    expressChance: 0.32,
+    priorityChance: 0.37,
+    expressChance: 0.29,
   },
   {
-    level: 7,
-    minCoins: 8000,
+    level: 8,
+    minCoins: 24500,
+    title: '沧海神驹',
+    badgeColor: '#0E7490',
+    badgeBg: '#CFFAFE',
+    badgeBorder: '#06B6D4',
+    maxSelect: 10,
+    shelfCount: 12,
+    priorityChance: 0.4,
+    expressChance: 0.34,
+  },
+  {
+    level: 9,
+    minCoins: 36000,
     title: '货塔宗师',
     badgeColor: '#B91C1C',
     badgeBg: '#FEE2E2',
     badgeBorder: '#F87171',
     maxSelect: 10,
     shelfCount: 13,
-    priorityChance: 0.42,
+    priorityChance: 0.44,
     expressChance: 0.38,
   },
 ];
@@ -1546,10 +1570,10 @@ export const PICKUP_MAX_SELECT = 10;
 /** Settlement fare (¥) -> wallet coin conversion. Keeps one run from buying the whole garage. */
 export const RUN_COIN_RATE = 0.25;
 
-/** Profit grade targets: S/A/B is about greed, not task completion. */
-export const PROFIT_GRADE_TARGET_PER_ORDER = 350;
-export const PROFIT_GRADE_TARGET_PER_LEVEL = 15;
-export const PROFIT_GRADE_S_MULT = 1.25;
+/** Profit grade targets: S/A/B reflects efficiency + high-value packing, gated by passing & low crashes. */
+export const PROFIT_GRADE_TARGET_PER_ORDER = 180;
+export const PROFIT_GRADE_TARGET_PER_LEVEL = 12;
+export const PROFIT_GRADE_S_MULT = 1.3;
 /** Minimum coins for a run that delivered at least one order. */
 export const MIN_RUN_COINS = 15;
 
@@ -2256,11 +2280,11 @@ const LEVEL_FOCUS: LevelFocus[] = [
     weights: { slow_cart: 0.3, pedestrian: 0.3 },
   },
   {
-    title: '窄架限高',
-    tip: '空间不够，先放大的',
-    mix: ['long', 'fan', 'fragile'],
-    awkward: 0.55,
-    blocked: 3,
+    title: '空间巧叠',
+    tip: '巧用半格叠放与车头挂钩',
+    mix: ['long', 'fan', 'fragile', 'normal'],
+    awkward: 0.48,
+    blocked: 2,
     weights: { cone: 0.2, speed_bump: 0.22 },
   },
   {
@@ -2367,41 +2391,30 @@ export function getLevelConfig(level: number): LevelConfig {
   };
   const mechanics: LevelMechanics = { ...baseMechanics, ...(focus?.mechanics ?? {}) };
 
-  // Cargo-geometry light terrain checks (Lv.5+ only; Lv.1-4 tutorials stay pure)
+  // Cargo-geometry light terrain checks: keep early Lv.5-6 height-bar free on the 5-tall starter rack,
+  // introduce gentle narrow alleys at Lv.7-8 and height_bar=4 at Lv.9+ (strict限高3格 is reserved for daily/festival challenges).
   let terrain: LevelTerrainProfile | undefined;
-  if (lv >= 5) {
-    let kinds: LightTerrainKind[] = ['height_bar'];
-    let clearanceHeight = 3;
-    if (lv === 5 || lv === 6) {
-      kinds = ['height_bar'];
-      clearanceHeight = 3;
-    } else if (lv === 7 || lv === 8 || lv === 10) {
+  if (lv >= 7) {
+    let kinds: LightTerrainKind[] = ['narrow_alley'];
+    const clearanceHeight = 4;
+    if (lv === 7 || lv === 8 || lv === 10) {
       kinds = ['narrow_alley'];
-      clearanceHeight = 4;
     } else if (lv === 9 || lv === 12) {
       kinds = ['height_bar', 'narrow_alley'];
-      clearanceHeight = 3;
     } else if (lv === 11) {
       kinds = ['height_bar'];
-      clearanceHeight = 3;
     } else if (district === 'old_street') {
       kinds = tier % 3 === 2 ? ['height_bar', 'narrow_alley'] : ['narrow_alley'];
-      clearanceHeight = 3;
     } else if (district === 'cbd_night') {
       kinds = tier % 3 === 2 ? ['height_bar', 'narrow_alley'] : ['height_bar'];
-      clearanceHeight = 3;
     } else if (district === 'cyber_city') {
       kinds = tier % 2 === 0 ? ['height_bar', 'narrow_alley'] : ['height_bar'];
-      clearanceHeight = 3;
     } else if (district === 'river_dock') {
       kinds = tier % 3 === 1 ? ['narrow_alley'] : ['height_bar'];
-      clearanceHeight = 3;
     } else if (district === 'mountain_station') {
       kinds = ['height_bar', 'narrow_alley'];
-      clearanceHeight = 3;
     } else {
       kinds = lv % 2 === 0 ? ['height_bar'] : ['narrow_alley'];
-      clearanceHeight = 3;
     }
 
     const hasHeight = kinds.includes('height_bar');

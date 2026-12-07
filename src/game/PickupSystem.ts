@@ -138,6 +138,26 @@ export class PickupSystem {
       }
     }
 
+    // Tight low-clearance runs (限高 3 格 daily/festival) must remain packable without excessive 2x2 blockers
+    if (levelCfg?.terrain?.kinds.includes('height_bar') && levelCfg.terrain.clearanceHeight <= 3) {
+      let fanSeen = 0;
+      let tallSeen = 0;
+      const compactPool: ParcelType[] = ['normal', 'fresh', 'fragile'];
+      for (let i = 0; i < types.length; i++) {
+        if (types[i] === 'fan') {
+          fanSeen++;
+          if (fanSeen > 1) {
+            types[i] = compactPool[i % compactPool.length];
+          }
+        } else if (types[i] === 'long') {
+          tallSeen++;
+          if (tallSeen > 2) {
+            types[i] = compactPool[(i + 1) % compactPool.length];
+          }
+        }
+      }
+    }
+
     // Fisher-Yates shuffle so the shelf never reads the same twice (keep L3 fixed as 电扇 + 信件).
     if (lv !== 3) {
       for (let i = types.length - 1; i > 0; i--) {

@@ -59,9 +59,30 @@ export interface RoadEntity {
   patienceSec?: number;
   urgency?: ParcelUrgency;
   timeoutPenalty?: number;
+  shapeTag?: string;
+  shapeKind?: 'drop_height' | 'clear_wide' | 'rebalance' | 'high_reward';
+  /** Dynamic roadside secondary-greedy mount target & offer tag. */
+  mountTarget?: 'front_hook' | 'bed' | 'side_left' | 'side_right' | 'rack';
+  pickupTag?: string;
+  pickupWeight?: number;
+  pickupW?: number;
+  pickupH?: number;
   cleared: boolean;
   grazed: boolean;
   scaredOffset: number; // for pedestrians scattered by horn
+}
+
+/** Dynamic roadside pickup offer tailored to currently available vehicle capacity. */
+export interface RoadPickupOffer {
+  mountTarget: 'front_hook' | 'bed' | 'side_left' | 'side_right' | 'rack';
+  parcelName: string;
+  parcelType: ParcelType;
+  reward: number;
+  tip: number;
+  w: number;
+  h: number;
+  weight: number;
+  subtitle: string;
 }
 
 /** One undelivered order offered at a gate. */
@@ -79,6 +100,8 @@ export interface GateOrderInfo {
   urgency?: ParcelUrgency;
   timeoutPenalty?: number;
   plannedLane?: 0 | 2;
+  shapeTag?: string;
+  shapeKind?: 'drop_height' | 'clear_wide' | 'rebalance' | 'high_reward';
 }
 
 /** Screen-space route-choice banner content (left / right gate). */
@@ -92,6 +115,8 @@ export interface GateBannerSide {
   reward: number;
   urgency?: ParcelUrgency;
   timeoutPenalty?: number;
+  shapeTag?: string;
+  shapeKind?: 'drop_height' | 'clear_wide' | 'rebalance' | 'high_reward';
 }
 
 export interface GateBanner {
@@ -224,6 +249,8 @@ export class DrivingSystem {
     routeColor: RouteColor;
   } | null;
 
+  public getRoadPickupOffer?: () => RoadPickupOffer | null;
+
   private spawnTimer: number = 0;
   private pickupSpawnTimer: number = 999;
   private pickupSpawnInterval: number = 0;
@@ -355,6 +382,11 @@ export class DrivingSystem {
     entity.reward = undefined;
     entity.urgency = undefined;
     entity.timeoutPenalty = undefined;
+    entity.mountTarget = undefined;
+    entity.pickupTag = undefined;
+    entity.pickupWeight = undefined;
+    entity.pickupW = undefined;
+    entity.pickupH = undefined;
 
     this.zoneCounter++;
     const isZone = forceKind !== undefined ? forceKind === 'zone' : Math.random() < 0.42;
@@ -390,8 +422,29 @@ export class DrivingSystem {
           'office_lady',
         ];
         entity.customerId = allNpcs[Math.floor(Math.random() * allNpcs.length)];
-        entity.targetParcelName = zType === 'delivery_zone' ? '加急件' : undefined;
-        entity.targetRouteColor = 'yellow';
+        if (zType === 'pickup_point') {
+          const offer = this.getRoadPickupOffer ? this.getRoadPickupOffer() : null;
+          if (offer) {
+            entity.mountTarget = offer.mountTarget;
+            entity.targetParcelName = offer.parcelName;
+            entity.targetParcelType = offer.parcelType;
+            entity.reward = offer.reward;
+            entity.pickupTag = offer.subtitle;
+            entity.pickupWeight = offer.weight;
+            entity.pickupW = offer.w;
+            entity.pickupH = offer.h;
+          } else {
+            entity.mountTarget = 'front_hook';
+            entity.targetParcelName = '顺路急件';
+            entity.targetParcelType = 'normal';
+            entity.reward = 75;
+            entity.pickupTag = '挂车头 · 前方送达';
+          }
+          entity.targetRouteColor = 'green';
+        } else {
+          entity.targetParcelName = '加急件';
+          entity.targetRouteColor = 'yellow';
+        }
       }
 
       // Delivery zones prefer side lanes near street storefronts
@@ -431,6 +484,8 @@ export class DrivingSystem {
     entity.patienceSec = order.patience;
     entity.urgency = order.urgency ?? 'normal';
     entity.timeoutPenalty = order.timeoutPenalty ?? 0;
+    entity.shapeTag = order.shapeTag;
+    entity.shapeKind = order.shapeKind;
   }
 
   /**
@@ -486,6 +541,8 @@ export class DrivingSystem {
         reward: order.reward,
         urgency: order.urgency,
         timeoutPenalty: order.timeoutPenalty,
+        shapeTag: order.shapeTag,
+        shapeKind: order.shapeKind,
       };
       this.gateBanner = { left: lane === 0 ? side : null, right: lane === 2 ? side : null, timer: 6.0 };
       return;
@@ -518,6 +575,8 @@ export class DrivingSystem {
           reward: a.reward,
           urgency: a.urgency,
           timeoutPenalty: a.timeoutPenalty,
+          shapeTag: a.shapeTag,
+          shapeKind: a.shapeKind,
         },
         right: {
           lane: 2,
@@ -529,6 +588,8 @@ export class DrivingSystem {
           reward: b.reward,
           urgency: b.urgency,
           timeoutPenalty: b.timeoutPenalty,
+          shapeTag: b.shapeTag,
+          shapeKind: b.shapeKind,
         },
         timer: 6.0,
       };
@@ -546,6 +607,8 @@ export class DrivingSystem {
         reward: order.reward,
         urgency: order.urgency,
         timeoutPenalty: order.timeoutPenalty,
+        shapeTag: order.shapeTag,
+        shapeKind: order.shapeKind,
       };
       this.gateBanner = { left: lane === 0 ? side : null, right: lane === 2 ? side : null, timer: 6.0 };
     }
@@ -621,10 +684,12 @@ export class DrivingSystem {
 
   /**
    * Computes perspective-accurate axis-aligned bounding box (AABB) for the player vehicle.
+   * Overhanging or wide parcels widen lateral collision susceptibility ("蹭车").
    */
-  public getPlayerHitbox(hasLongWidthPenalty: boolean): BoundingBox {
+  public getPlayerHitbox(hasLongWidthPenalty: boolean, hasOuterOverhang: boolean = false): BoundingBox {
     const ws = viewportAdapter.worldScale;
-    const w = (hasLongWidthPenalty ? 52 : 38) * ws;
+    const baseW = hasOuterOverhang && hasLongWidthPenalty ? 60 : hasOuterOverhang ? 57 : hasLongWidthPenalty ? 52 : 38;
+    const w = baseW * ws;
     const h = 44 * ws;
     return {
       x: this.renderLaneX - w * 0.5,
@@ -853,10 +918,15 @@ export class DrivingSystem {
           if (ent.gate && ent.y < this.horizonY + 95) hasTopGate = true;
         });
         if (!hasActivePickup && !hasTopGate) {
-          const laneChoices = [0, 1, 2];
-          const lane = laneChoices[Math.floor(Math.random() * laneChoices.length)];
-          this.spawnRoadEntity(this.horizonY + 8, 'zone', 'pickup_point', lane);
-          this.pickupSpawnTimer = this.pickupSpawnInterval * (0.9 + Math.random() * 0.3);
+          const canSpawnOffer = !this.getRoadPickupOffer || this.getRoadPickupOffer() !== null;
+          if (canSpawnOffer) {
+            const laneChoices = [0, 1, 2];
+            const lane = laneChoices[Math.floor(Math.random() * laneChoices.length)];
+            this.spawnRoadEntity(this.horizonY + 8, 'zone', 'pickup_point', lane);
+            this.pickupSpawnTimer = this.pickupSpawnInterval * (0.9 + Math.random() * 0.3);
+          } else {
+            this.pickupSpawnTimer = 1.4;
+          }
         } else {
           this.pickupSpawnTimer = 0.9;
         }
@@ -1234,6 +1304,20 @@ export class DrivingSystem {
           0,
           13
         );
+        if (ent.shapeTag) {
+          const isReward = ent.shapeKind === 'high_reward';
+          const isBalance = ent.shapeKind === 'rebalance';
+          ctx.fillStyle = isReward ? '#FEF3C7' : isBalance ? '#DCFCE7' : '#DBEAFE';
+          ctx.strokeStyle = isReward ? '#D97706' : isBalance ? '#16A34A' : '#2563EB';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect(-40, 21, 80, 15, 6);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = isReward ? '#92400E' : isBalance ? '#166534' : '#1E40AF';
+          ctx.font = 'bold 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ResourceManager.drawText(ctx, ent.shapeTag, 0, 29, 74);
+        }
       } else if (isDelivery) {
         const pName = ent.targetParcelName || '加急包裹';
         ResourceManager.drawText(ctx, `${routeBadge} ${pName}`, 0, -4);
@@ -1241,10 +1325,12 @@ export class DrivingSystem {
         ctx.font = 'bold 10px sans-serif';
         ResourceManager.drawText(ctx, `收件: ${ent.customerName || '街坊'}`, 0, 14);
       } else {
-        ResourceManager.drawText(ctx, '[揽件] 顺路单 +¥75', 0, -4);
-        ctx.fillStyle = '#FEF08A';
+        const pReward = ent.reward ?? 75;
+        const pName = ent.targetParcelName || '顺路单';
+        ResourceManager.drawText(ctx, `[揽件] ${pName} +¥${pReward}`, 0, -4);
+        ctx.fillStyle = ent.mountTarget === 'side_left' || ent.mountTarget === 'side_right' ? '#FDE68A' : '#FEF08A';
         ctx.font = 'bold 10px sans-serif';
-        ResourceManager.drawText(ctx, '挂车头 · 前方送达', 0, 14);
+        ResourceManager.drawText(ctx, ent.pickupTag || '挂车头 · 前方送达', 0, 14);
       }
 
       // 2. 3D Floating Parcel Icon Hovering Above Zone

@@ -228,10 +228,12 @@ export function computeRigPhysicsBalance(
     const prof = getParcelMassProfile(parcel);
     const px = x + prof.dx;
     const py = Math.max(0.15, y + parcel.h * 0.5 + prof.dy);
+    const edgeOverhang = Math.max(0, Math.abs(x) + parcel.w * 0.5 - halfW);
+    const overhangSloshBoost = edgeOverhang > 0.01 ? 1 + edgeOverhang * (strapBound ? 0.35 : 1.05) : 1;
     cargoMass += prof.mass;
     momentX += px * prof.mass;
     momentY += py * prof.mass;
-    sloshWeightSum += prof.sloshFactor * prof.mass;
+    sloshWeightSum += prof.sloshFactor * overhangSloshBoost * prof.mass;
     points.push({ x: px, y: py, m: prof.mass });
   };
 
@@ -433,6 +435,22 @@ export function computeRigPhysicsBalance(
   };
 }
 
+export interface PostStopEvolution {
+  firstStopOrder: number;
+  removedParcelIds: string[];
+  remainingCount: number;
+  beforeRig: RigPhysicsBalance;
+  afterRig: RigPhysicsBalance;
+  /** Settled vertical positions (in grid units) for remaining tower parcels after stop-1 removal. */
+  settledYById: Record<string, number>;
+  /** Remaining tower parcels that were resting on top of a stop-1 parcel and will drop/jolt on unload. */
+  unsupportedAfterIds: string[];
+  tiltDeltaDeg: number;
+  handlingDelta: number;
+  severity: 'danger' | 'warn' | 'steady';
+  summary: string;
+}
+
 export interface TowerStrategyAnalysis {
   synergyConnections: TowerSynergyConnection[];
   synergyPairs: number;
@@ -442,6 +460,9 @@ export interface TowerStrategyAnalysis {
   protectedFragileCount: number;
   cantileverCount: number;
   cantileverParcelIds: string[];
+  /** Parcels perched on upper layers with 0.5-unit outer overhang past the cargo deck edge. */
+  outerOverhangCount: number;
+  outerOverhangParcelIds: string[];
   buriedUrgentIds: string[];
   buriedUrgentOrderRanks: Record<string, number>;
   urgentTopBonus: boolean;
@@ -454,6 +475,18 @@ export interface TowerStrategyAnalysis {
   fanColdChainParcelIds: string[];
   /** True when heavy low-CoM / bed-ballasted setup enables smashing light obstacles. */
   heavyBulldozer: boolean;
+  /** 🔗 同站联单: adjacent parcels addressed to the same recipient (no bottom-pull wobble + bundle tip bonus). */
+  sameStopBundleLinks: { aId: string; bId: string; cx1: number; cy1: number; cx2: number; cy2: number }[];
+  sameStopBundleParcelIds: string[];
+  sameStopBundlePairs: number;
+  /** 🛡 缓冲护脆: light/normal parcels placed beside or beneath fragile parcels absorb bump damage. */
+  cushionFragile: boolean;
+  cushionFragileParcelIds: string[];
+  cushionPadParcelIds: string[];
+  cushionLinks: { aId: string; bId: string; cx1: number; cy1: number; cx2: number; cy2: number }[];
+  cushionShieldCharges: number;
+  /** ⚖ 对称配平: balanced left-right load distribution across side rails, bed, or tower columns. */
+  twinBalance: boolean;
   comNorm: number;
   verticalCoMRatio: number;
   heavyLowBonus: boolean;
@@ -484,6 +517,7 @@ export interface PackingStats {
   fullLoadBonus: number;
   totalEstimate: number;
   hasLongParcel: boolean;
+  hasOuterOverhang?: boolean;
   crushedFragileCount?: number;
   stabilityTier?: 'steady' | 'caution' | 'danger';
   stabilityBonus?: number;
@@ -905,12 +939,34 @@ export class PackingSystem {
 
     if (minSupport === Infinity) minSupport = 0;
     if (maxSupport <= 0.001) {
+      const halfPlatform = this.towerWidth / 2;
+      if (parcel.w <= this.towerWidth) {
+        // Normal-width parcels cannot overhang outside bare floor deck [-towerWidth/2, +towerWidth/2].
+        const onBareDeck = Math.abs(x) + parcel.w / 2 <= halfPlatform + 0.001;
+        return {
+          landingY: 0,
+          minSupportY: 0,
+          supportRatio: onBareDeck ? 1 : 0,
+          supportQuality: 'flat',
+          supported: onBareDeck,
+        };
+      }
+      // Oversized horizontal parcels (e.g. 3x1 guitar on 2-wide rack) may overhang bare floor up to 1 unit (>=50% deck contact).
+      let deckSlices = 0;
+      for (let s = 0; s < samples; s++) {
+        const sx = left + (s + 0.5) * 0.5;
+        if (sx >= -halfPlatform + 0.001 && sx <= halfPlatform - 0.001) {
+          deckSlices++;
+        }
+      }
+      const deckRatio = deckSlices / samples;
+      const supported = deckRatio >= 0.5 - 0.001;
       return {
         landingY: 0,
         minSupportY: 0,
-        supportRatio: 1,
-        supportQuality: 'flat',
-        supported: true,
+        supportRatio: deckRatio,
+        supportQuality: deckRatio >= 0.999 ? 'flat' : 'cantilever',
+        supported,
       };
     }
     let supportedSlices = 0;
@@ -919,7 +975,7 @@ export class PackingSystem {
     }
     const supportRatio = supportedSlices / samples;
     const supportQuality: 'flat' | 'cantilever' = supportRatio >= 0.999 ? 'flat' : 'cantilever';
-    // Flexible match: require at least 50% bottom footprint contact (e.g. 1x2 base supporting 2x2).
+    // Flexible match: require at least 50% bottom footprint contact (e.g. 1x2 base supporting 2x2, or 1x1 overhanging 0.5 past 2x2 edge).
     const supported = supportRatio >= 0.5 - 0.001;
     return { landingY: maxSupport, minSupportY: minSupport, supportRatio, supportQuality, supported };
   }
@@ -935,10 +991,13 @@ export class PackingSystem {
     return this.placed.map((item) => item.parcel);
   }
 
-  /** Maximum |x| for a parcel so it stays on the platform. */
+  /** Maximum |x| for a parcel, allowing 0.5-unit normal overhang or up to 1-unit overhang when w = towerWidth + 1. */
   public getMaxTowerOffset(parcel: ParcelInstance): number {
-    if (parcel.w > this.towerWidth) return -1;
-    return Math.max(0, Math.floor(((this.towerWidth - parcel.w) / 2) * 2) / 2);
+    if (parcel.w > this.towerWidth + 1) return -1;
+    if (parcel.w > this.towerWidth) {
+      return Math.max(0, Math.floor((1.0 - (parcel.w - this.towerWidth) / 2) * 2) / 2);
+    }
+    return Math.max(0, Math.floor(((this.towerWidth - parcel.w) / 2 + 0.5) * 2) / 2);
   }
 
   /** Weighted average x of the stack + side/bed mounts using true per-parcel CoM points. */
@@ -961,6 +1020,138 @@ export class PackingSystem {
       preview,
       strapBound
     );
+  }
+
+  /**
+   * Simulates unloading the earliest route stop (e.g. ①号站) from the packed rig:
+   * drops any parcels resting above removed stop-1 items, recomputes 2D CoM & chassis tilt,
+   * and flags dynamic balance shifts or structural jolts before departure.
+   */
+  public evaluatePostFirstStopEvolution(
+    chassisMass: number = 1.35,
+    strapBound: boolean = false
+  ): PostStopEvolution | null {
+    const totalLoaded = this.placed.length + this.mounts.length;
+    if (totalLoaded < 2) return null;
+
+    let minStop = Infinity;
+    for (const item of this.placed) {
+      if (item.parcel.orderRole !== 'bonus' && item.parcel.stopOrder && item.parcel.stopOrder < minStop) {
+        minStop = item.parcel.stopOrder;
+      }
+    }
+    for (const m of this.mounts) {
+      if (m.parcel.orderRole !== 'bonus' && m.parcel.stopOrder && m.parcel.stopOrder < minStop) {
+        minStop = m.parcel.stopOrder;
+      }
+    }
+    if (!Number.isFinite(minStop)) return null;
+
+    const isRemoved = (p: ParcelInstance): boolean => p.orderRole !== 'bonus' && p.stopOrder === minStop;
+    const removedParcelIds: string[] = [];
+    const remainingPlacedRaw: { parcel: ParcelInstance; x: number; y: number }[] = [];
+    for (const item of this.placed) {
+      if (isRemoved(item.parcel)) {
+        removedParcelIds.push(item.parcel.id);
+      } else {
+        remainingPlacedRaw.push({ parcel: item.parcel, x: item.x ?? 0, y: item.y ?? 0 });
+      }
+    }
+    const remainingMounts: { parcel: ParcelInstance; kind: MountSlotId; slotId?: string }[] = [];
+    for (const m of this.mounts) {
+      if (isRemoved(m.parcel)) {
+        removedParcelIds.push(m.parcel.id);
+      } else {
+        remainingMounts.push({ parcel: m.parcel, kind: m.kind, slotId: m.slotId });
+      }
+    }
+
+    const remainingCount = remainingPlacedRaw.length + remainingMounts.length;
+    if (removedParcelIds.length === 0 || remainingCount === 0) return null;
+
+    // Settle remaining tower parcels bottom-up under gravity and flag any that drop/jolt when stop-1 is pulled
+    remainingPlacedRaw.sort((a, b) => a.y - b.y);
+    const settledTower: { parcel: ParcelInstance; x: number; y: number }[] = [];
+    const settledYById: Record<string, number> = {};
+    const unsupportedAfterIds: string[] = [];
+
+    for (const item of remainingPlacedRaw) {
+      const aL = item.x - item.parcel.w / 2;
+      const aR = item.x + item.parcel.w / 2;
+      let landY = 0;
+      for (const below of settledTower) {
+        const bL = below.x - below.parcel.w / 2;
+        const bR = below.x + below.parcel.w / 2;
+        if (Math.min(aR, bR) - Math.max(aL, bL) > 0.01) {
+          landY = Math.max(landY, below.y + below.parcel.h);
+        }
+      }
+      if (landY < item.y - 0.01) {
+        unsupportedAfterIds.push(item.parcel.id);
+      }
+      settledYById[item.parcel.id] = landY;
+      settledTower.push({ parcel: item.parcel, x: item.x, y: landY });
+    }
+
+    const beforeRig = this.getRigPhysicsBalance(chassisMass, undefined, strapBound);
+    const afterRig = computeRigPhysicsBalance(
+      settledTower,
+      remainingMounts,
+      this.towerWidth,
+      this.towerHeightLimit,
+      chassisMass,
+      undefined,
+      strapBound
+    );
+
+    const tiltDeltaDeg = Math.abs(afterRig.chassisTiltDeg) - Math.abs(beforeRig.chassisTiltDeg);
+    const handlingDelta = afterRig.handlingScore - beforeRig.handlingScore;
+    const stopGlyphs = ['①', '②', '③', '④', '⑤', '⑥'];
+    const stopTag = stopGlyphs[minStop - 1] ?? `${minStop}号`;
+    const afterAbsDeg = Math.abs(afterRig.chassisTiltDeg);
+    const leanDir = afterRig.chassisTiltDeg < 0 ? '左倾' : '右倾';
+
+    let severity: 'danger' | 'warn' | 'steady' = 'steady';
+    if (
+      unsupportedAfterIds.length > 0 ||
+      afterRig.handlingTier === 'uncontrollable' ||
+      (afterAbsDeg >= 7.0 && tiltDeltaDeg >= 2.0)
+    ) {
+      severity = 'danger';
+    } else if (
+      afterRig.handlingTier === 'unstable' ||
+      (afterAbsDeg >= 3.8 && tiltDeltaDeg >= 1.6) ||
+      handlingDelta <= -10
+    ) {
+      severity = 'warn';
+    }
+
+    let summary: string;
+    if (unsupportedAfterIds.length > 0) {
+      summary = `${stopTag}站卸后上层会塌晃！建议将${stopTag}件放顶层`;
+    } else if (severity === 'danger') {
+      summary = `${stopTag}站卸后猛${leanDir}${afterAbsDeg.toFixed(1)}° · 操控骤降至${afterRig.handlingScore}`;
+    } else if (severity === 'warn') {
+      summary = `${stopTag}站卸后${leanDir}${afterAbsDeg.toFixed(1)}° · 操控${beforeRig.handlingScore}→${afterRig.handlingScore}`;
+    } else if (afterAbsDeg < 0.6) {
+      summary = `${stopTag}站卸后底盘仍水平 · 操控${afterRig.handlingScore}`;
+    } else {
+      summary = `${stopTag}站卸后仍稳 · ${leanDir}${afterAbsDeg.toFixed(1)}° · 操控${afterRig.handlingScore}`;
+    }
+
+    return {
+      firstStopOrder: minStop,
+      removedParcelIds,
+      remainingCount,
+      beforeRig,
+      afterRig,
+      settledYById,
+      unsupportedAfterIds,
+      tiltDeltaDeg,
+      handlingDelta,
+      severity,
+      summary,
+    };
   }
 
   public getTowerPlaceCheck(
@@ -1050,8 +1241,14 @@ export class PackingSystem {
       // 1. Prefer packing low and flat first, while still welcoming flexible 1x2/2x2 cantilevers when needed
       let score = -landingY * 100 + (check.supportQuality === 'flat' ? 95 : 0);
 
+      // Keep cargo inside the deck edge first; use 0.5 outer overhang as deliberate fallback when width is tight
+      if (Math.abs(x) + parcel.w / 2 > this.towerWidth / 2 + 0.01) {
+        score -= 22;
+      }
+
       // Slight preference for standard column-aligned slots over 0.5-offset unless half-grid improves balance/fit
-      const isColAligned = Math.abs(Math.round(x + max) - (x + max)) < 0.01;
+      const insideMax = Math.max(0, (this.towerWidth - parcel.w) / 2);
+      const isColAligned = Math.abs(Math.round(x + insideMax) - (x + insideMax)) < 0.01;
       if (isColAligned) score += 8;
 
       // 2. Projected lateral center-of-mass balance
@@ -1230,6 +1427,228 @@ export class PackingSystem {
     return true;
   }
 
+  /**
+   * Rotates a parcel already stacked on the rack in place, preserving support and height bounds
+   * (with up to 1-unit horizontal overhang and half-grid alignment). Rolls back cleanly if no valid fit exists.
+   */
+  public rotatePlacedParcel(placedIdx: number): boolean {
+    const targetItem = this.placed[placedIdx];
+    if (!targetItem) return false;
+    const targetParcel = targetItem.parcel;
+    if (targetParcel.w === targetParcel.h) return false;
+
+    const snapPlaced = this.placed.map((item) => ({
+      item,
+      gx: item.gx,
+      gy: item.gy,
+      x: item.x ?? 0,
+      y: item.y ?? 0,
+      w: item.parcel.w,
+      h: item.parcel.h,
+      rotated: item.parcel.rotated,
+      towerX: item.parcel.towerX,
+      towerY: item.parcel.towerY,
+    }));
+    const snapTray = [...this.tray];
+    const snapSelPlaced = this.selectedPlacedIndex;
+    const snapSelTray = this.selectedTrayIndex;
+
+    const restore = (): false => {
+      this.placed = snapPlaced.map((s) => {
+        s.item.gx = s.gx;
+        s.item.gy = s.gy;
+        s.item.x = s.x;
+        s.item.y = s.y;
+        s.item.parcel.w = s.w;
+        s.item.parcel.h = s.h;
+        s.item.parcel.rotated = s.rotated;
+        s.item.parcel.towerX = s.towerX;
+        s.item.parcel.towerY = s.towerY;
+        return s.item;
+      });
+      this.tray = [...snapTray];
+      this.selectedPlacedIndex = snapSelPlaced;
+      this.selectedTrayIndex = snapSelTray;
+      return false;
+    };
+
+    const origX = targetItem.x ?? 0;
+    const nw = targetParcel.h;
+    const nh = targetParcel.w;
+    targetParcel.w = nw;
+    targetParcel.h = nh;
+    targetParcel.rotated = !targetParcel.rotated;
+
+    if (targetParcel.h > this.towerHeightLimit) {
+      return restore();
+    }
+    const max = this.getMaxTowerOffset(targetParcel);
+    if (max < 0) {
+      return restore();
+    }
+
+    const candidates: number[] = [];
+    const snappedOrig = this.snapTowerX(targetParcel, origX);
+    candidates.push(snappedOrig);
+    const stepCount = Math.round(max * 4);
+    for (let s = 0; s <= stepCount; s++) {
+      const cx = Math.round((-max + s * 0.5) * 2) / 2;
+      if (cx > max + 0.001) break;
+      if (!candidates.some((v) => Math.abs(v - cx) < 0.01)) {
+        candidates.push(cx);
+      }
+    }
+    candidates.sort((a, b) => {
+      const da = Math.abs(a - origX);
+      const db = Math.abs(b - origX);
+      if (Math.abs(da - db) > 0.01) return da - db;
+      return Math.abs(a) - Math.abs(b);
+    });
+
+    const cloneEntries = (entries: typeof snapPlaced, excludeIdx: number) =>
+      entries
+        .filter((_, idx) => idx !== excludeIdx)
+        .map((s) => ({ parcel: s.item.parcel, gx: s.gx, gy: s.gy, x: s.x, y: s.y }));
+
+    // Mode A: keep parcel in its existing stack order (shifting x slightly if needed)
+    for (const candX of candidates) {
+      const below = snapPlaced
+        .slice(0, placedIdx)
+        .map((s) => ({ parcel: s.item.parcel, gx: s.gx, gy: s.gy, x: s.x, y: s.y }));
+      const above = snapPlaced
+        .slice(placedIdx + 1)
+        .map((s) => ({ parcel: s.item.parcel, gx: s.gx, gy: s.gy, x: s.x, y: s.y }));
+
+      this.placed = below;
+      this.tray = [...snapTray];
+      const check = this.getTowerPlaceCheck(targetParcel, candX);
+      if (!check.fits) continue;
+
+      this.placed = [
+        ...below,
+        { parcel: targetParcel, gx: 0, gy: 0, x: candX, y: check.landingY },
+        ...above,
+      ];
+      const dropped = this.resettleTower();
+      if (dropped === 0 && this.getTowerHeight() <= this.towerHeightLimit + 0.001) {
+        for (const item of this.placed) {
+          item.parcel.towerX = item.x ?? 0;
+          item.parcel.towerY = item.y ?? 0;
+        }
+        this.selectedPlacedIndex = placedIdx;
+        this.selectedTrayIndex = null;
+        return true;
+      }
+    }
+
+    // Mode B: settle surrounding parcels first, then place rotated parcel cleanly on top
+    this.placed = cloneEntries(snapPlaced, placedIdx);
+    this.tray = [...snapTray];
+    const restDropped = this.resettleTower();
+    if (restDropped === 0 && this.getTowerHeight() <= this.towerHeightLimit + 0.001) {
+      for (const candX of candidates) {
+        const check = this.getTowerPlaceCheck(targetParcel, candX);
+        if (!check.fits) continue;
+        this.placed.push({ parcel: targetParcel, gx: 0, gy: 0, x: candX, y: check.landingY });
+        for (const item of this.placed) {
+          item.parcel.towerX = item.x ?? 0;
+          item.parcel.towerY = item.y ?? 0;
+        }
+        this.selectedPlacedIndex = this.placed.length - 1;
+        this.selectedTrayIndex = null;
+        return true;
+      }
+    }
+
+    return restore();
+  }
+
+  /**
+   * Slides an already-placed parcel horizontally to a new half-grid x position on the rack,
+   * settling remaining cargo cleanly or rolling back on failure.
+   */
+  public movePlacedParcel(placedIdx: number, rawX: number): boolean {
+    const targetItem = this.placed[placedIdx];
+    if (!targetItem) return false;
+    const candX = this.snapTowerX(targetItem.parcel, rawX);
+    if (Math.abs(candX - (targetItem.x ?? 0)) < 0.01) return false;
+
+    const snapPlaced = this.placed.map((item) => ({
+      item,
+      gx: item.gx,
+      gy: item.gy,
+      x: item.x ?? 0,
+      y: item.y ?? 0,
+      towerX: item.parcel.towerX,
+      towerY: item.parcel.towerY,
+    }));
+    const snapTray = [...this.tray];
+    const snapSelPlaced = this.selectedPlacedIndex;
+    const snapSelTray = this.selectedTrayIndex;
+
+    const restore = (): false => {
+      this.placed = snapPlaced.map((s) => {
+        s.item.gx = s.gx;
+        s.item.gy = s.gy;
+        s.item.x = s.x;
+        s.item.y = s.y;
+        s.item.parcel.towerX = s.towerX;
+        s.item.parcel.towerY = s.towerY;
+        return s.item;
+      });
+      this.tray = [...snapTray];
+      this.selectedPlacedIndex = snapSelPlaced;
+      this.selectedTrayIndex = snapSelTray;
+      return false;
+    };
+
+    const below = snapPlaced
+      .slice(0, placedIdx)
+      .map((s) => ({ parcel: s.item.parcel, gx: s.gx, gy: s.gy, x: s.x, y: s.y }));
+    const above = snapPlaced
+      .slice(placedIdx + 1)
+      .map((s) => ({ parcel: s.item.parcel, gx: s.gx, gy: s.gy, x: s.x, y: s.y }));
+
+    this.placed = below;
+    this.tray = [...snapTray];
+    const check = this.getTowerPlaceCheck(targetItem.parcel, candX);
+    if (check.fits) {
+      this.placed = [
+        ...below,
+        { parcel: targetItem.parcel, gx: 0, gy: 0, x: candX, y: check.landingY },
+        ...above,
+      ];
+      if (this.resettleTower() === 0 && this.getTowerHeight() <= this.towerHeightLimit + 0.001) {
+        for (const item of this.placed) {
+          item.parcel.towerX = item.x ?? 0;
+          item.parcel.towerY = item.y ?? 0;
+        }
+        this.selectedPlacedIndex = placedIdx;
+        this.selectedTrayIndex = null;
+        return true;
+      }
+    }
+
+    // Fallback: move parcel cleanly onto top layer at candX
+    this.placed = [...below, ...above];
+    this.tray = [...snapTray];
+    if (this.resettleTower() === 0) {
+      const topCheck = this.getTowerPlaceCheck(targetItem.parcel, candX);
+      if (topCheck.fits) {
+        this.placed.push({ parcel: targetItem.parcel, gx: 0, gy: 0, x: candX, y: topCheck.landingY });
+        for (const item of this.placed) {
+          item.parcel.towerX = item.x ?? 0;
+          item.parcel.towerY = item.y ?? 0;
+        }
+        this.selectedPlacedIndex = this.placed.length - 1;
+        this.selectedTrayIndex = null;
+        return true;
+      }
+    }
+
+    return restore();
+  }
+
   /** True 2D spatial contact connections between matching-color parcels on the tower. */
   public getTowerSynergyConnections(): TowerSynergyConnection[] {
     const conns: TowerSynergyConnection[] = [];
@@ -1290,13 +1709,19 @@ export class PackingSystem {
     let protectedFragileCount = 0;
     let cantileverCount = 0;
     const cantileverParcelIds: string[] = [];
+    let outerOverhangCount = 0;
+    const outerOverhangParcelIds: string[] = [];
 
     for (let i = 0; i < this.placed.length; i++) {
       const item = this.placed[i];
+      const ax = item.x ?? 0;
       const ay = item.y ?? 0;
+      if (Math.abs(ax) + item.parcel.w / 2 > this.towerWidth / 2 + 0.01) {
+        outerOverhangCount++;
+        outerOverhangParcelIds.push(item.parcel.id);
+      }
       if (ay > 0.01) {
         // Count parcels perched on a partial/cantilever support
-        const ax = item.x ?? 0;
         const left = ax - item.parcel.w / 2;
         const samples = Math.max(2, Math.round(item.parcel.w * 2));
         let supportedSlices = 0;
@@ -1318,7 +1743,6 @@ export class PackingSystem {
         }
       }
       if (item.parcel.type !== 'fragile') continue;
-      const ax = item.x ?? 0;
       const ax1 = ax - item.parcel.w / 2;
       const ax2 = ax + item.parcel.w / 2;
       const ay2 = ay + item.parcel.h;
@@ -1455,6 +1879,102 @@ export class PackingSystem {
     const fanColdChainParcelIds = Array.from(fanColdChainSet);
     const fanColdChain = fanColdChainParcelIds.length > 0;
 
+    // Build Synergy #3: 🔗 同站联单 (Adjacent parcels on the tower addressed to the exact same recipient)
+    const getRecipientKey = (p: ParcelInstance): string | null => {
+      if (p.orderRole === 'bonus') {
+        return p.extraRecipientId ? `bonus:${p.extraRecipientId}` : null;
+      }
+      return p.destId ? `nb:${p.destId}` : null;
+    };
+    const sameStopBundleLinks: { aId: string; bId: string; cx1: number; cy1: number; cx2: number; cy2: number }[] = [];
+    const sameStopBundleSet = new Set<string>();
+    // Build Synergy #4: 🛡 缓冲护脆 (A 'normal'/轻 parcel placed directly below or beside a 'fragile'/高 parcel)
+    const cushionFragileSet = new Set<string>();
+    const cushionPadSet = new Set<string>();
+    const cushionLinks: { aId: string; bId: string; cx1: number; cy1: number; cx2: number; cy2: number }[] = [];
+
+    for (let i = 0; i < this.placed.length; i++) {
+      const a = this.placed[i];
+      const ax = a.x ?? 0;
+      const ay = a.y ?? 0;
+      const ax1 = ax - a.parcel.w / 2;
+      const ax2 = ax + a.parcel.w / 2;
+      const ay1 = ay;
+      const ay2 = ay + a.parcel.h;
+      const aRec = getRecipientKey(a.parcel);
+      for (let j = i + 1; j < this.placed.length; j++) {
+        const b = this.placed[j];
+        const bx = b.x ?? 0;
+        const by = b.y ?? 0;
+        const bx1 = bx - b.parcel.w / 2;
+        const bx2 = bx + b.parcel.w / 2;
+        const by1 = by;
+        const by2 = by + b.parcel.h;
+        const touchH =
+          (Math.abs(ax2 - bx1) < 0.01 || Math.abs(bx2 - ax1) < 0.01) &&
+          Math.min(ay2, by2) - Math.max(ay1, by1) >= 0.45;
+        const touchV =
+          (Math.abs(ay2 - by1) < 0.01 || Math.abs(by2 - ay1) < 0.01) &&
+          Math.min(ax2, bx2) - Math.max(ax1, bx1) >= 0.45;
+        if (!touchH && !touchV) continue;
+
+        const bRec = getRecipientKey(b.parcel);
+        if (aRec && bRec && aRec === bRec) {
+          sameStopBundleSet.add(a.parcel.id);
+          sameStopBundleSet.add(b.parcel.id);
+          sameStopBundleLinks.push({
+            aId: a.parcel.id,
+            bId: b.parcel.id,
+            cx1: ax,
+            cy1: ay + a.parcel.h * 0.5,
+            cx2: bx,
+            cy2: by + b.parcel.h * 0.5,
+          });
+        }
+
+        // Cushion check: normal parcel directly below or beside a fragile parcel (never crushing it from above)
+        const aIsNormal = a.parcel.type === 'normal';
+        const bIsNormal = b.parcel.type === 'normal';
+        const aIsFragile = a.parcel.type === 'fragile';
+        const bIsFragile = b.parcel.type === 'fragile';
+        if (aIsFragile && bIsNormal) {
+          const bBelowA = Math.abs(by2 - ay1) < 0.01 && Math.min(ax2, bx2) - Math.max(ax1, bx1) >= 0.45;
+          if (touchH || bBelowA) {
+            cushionFragileSet.add(a.parcel.id);
+            cushionPadSet.add(b.parcel.id);
+            cushionLinks.push({
+              aId: a.parcel.id,
+              bId: b.parcel.id,
+              cx1: ax,
+              cy1: ay + a.parcel.h * 0.5,
+              cx2: bx,
+              cy2: by + b.parcel.h * 0.5,
+            });
+          }
+        } else if (bIsFragile && aIsNormal) {
+          const aBelowB = Math.abs(ay2 - by1) < 0.01 && Math.min(ax2, bx2) - Math.max(ax1, bx1) >= 0.45;
+          if (touchH || aBelowB) {
+            cushionFragileSet.add(b.parcel.id);
+            cushionPadSet.add(a.parcel.id);
+            cushionLinks.push({
+              aId: b.parcel.id,
+              bId: a.parcel.id,
+              cx1: bx,
+              cy1: by + b.parcel.h * 0.5,
+              cx2: ax,
+              cy2: ay + a.parcel.h * 0.5,
+            });
+          }
+        }
+      }
+    }
+    const sameStopBundleParcelIds = Array.from(sameStopBundleSet);
+    const sameStopBundlePairs = sameStopBundleLinks.length;
+    const cushionFragileParcelIds = Array.from(cushionFragileSet);
+    const cushionPadParcelIds = Array.from(cushionPadSet);
+    const cushionFragile = cushionFragileParcelIds.length > 0;
+    const cushionShieldCharges = Math.min(2, cushionFragileParcelIds.length);
+
     const com = this.getCenterOfMass();
     const comNorm = this.towerWidth > 0 ? com / (this.towerWidth / 2) : 0;
     const towerH = Math.max(1, this.getTowerHeight());
@@ -1462,16 +1982,20 @@ export class PackingSystem {
     let yMoment = 0;
     let hasHeavyAtBase = false;
     let heavyOverLight = false;
+    let hasLeftColParcel = false;
+    let hasRightColParcel = false;
 
     for (let i = 0; i < this.placed.length; i++) {
       const a = this.placed[i];
       const aw = Math.max(0.1, a.parcel.weight ?? 1);
+      const ax = a.x ?? 0;
       const ay = a.y ?? 0;
+      if (ax <= -0.2) hasLeftColParcel = true;
+      if (ax >= 0.2) hasRightColParcel = true;
       wSum += aw;
       yMoment += aw * (ay + a.parcel.h * 0.5);
       if (aw >= 1.5 && ay <= 0.01) hasHeavyAtBase = true;
       if (aw >= 1.5 && ay > 0.01) {
-        const ax = a.x ?? 0;
         const ax1 = ax - a.parcel.w / 2;
         const ax2 = ax + a.parcel.w / 2;
         for (let j = 0; j < this.placed.length; j++) {
@@ -1492,9 +2016,19 @@ export class PackingSystem {
 
     // Bed-stowed cargo acts as low-altitude ballast, pulling vertical CoM down and anchoring the rig!
     let bedMountCount = 0;
+    let hasSideLeft = false;
+    let hasSideRight = false;
+    let hasBedLeft = false;
+    let hasBedRight = false;
     for (const m of this.mounts) {
+      if (m.kind === 'side_left') hasSideLeft = true;
+      if (m.kind === 'side_right') hasSideRight = true;
       if (m.kind === 'bed') {
         bedMountCount++;
+        const parsed = m.slotId.startsWith('bed_') ? parseInt(m.slotId.slice(4), 10) : bedMountCount;
+        const slotIdx = Number.isNaN(parsed) ? bedMountCount - 1 : Math.max(0, parsed - 1);
+        if (slotIdx % 2 === 0) hasBedLeft = true;
+        else hasBedRight = true;
         const bw = Math.max(0.5, m.parcel.weight ?? 1.5);
         wSum += bw;
         yMoment += bw * 0.25;
@@ -1510,16 +2044,24 @@ export class PackingSystem {
     const heavyBulldozer =
       (bedMountCount >= 1 && !topHeavy && Math.abs(comNorm) <= 0.42) ||
       (heavyLowBonus && towerH <= 4 && this.placed.length >= 2);
+    // Build Synergy #5: ⚖ 对称配平 (Left & right sides both loaded and net CoM sits dead-center)
+    const hasSymmetricPair =
+      (hasSideLeft && hasSideRight) ||
+      (hasBedLeft && hasBedRight) ||
+      (hasLeftColParcel && hasRightColParcel);
+    const twinBalance = loadedCount >= 2 && hasSymmetricPair && Math.abs(comNorm) <= 0.14;
 
     let stabilityTier: 'steady' | 'caution' | 'danger' = 'steady';
-    if (Math.abs(comNorm) > 0.62 || topHeavy) {
+    if (Math.abs(comNorm) > 0.62 || topHeavy || outerOverhangCount >= 2) {
       stabilityTier = 'danger';
-    } else if (Math.abs(comNorm) > 0.34 || cantileverCount > 0) {
+    } else if (Math.abs(comNorm) > 0.34 || cantileverCount > 0 || outerOverhangCount > 0) {
       stabilityTier = 'caution';
     }
 
     const stabilityLabel =
-      topHeavy
+      outerOverhangCount > 0
+        ? `外探半格×${outerOverhangCount}·易蹭甩`
+        : topHeavy
         ? '头重脚轻·易晃'
         : Math.abs(comNorm) > 0.62
           ? comNorm < 0
@@ -1531,16 +2073,18 @@ export class PackingSystem {
               : '重心偏右'
             : cantileverCount > 0
               ? `半格咬合×${cantileverCount}`
-              : heavyBulldozer
-                ? '重装压路·稳!'
-                : heavyLowBonus
-                  ? '重物压底·稳!'
-                  : loadedCount > 0
-                    ? '重心居中·稳'
-                    : '等待装车';
+              : twinBalance
+                ? '对称配平·稳!'
+                : heavyBulldozer
+                  ? '重装压路·稳!'
+                  : heavyLowBonus
+                    ? '重物压底·稳!'
+                    : loadedCount > 0
+                      ? '重心居中·稳'
+                      : '等待装车';
 
     const stabilityBonusRate =
-      stabilityTier === 'steady' && loadedCount >= 3 && heavyLowBonus
+      stabilityTier === 'steady' && loadedCount >= 3 && (heavyLowBonus || twinBalance)
         ? 0.08
         : stabilityTier === 'steady' && loadedCount >= 2
           ? 0.04
@@ -1555,6 +2099,8 @@ export class PackingSystem {
       protectedFragileCount,
       cantileverCount,
       cantileverParcelIds,
+      outerOverhangCount,
+      outerOverhangParcelIds,
       buriedUrgentIds,
       buriedUrgentOrderRanks,
       urgentTopBonus,
@@ -1563,6 +2109,15 @@ export class PackingSystem {
       fanColdChain,
       fanColdChainParcelIds,
       heavyBulldozer,
+      sameStopBundleLinks,
+      sameStopBundleParcelIds,
+      sameStopBundlePairs,
+      cushionFragile,
+      cushionFragileParcelIds,
+      cushionPadParcelIds,
+      cushionLinks,
+      cushionShieldCharges,
+      twinBalance,
       comNorm,
       verticalCoMRatio,
       heavyLowBonus,
@@ -1692,6 +2247,7 @@ export class PackingSystem {
       fullLoadBonus,
       totalEstimate: baseFreight + baseTip + synergyBonus + fullLoadBonus + stabilityBonus,
       hasLongParcel,
+      hasOuterOverhang: analysis.outerOverhangCount > 0,
       crushedFragileCount: analysis.crushedFragileCount,
       stabilityTier: analysis.stabilityTier,
       stabilityBonus,

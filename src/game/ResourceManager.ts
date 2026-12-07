@@ -3766,10 +3766,10 @@ export class ResourceManager {
       ctx.fillRect(cx - lw / 2 + 3, cy + 2, lw - 10, 2);
     }
 
-    // Route color indicator corner dot + Fee tag
+    // Route color indicator corner dot
     ctx.fillStyle = colorSpec.border;
     ctx.beginPath();
-    ctx.arc(10, 10, 4.5, 0, Math.PI * 2);
+    ctx.arc(9, 9, minDim < 56 ? 3.5 : 4.2, 0, Math.PI * 2);
     ctx.fill();
 
     // Remove × badge if placed
@@ -3788,9 +3788,10 @@ export class ResourceManager {
       ResourceManager.drawText(ctx, '×', w - 8, 8.5);
     }
 
-    // "Live parcel" mood sticker: tells the player what this parcel needs without a tutorial
+    // "Live parcel" mood sticker: proportional sizing so small 1x1 boxes avoid badge crowding
     if (moodBadge) {
-      this.drawParcelMoodBadge(ctx, w - 15, h - 15, 9.5, moodBadge);
+      const moodR = Math.min(9.0, Math.max(5.5, minDim * 0.125));
+      this.drawParcelMoodBadge(ctx, w - moodR - 4, h - moodR - 4, moodR, moodBadge);
     }
 
     ctx.restore();

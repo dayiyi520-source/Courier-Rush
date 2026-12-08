@@ -5228,7 +5228,7 @@ export class GameCore {
     const pool = routeCandidates.length > 0 ? routeCandidates : candidates;
     const cand = pool[Math.floor(Math.random() * pool.length)];
     cand.type = spec.type;
-    cand.name = tpl.name;
+    cand.name = matchedVar.name || tpl.name;
     cand.colorCategory =
       spec.urgency === 'express' ? 'red' : spec.urgency === 'priority' ? 'blue' : 'green';
     cand.w = tpl.w;
@@ -6075,7 +6075,9 @@ export class GameCore {
   private getLobbyLayout() {
     const vm = this.getViewportMetrics();
     const sceneShift = ResourceManager.getLobbySceneShift(vm.h);
-    const topBarY = vm.topPad + vm.s(12);
+    // Shift the top three capsules (Rider Profile, Medal, Sound Toggle) down to leave generous
+    // vertical breathing room below mobile notches / mini-game capsule bars.
+    const topBarY = Math.max(vm.s(42), vm.topPad + vm.s(28));
     const topBarH = vm.s(32);
     const dockH = vm.s(66);
     const dockY = vm.h - vm.botPad - dockH - vm.s(20);
@@ -6083,18 +6085,18 @@ export class GameCore {
     const ctaY = dockY - ctaH - vm.s(16);
     const pillH = vm.s(38);
     const pillY = ctaY - pillH - vm.s(12);
-    const minTitleY = topBarY + topBarH + vm.s(24);
+    const minTitleY = topBarY + topBarH + vm.s(18);
     const titleY = Math.max(
       minTitleY,
-      Math.min(pillY - vm.s(136), vm.topPad + vm.s(86) + Math.round(sceneShift * 0.22))
+      Math.min(pillY - vm.s(136), topBarY + topBarH + vm.s(42) + Math.round(sceneShift * 0.22))
     );
     const sideBtnW = vm.s(64);
     const sideBtnH = vm.s(56);
     const sideBtnY = Math.max(
-      titleY + vm.s(24),
-      Math.min(pillY - sideBtnH - vm.s(10), topBarY + topBarH + vm.s(124) + sceneShift * 0.35)
+      titleY + vm.s(20),
+      Math.min(pillY - sideBtnH - vm.s(10), topBarY + topBarH + vm.s(112) + sceneShift * 0.35)
     );
-    const heroMinY = titleY + vm.s(60);
+    const heroMinY = titleY + vm.s(56);
     const heroMaxY = pillY - vm.s(34);
     const heroY = Math.max(
       heroMinY,
@@ -6107,18 +6109,32 @@ export class GameCore {
 
     const padX = vm.s(14);
     const muteW = vm.s(36);
+    const medalW = vm.s(46);
+    const medalGap = vm.s(6);
     const muteRect = { x: vm.stageRight - padX - muteW, y: topBarY, w: muteW, h: topBarH };
     const rankNow = getRiderRank(this.totalEarnedCoins).current;
-    const rankText = `★ Lv.${rankNow.level} ${rankNow.title} · ${this.totalEarnedCoins}币`;
+    const cityZone = this.getCurrentCityZone();
+    const rankText = `[${cityZone.platePrefix}] Lv.${rankNow.level} ${rankNow.title} · ${this.totalEarnedCoins}币`;
     const estimatedTextW = [...rankText].reduce(
       (sum, ch) => sum + (/[\u4e00-\u9fa5]/.test(ch) ? 11.8 : 6),
       0
     );
+    // Reserve horizontal space for both medalPillRect and muteRect so the 3 top capsules never overlap on small screens
+    const maxRankW = Math.max(
+      vm.s(132),
+      vm.stageWidth - padX * 2 - muteW - medalW - medalGap - vm.s(10)
+    );
     const rankW = Math.min(
-      vm.stageWidth - padX * 2 - muteW - vm.s(14),
-      Math.max(vm.s(158), vm.s(estimatedTextW + 38))
+      maxRankW,
+      Math.max(vm.s(148), vm.s(estimatedTextW + 34))
     );
     const rankPillRect = { x: vm.stageLeft + padX, y: topBarY, w: rankW, h: topBarH };
+    const medalPillRect = {
+      x: rankPillRect.x + rankW + medalGap,
+      y: topBarY,
+      w: medalW,
+      h: topBarH,
+    };
 
     const festivalBtnRect = { x: vm.stageLeft + padX, y: sideBtnY, w: sideBtnW, h: sideBtnH };
     const challengeBtnRect = {
@@ -6161,6 +6177,7 @@ export class GameCore {
       heroScale,
       muteRect,
       rankPillRect,
+      medalPillRect,
       festivalBtnRect,
       challengeBtnRect,
       levelPillRect,
@@ -15489,10 +15506,10 @@ export class GameCore {
       }
       // Collection medal next to the rank pill: tap to preview tiers.
       if (
-        x >= ll.rankPillRect.x + ll.rankPillRect.w + ll.s(4) &&
-        x <= ll.rankPillRect.x + ll.rankPillRect.w + ll.s(52) &&
-        y >= ll.rankPillRect.y - ll.s(4) &&
-        y <= ll.rankPillRect.y + ll.rankPillRect.h + ll.s(4)
+        x >= ll.medalPillRect.x - ll.s(2) &&
+        x <= ll.medalPillRect.x + ll.medalPillRect.w + ll.s(2) &&
+        y >= ll.medalPillRect.y - ll.s(4) &&
+        y <= ll.medalPillRect.y + ll.medalPillRect.h + ll.s(4)
       ) {
         this.showMedalPanel = true;
         platform.playSound('tap');
@@ -17587,18 +17604,17 @@ export class GameCore {
     {
       const medalTier = this.getFiveHeartTier();
       const qStats = this.getDailyQuestStats();
-      const mx = rk.x + rk.w + ll.s(6);
-      const mw = ll.s(46);
+      const mp = ll.medalPillRect;
       const hasAnyMedal = medalTier > 0 || qStats.badgesCollected > 0;
       const mFill =
         medalTier === 3 ? '#FACC15' : medalTier === 2 ? '#E2E8F0' : hasAnyMedal ? '#FDE68A' : '#FFFBF0';
       spriteManager.drawCelPanel(
         ctx,
-        mx,
-        rk.y,
-        mw,
-        rk.h,
-        rk.h * 0.5,
+        mp.x,
+        mp.y,
+        mp.w,
+        mp.h,
+        mp.h * 0.5,
         mFill,
         hasAnyMedal ? '#B45309' : '#EFE3CC',
         ll.lw(2)
@@ -17610,9 +17626,9 @@ export class GameCore {
       ResourceManager.drawText(
         ctx,
         qStats.badgesCollected > 0 ? `🏅${qStats.badgesCollected}` : '🏅勋章',
-        mx + mw * 0.5,
-        rk.y + rk.h * 0.5,
-        mw - ll.s(4)
+        mp.x + mp.w * 0.5,
+        mp.y + mp.h * 0.5,
+        mp.w - ll.s(4)
       );
     }
 
@@ -25679,12 +25695,41 @@ export class GameCore {
         itemMood = 'worried';
       }
 
+      const styleKey = ResourceManager.resolveParcelVisualStyle(parcel);
+      const customPal =
+        styleKey === 'iced_coffee' || styleKey === 'double_coffee_crate'
+          ? { top: '#D97706', front: '#78350F' }
+          : styleKey === 'tea_lemon'
+            ? { top: '#FDE047', front: '#D97706' }
+            : styleKey === 'fresh_milk' || styleKey === 'sweet_bowl'
+              ? { top: '#E0F2FE', front: '#3B82F6' }
+              : styleKey === 'flowers' || styleKey === 'strawberry_tart'
+                ? { top: '#FECDD3', front: '#E11D48' }
+                : styleKey === 'vase' || styleKey === 'glass' || styleKey === 'crab_seafood'
+                  ? { top: '#BAE6FD', front: '#0284C7' }
+                  : styleKey === 'panda_qingtuan'
+                    ? { top: '#BBF7D0', front: '#16A34A' }
+                    : styleKey === 'cat_gift' || styleKey === 'bag' || styleKey === 'skateboard'
+                      ? { top: '#E9D5FF', front: '#9333EA' }
+                      : styleKey === 'tech_chip' || styleKey === 'vip_pass' || styleKey === 'barbell' || styleKey === 'curved_monitor'
+                        ? { top: '#94A3B8', front: '#334155' }
+                        : styleKey === 'sichuan_hotpot' || styleKey === 'pastry_gift' || styleKey === 'skewer_snack'
+                          ? { top: '#FCA5A5', front: '#DC2626' }
+                          : styleKey === 'beijing_hotpot' || styleKey === 'steamed_bun' || styleKey === 'gramophone'
+                            ? { top: '#FDE68A', front: '#D97706' }
+                            : pal;
+
       ctx.save();
       ctx.translate(topCX, by + bh / 2);
       ctx.rotate(
         (i % 2 === 0 ? 1 : -1) * 0.05 + (sway * (0.28 + i * 0.14) * tiltExag * Math.PI) / 180
       );
-      spriteManager.drawCelPanel(ctx, -bw / 2, -bh / 2, bw, bh, 3.5, pal.top, pal.front, 2.1);
+      spriteManager.drawCelPanel(ctx, -bw / 2, -bh / 2, bw, bh, 3.5, customPal.top, customPal.front, 2.1);
+
+      // Decorative ribbon / badge motif per parcel style
+      ctx.fillStyle = parcel.variantAccent ?? 'rgba(255, 255, 255, 0.55)';
+      ctx.fillRect(-bw / 2 + 3, -bh / 2 + 2.5, 4.5, bh - 5);
+      ctx.fillRect(bw / 2 - 7.5, -bh / 2 + 2.5, 4.5, bh - 5);
 
       // Glossy top edge
       ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';

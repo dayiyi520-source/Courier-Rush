@@ -3505,7 +3505,115 @@ export class ResourceManager {
   }
 
   /**
-   * Draws high-detail illustrated parcels (Milk Tea, Fragile Cake, Acoustic Guitar, Normal Box).
+   * Resolves a distinct visual style key from parcel.name, parcel.variantId, and parcel.type
+   * so parcels with different names always have recognizable visual differences.
+   */
+  public static resolveParcelVisualStyle(parcel: ParcelInstance): string {
+    const n = parcel.name || '';
+    if (n.includes('新年贺卡')) return 'letter';
+    if (n.includes('生煎') || n.includes('包子') || n.includes('点心笼') || n.includes('虾饺') || n.includes('年糕') || n.includes('卤煮') || n.includes('烧腊') || n.includes('饭盒') || n.includes('把子肉')) {
+      return 'steamed_bun';
+    }
+    if (n.includes('热干面') || n.includes('小面') || n.includes('片儿川') || n.includes('汤面') || n.includes('牛肉面')) {
+      return 'noodles_bowl';
+    }
+    if (n.includes('大闸蟹') || n.includes('毛肚') || n.includes('冰鲜') || n.includes('海鲜')) {
+      return 'crab_seafood';
+    }
+    if (n.includes('猫') || n.includes('水晶礼盒') || n.includes('盲盒')) {
+      return 'cat_gift';
+    }
+    if (n.includes('草莓塔')) {
+      return 'strawberry_tart';
+    }
+    if (n.includes('青团') || n.includes('熊猫')) {
+      return 'panda_qingtuan';
+    }
+    if (n.includes('月饼') || n.includes('定胜糕') || n.includes('荷花酥') || n.includes('玫瑰饼') || n.includes('年货')) {
+      return 'pastry_gift';
+    }
+    if (n.includes('象棋')) {
+      return 'chess_box';
+    }
+    if (n.includes('芯片') || n.includes('飞控') || n.includes('开发板') || n.includes('模组')) {
+      return 'tech_chip';
+    }
+    if (n.includes('门禁') || n.includes('通行证') || n.includes('秘件') || n.includes('密件') || n.includes('公文')) {
+      return 'vip_pass';
+    }
+    if (n.includes('冰粉') || n.includes('汤圆') || n.includes('米酒')) {
+      return 'sweet_bowl';
+    }
+    if (n.includes('冻柠茶') || n.includes('凉茶') || n.includes('龙井') || n.includes('桂花') || n.includes('酸梅') || n.includes('热红酒')) {
+      return 'tea_lemon';
+    }
+    if (n.includes('能量冰箱') || n.includes('双倍冰美式')) {
+      return 'double_coffee_crate';
+    }
+    if (n.includes('冰咖') || n.includes('冰美式') || n.includes('手冲')) {
+      return 'iced_coffee';
+    }
+    if (n.includes('杠铃')) {
+      return 'barbell';
+    }
+    if (n.includes('滑板')) {
+      return 'skateboard';
+    }
+    if (n.includes('糖葫芦') || n.includes('鸭脖')) {
+      return 'skewer_snack';
+    }
+    if (n.includes('茶壶') || n.includes('醒狮')) {
+      return 'long_teapot';
+    }
+    if (n.includes('绸伞') || n.includes('画轴')) {
+      return 'silk_umbrella';
+    }
+    if (n.includes('机臂') || n.includes('长轴') || n.includes('黑胶') || n.includes('唱片') || n.includes('灯牌') || n.includes('指示牌')) {
+      return 'tech_sign_arm';
+    }
+    if (n.includes('铜锅') || n.includes('景泰蓝')) {
+      return 'beijing_hotpot';
+    }
+    if (n.includes('九宫') || n.includes('红汤') || n.includes('底料') || n.includes('鸳鸯')) {
+      return 'sichuan_hotpot';
+    }
+    if (n.includes('蒸锅')) {
+      return 'commercial_steamer';
+    }
+    if (n.includes('老火煲') || n.includes('鸡汤') || n.includes('莲藕')) {
+      return 'clay_casserole';
+    }
+    if (n.includes('留声机')) {
+      return 'gramophone';
+    }
+    if (n.includes('补光灯')) {
+      return 'ring_light';
+    }
+    if (n.includes('显示器')) {
+      return 'curved_monitor';
+    }
+    if (n.includes('冷风机')) {
+      return 'air_cooler';
+    }
+    if (parcel.variantId) {
+      return parcel.variantId;
+    }
+    switch (parcel.type) {
+      case 'fresh':
+        return 'milk_tea';
+      case 'fragile':
+        return 'cake';
+      case 'long':
+        return 'guitar';
+      case 'fan':
+        return 'fan';
+      default:
+        return 'file';
+    }
+  }
+
+  /**
+   * Draws high-detail illustrated parcels with distinct visual designs for every variant and named item.
    */
   public static drawParcelArt(
     ctx: CanvasRenderingContext2D,
@@ -3551,29 +3659,24 @@ export class ResourceManager {
     ctx.roundRect(4, 4, w - 8, h - 8, 5);
     ctx.fill();
 
-    // Specific item artwork
     const cx = w / 2;
     const cy = h / 2;
     const minDim = Math.min(w, h);
+    const styleKey = this.resolveParcelVisualStyle(parcel);
 
-    const baseVariants = new Set(['file', 'milk_tea', 'cake', 'guitar', 'fan']);
-    const hasCustomVariant = !!parcel.variantId && !baseVariants.has(parcel.variantId);
-
-    if (hasCustomVariant) {
-      this.drawVariantParcelArt(ctx, w, h, parcel);
-    } else if (parcel.type === 'fresh') {
-      // Illustrated Iced Boba Milk Tea Cup!
+    if (styleKey === 'milk_tea') {
+      // Illustrated Iced Boba Milk Tea Cup (creamy foam + boba pearls + wide orange straw)
       const s = Math.min(1.15, minDim / 54);
       ctx.save();
       ctx.translate(cx, cy + 2);
       ctx.scale(s, s);
 
-      // Straw
+      // Wide boba straw
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 2.5;
-      ctx.fillStyle = '#A855F7';
+      ctx.lineWidth = 2.2;
+      ctx.fillStyle = '#F97316';
       ctx.beginPath();
-      ctx.roundRect(2, -25, 5, 16, 2);
+      ctx.roundRect(2, -25, 5.5, 16, 2);
       ctx.fill();
       ctx.stroke();
 
@@ -3588,11 +3691,22 @@ export class ResourceManager {
       ctx.fill();
       ctx.stroke();
 
+      // Creamy cheese-foam top layer inside cup
+      ctx.fillStyle = '#FFFBEB';
+      ctx.beginPath();
+      ctx.moveTo(-11, -9);
+      ctx.lineTo(11, -9);
+      ctx.lineTo(10.5, -3);
+      ctx.quadraticCurveTo(5, -1, 0, -3.5);
+      ctx.quadraticCurveTo(-5, -6, -10.5, -3);
+      ctx.closePath();
+      ctx.fill();
+
       // Boba pearls at bottom
       ctx.fillStyle = '#3E2723';
       for (const px of [-5, 0, 5, -2, 3]) {
         ctx.beginPath();
-        ctx.arc(px, 13 - (px % 2) * 2, 2.2, 0, Math.PI * 2);
+        ctx.arc(px, 13 - (px % 2) * 2, 2.3, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -3604,41 +3718,66 @@ export class ResourceManager {
       ctx.fill();
       ctx.stroke();
       ctx.restore();
-    } else if (parcel.type === 'fragile') {
-      // Fragile Pink Cake Box with tape & cracked heart!
-      ctx.fillStyle = '#F7A8B8';
+    } else if (styleKey === 'cake') {
+      // Illustrated Strawberry Cream Cake inside pastry window box!
+      const s = Math.min(1.15, minDim / 56);
+      ctx.save();
+      ctx.translate(cx, cy + 2);
+      ctx.scale(s, s);
+
+      // Soft pink pastry backdrop
+      ctx.fillStyle = '#FCE7F3';
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.roundRect(6, 6, w - 12, h - 12, 6);
+      ctx.roundRect(-20, -20, 40, 38, 6);
       ctx.fill();
       ctx.stroke();
 
-      // Cross ribbon
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-      ctx.fillRect(cx - 5, 6, 10, h - 12);
-      ctx.fillRect(6, cy - 5, w - 12, 10);
-
-      // Cracked heart emblem
-      ctx.fillStyle = '#DC2626';
+      // Golden cake base board
+      ctx.fillStyle = '#F59E0B';
       ctx.beginPath();
-      ctx.arc(cx - 6, cy - 4, 7, 0, Math.PI * 2);
-      ctx.arc(cx + 6, cy - 4, 7, 0, Math.PI * 2);
-      ctx.moveTo(cx - 12.5, cy - 1);
-      ctx.lineTo(cx, cy + 12);
-      ctx.lineTo(cx + 12.5, cy - 1);
+      ctx.roundRect(-16, 11, 32, 4.5, 2);
       ctx.fill();
-
-      // Crack zig-zag
-      ctx.strokeStyle = '#FFFDF7';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - 8);
-      ctx.lineTo(cx - 3, cy - 1);
-      ctx.lineTo(cx + 2, cy + 4);
-      ctx.lineTo(cx, cy + 11);
       ctx.stroke();
-    } else if (parcel.type === 'long') {
+
+      // Lower sponge cake tier
+      ctx.fillStyle = '#FDE68A';
+      ctx.beginPath();
+      ctx.roundRect(-14, -4, 28, 15, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Strawberry jam middle stripe
+      ctx.fillStyle = '#FB7185';
+      ctx.fillRect(-13, 3, 26, 3);
+
+      // Fluffy white whipped cream scallops along top of cake
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.roundRect(-14.5, -7, 29, 6, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Three ruby strawberries on top
+      for (const sx of [-8, 0, 8]) {
+        ctx.fillStyle = '#E11D48';
+        ctx.beginPath();
+        ctx.moveTo(sx, -16);
+        ctx.quadraticCurveTo(sx + 4.5, -13, sx + 3.5, -7);
+        ctx.lineTo(sx - 3.5, -7);
+        ctx.quadraticCurveTo(sx - 4.5, -13, sx, -16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Green leaf crown
+        ctx.fillStyle = '#22C55E';
+        ctx.beginPath();
+        ctx.arc(sx, -15.5, 1.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (styleKey === 'guitar') {
       // Acoustic Guitar inside Kraft Paper Bag!
       const vertical = h >= w;
       const longDim = vertical ? h : w;
@@ -3665,6 +3804,10 @@ export class ResourceManager {
       ctx.fill();
       ctx.stroke();
 
+      // Guitar bridge
+      ctx.fillStyle = '#5C3820';
+      ctx.fillRect(-5, 17, 10, 2.5);
+
       // Guitar neck
       ctx.fillStyle = '#6B4226';
       ctx.fillRect(-3.2, -20, 6.4, 24);
@@ -3683,8 +3826,8 @@ export class ResourceManager {
       ctx.fill();
       ctx.stroke();
       ctx.restore();
-    } else if (parcel.type === 'fan') {
-      // Cel-shaded Guochao Standing Floor Fan (matches warm cream highlight & thick ink style)
+    } else if (styleKey === 'fan') {
+      // Cel-shaded Guochao Standing Floor Fan
       const s = Math.min(1.15, minDim / 62);
       ctx.save();
       ctx.translate(cx, cy + 4);
@@ -3746,24 +3889,50 @@ export class ResourceManager {
       ctx.arc(0, -14, 11.2, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
-    } else {
-      // Normal Courier Box with shipping barcode label & tape
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-      ctx.fillRect(cx - 4, 4, 8, h - 8);
-      ctx.fillRect(4, cy - 4, w - 8, 8);
-
-      // White shipping sticker
-      const lw = Math.min(28, w - 14);
-      const lh = Math.min(18, h - 14);
-      ctx.fillStyle = '#FFFFFF';
+    } else if (styleKey === 'file') {
+      // Crisp Manila File Folder with white document sheet, metal clip & red seal
+      const s = Math.min(1.12, minDim / 54);
+      ctx.save();
+      ctx.translate(cx, cy + 1);
+      ctx.scale(s, s);
       ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.4;
-      ctx.fillRect(cx - lw / 2, cy - lh / 2, lw, lh);
-      ctx.strokeRect(cx - lw / 2, cy - lh / 2, lw, lh);
+      ctx.lineWidth = 2;
 
+      // Folder back tab
+      ctx.fillStyle = '#D97706';
+      ctx.beginPath();
+      ctx.roundRect(-16, -16, 15, 8, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // White paper sheet peeking out
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.roundRect(-13, -13, 26, 22, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Folder front pocket
+      ctx.fillStyle = '#FBBF24';
+      ctx.beginPath();
+      ctx.roundRect(-16, -6, 32, 21, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Text lines on folder label
       ctx.fillStyle = INK;
-      ctx.fillRect(cx - lw / 2 + 3, cy - 3, lw - 6, 2);
-      ctx.fillRect(cx - lw / 2 + 3, cy + 2, lw - 10, 2);
+      ctx.fillRect(-11, -1, 13, 2.2);
+      ctx.fillRect(-11, 4, 10, 2.2);
+
+      // Red approval stamp circle
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.arc(8, 4, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      this.drawVariantParcelArt(ctx, w, h, parcel, styleKey);
     }
 
     // Route color indicator corner dot
@@ -3801,19 +3970,19 @@ export class ResourceManager {
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
-    parcel: ParcelInstance
+    parcel: ParcelInstance,
+    styleKey?: string
   ): void {
-    const id = parcel.variantId;
+    const id = styleKey ?? this.resolveParcelVisualStyle(parcel);
     if (!id) return;
-    const base = new Set(['file', 'milk_tea', 'cake', 'guitar', 'fan']);
-    if (base.has(id)) return;
 
     const accent = parcel.variantAccent ?? '#FACC15';
     const cx = w / 2;
     const cy = h / 2;
+    const vertical = h >= w;
     const s = Math.min(w, h) / 56;
     ctx.save();
-    ctx.fillStyle = `${accent}33`;
+    ctx.fillStyle = `${accent}2B`;
     ctx.strokeStyle = '#FFFDF5';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -3841,11 +4010,11 @@ export class ResourceManager {
         ctx.strokeStyle = '#15803D';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.moveTo(0, 24);
+        ctx.moveTo(0, 22);
         ctx.quadraticCurveTo(-4, 8, 0, -6);
         ctx.stroke();
         ctx.fillStyle = '#22C55E';
-        for (const [lx, ly, a] of [[-8, 8, -0.6], [8, 14, 0.6]] as const) {
+        for (const [lx, ly, a] of [[-8, 8, -0.6], [8, 12, 0.6]] as const) {
           ctx.save();
           ctx.translate(lx, ly);
           ctx.rotate(a);
@@ -3855,50 +4024,92 @@ export class ResourceManager {
           ctx.stroke();
           ctx.restore();
         }
-        for (const [fx, fy, r] of [[-10, -10, 9], [10, -12, 8], [0, -22, 9]] as const) {
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        for (const [fx, fy, r] of [[-9, -8, 7.5], [9, -10, 7], [0, -18, 8]] as const) {
           ctx.fillStyle = '#FB7185';
           circle(fx, fy, r);
           ctx.fillStyle = '#FDE68A';
-          circle(fx, fy, r * 0.45);
+          circle(fx, fy, r * 0.42);
         }
         break;
       }
-      case 'vase':
-      case 'glass': {
-        // Padded 2x2 celadon/porcelain vase inside cushioned shipping box
+      case 'vase': {
+        // Celadon porcelain vase with sky-blue belly band & green leaf sprig peeking out
+        ctx.strokeStyle = '#15803D';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(0, -18);
+        ctx.quadraticCurveTo(4, -25, 9, -24);
+        ctx.stroke();
+        ctx.fillStyle = '#22C55E';
+        ctx.beginPath();
+        ctx.ellipse(7, -24, 4.5, 2.2, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+
         ctx.fillStyle = '#E0F2FE';
         ctx.beginPath();
-        ctx.moveTo(-7, -20);
-        ctx.lineTo(7, -20);
-        ctx.quadraticCurveTo(5, -13, 6, -9);
-        ctx.bezierCurveTo(15, -3, 15, 13, 8, 21);
+        ctx.moveTo(-7, -18);
+        ctx.lineTo(7, -18);
+        ctx.quadraticCurveTo(5, -12, 6, -8);
+        ctx.bezierCurveTo(15, -2, 15, 13, 8, 21);
         ctx.lineTo(-8, 21);
-        ctx.bezierCurveTo(-15, 13, -15, -3, -6, -9);
-        ctx.quadraticCurveTo(-5, -13, -7, -20);
+        ctx.bezierCurveTo(-15, 13, -15, -2, -6, -8);
+        ctx.quadraticCurveTo(-5, -12, -7, -18);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
 
-        // Decorative sky-blue glaze belly band
         ctx.fillStyle = '#38BDF8';
         ctx.beginPath();
-        ctx.roundRect(-11.5, 0, 23, 7, 3);
+        ctx.roundRect(-11.5, 1, 23, 6.5, 3);
         ctx.fill();
         ctx.stroke();
 
-        // Flared rim accent
         ctx.fillStyle = '#0284C7';
         ctx.beginPath();
-        ctx.roundRect(-9, -22, 18, 4.5, 2);
+        ctx.roundRect(-9, -20, 18, 4, 2);
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case 'glass': {
+        // Fragile Crystal Stemmed Goblet Set with sparkling reflection & foam corner guards
+        ctx.fillStyle = '#FDE68A';
+        for (const [gx, gy] of [[-17, -17], [11, -17], [-17, 13], [11, 13]] as const) {
+          ctx.fillRect(gx, gy, 6, 5);
+        }
+        // Crystal goblet bowl
+        ctx.fillStyle = '#E0F2FE';
+        ctx.beginPath();
+        ctx.moveTo(-11, -17);
+        ctx.lineTo(11, -17);
+        ctx.bezierCurveTo(12, -3, 6, 2, 0, 3);
+        ctx.bezierCurveTo(-6, 2, -12, -3, -11, -17);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
 
-        // Porcelain shine highlight
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.2;
+        // Ruby beverage level inside glass
+        ctx.fillStyle = '#FB7185';
         ctx.beginPath();
-        ctx.moveTo(-7, -5);
-        ctx.quadraticCurveTo(-9, 5, -5, 14);
+        ctx.moveTo(-8.5, -9);
+        ctx.lineTo(8.5, -9);
+        ctx.bezierCurveTo(8, -2, 4, 1, 0, 1.5);
+        ctx.bezierCurveTo(-4, 1, -8, -2, -8.5, -9);
+        ctx.closePath();
+        ctx.fill();
+
+        // Stem & foot base
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(0, 3);
+        ctx.lineTo(0, 17);
+        ctx.moveTo(-9, 17);
+        ctx.lineTo(9, 17);
         ctx.stroke();
         break;
       }
@@ -3910,21 +4121,15 @@ export class ResourceManager {
         ctx.fill();
         ctx.stroke();
 
-        // Envelope flap V-crease
         ctx.beginPath();
         ctx.moveTo(-17, -11);
         ctx.lineTo(0, 2);
         ctx.lineTo(17, -11);
         ctx.stroke();
 
-        // Red wax seal stamp
         ctx.fillStyle = '#EF4444';
-        ctx.beginPath();
-        ctx.arc(0, 3, 5.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        circle(0, 3, 5.2);
 
-        // Address lines
         ctx.strokeStyle = '#92400E';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
@@ -3936,29 +4141,55 @@ export class ResourceManager {
         break;
       }
       case 'iced_coffee': {
-        ctx.fillStyle = '#F3D6A4';
+        // Distinct Iced Americano / Pour-Over Coffee Cup: dark roast, white ice cubes, kraft sleeve & green straw
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        // Slim green straw
+        ctx.fillStyle = '#10B981';
         ctx.beginPath();
-        ctx.moveTo(-13, -10);
-        ctx.lineTo(13, -10);
-        ctx.lineTo(10, 21);
-        ctx.lineTo(-10, 21);
+        ctx.roundRect(-6, -24, 4, 12, 1.5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Clear cup with rich dark espresso body
+        ctx.fillStyle = '#451A03';
+        ctx.beginPath();
+        ctx.moveTo(-13, -11);
+        ctx.lineTo(13, -11);
+        ctx.lineTo(9.5, 19);
+        ctx.lineTo(-9.5, 19);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#92400E';
+
+        // Floating translucent white ice cubes near top
+        ctx.fillStyle = 'rgba(240, 249, 255, 0.88)';
+        ctx.fillRect(-8, -8, 6, 5);
+        ctx.fillRect(1, -7, 6, 5);
+
+        // Corrugated kraft coffee sleeve around middle
+        ctx.fillStyle = '#D97706';
         ctx.beginPath();
-        ctx.roundRect(-14, -16, 28, 8, 3);
+        ctx.moveTo(-11.5, -1);
+        ctx.lineTo(11.5, -1);
+        ctx.lineTo(10.2, 11);
+        ctx.lineTo(-10.2, 11);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#C084FC';
+
+        // Roasted coffee bean emblem on sleeve
+        ctx.fillStyle = '#FFFBEB';
         ctx.beginPath();
-        ctx.roundRect(2, -26, 5, 12, 2);
+        ctx.ellipse(0, 5, 3.8, 2.6, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Flat black sipper lid
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath();
+        ctx.roundRect(-14.5, -15, 29, 5, 2.2);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = 'rgba(255,255,255,0.55)';
-        ctx.beginPath();
-        ctx.roundRect(-8, 2, 12, 4, 2);
-        ctx.fill();
         break;
       }
       case 'fresh_milk': {
@@ -3967,82 +4198,98 @@ export class ResourceManager {
         ctx.moveTo(-12, -22);
         ctx.lineTo(10, -22);
         ctx.lineTo(15, -12);
-        ctx.lineTo(15, 22);
-        ctx.lineTo(-15, 22);
+        ctx.lineTo(15, 20);
+        ctx.lineTo(-15, 20);
         ctx.lineTo(-15, -12);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#60A5FA';
+        ctx.fillStyle = '#3B82F6';
         ctx.beginPath();
         ctx.moveTo(-12, -22);
         ctx.lineTo(-2, -14);
-        ctx.lineTo(-2, 22);
-        ctx.lineTo(-15, 22);
+        ctx.lineTo(-2, 20);
+        ctx.lineTo(-15, 20);
         ctx.lineTo(-15, -12);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
-        ctx.roundRect(-2, -4, 12, 8, 2);
+        ctx.roundRect(1, -4, 11, 8, 2);
         ctx.fill();
         ctx.stroke();
         break;
       }
       case 'medicine': {
+        // First-aid medical box with top handle & red cross
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, -14, 5.5, Math.PI, 0);
+        ctx.stroke();
         ctx.fillStyle = '#F8FAFC';
         ctx.beginPath();
-        ctx.roundRect(-16, -14, 32, 28, 4);
+        ctx.roundRect(-16, -13, 32, 27, 5);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#EF4444';
-        ctx.fillRect(-4, -10, 8, 20);
-        ctx.fillRect(-10, -4, 20, 8);
-        ctx.strokeRect(-4, -10, 8, 20);
-        ctx.strokeRect(-10, -4, 20, 8);
+        ctx.fillRect(-3.5, -8, 7, 17);
+        ctx.fillRect(-8.5, -3, 17, 7);
+        ctx.strokeRect(-3.5, -8, 7, 17);
+        ctx.strokeRect(-8.5, -3, 17, 7);
         break;
       }
       case 'bag': {
         ctx.fillStyle = '#DDD6FE';
         ctx.beginPath();
-        ctx.roundRect(-15, -12, 30, 30, 4);
+        ctx.roundRect(-15, -10, 30, 28, 4);
         ctx.fill();
         ctx.stroke();
         ctx.strokeStyle = INK;
         ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.arc(-6, -12, 6, Math.PI, 0);
+        ctx.arc(-5, -10, 5.5, Math.PI, 0);
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(6, -12, 6, Math.PI, 0);
+        ctx.arc(5, -10, 5.5, Math.PI, 0);
         ctx.stroke();
-        ctx.fillStyle = '#F8FAFC';
+        // Boutique ribbon tag
+        ctx.fillStyle = '#F472B6';
         ctx.beginPath();
-        ctx.roundRect(-9, 0, 18, 10, 2);
+        ctx.roundRect(-9, 1, 18, 9, 2.5);
         ctx.fill();
         ctx.stroke();
         break;
       }
       case 'document': {
+        // String-tie archival dossier pouch with dual button clasps
         ctx.fillStyle = '#DBEAFE';
         ctx.beginPath();
-        ctx.roundRect(-17, -13, 34, 26, 4);
+        ctx.roundRect(-17, -14, 34, 28, 4);
         ctx.fill();
         ctx.stroke();
+        // Top flap
         ctx.fillStyle = '#93C5FD';
         ctx.beginPath();
-        ctx.arc(-9, -3, 6, 0, Math.PI * 2);
+        ctx.moveTo(-16, -13);
+        ctx.lineTo(16, -13);
+        ctx.lineTo(11, -3);
+        ctx.lineTo(-11, -3);
+        ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = INK;
-        ctx.fillRect(-4, -7, 14, 3);
-        ctx.fillRect(-4, -1, 14, 3);
-        ctx.fillRect(-4, 5, 9, 3);
+        // Twin string-tie buttons & figure-8 cord
+        ctx.fillStyle = '#F59E0B';
+        circle(0, -5, 2.6);
+        circle(0, 5, 2.6);
+        ctx.beginPath();
+        ctx.moveTo(0, -2.5);
+        ctx.lineTo(0, 2.5);
+        ctx.stroke();
         break;
       }
       case 'poster': {
-        // Rolled poster tube with colorful artwork peeking out
         ctx.fillStyle = '#FDE68A';
         ctx.beginPath();
         ctx.roundRect(-10, -22, 20, 16, 4);
@@ -4095,47 +4342,680 @@ export class ResourceManager {
       case 'fryer': {
         ctx.fillStyle = '#E2E8F0';
         ctx.beginPath();
-        ctx.roundRect(-16, -8, 32, 28, 6);
+        ctx.roundRect(-15, -14, 30, 32, 7);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#94A3B8';
+        // Digital LED screen
+        ctx.fillStyle = '#0F172A';
         ctx.beginPath();
-        ctx.roundRect(-16, -16, 32, 10, 4);
+        ctx.roundRect(-9, -10, 18, 7, 2);
         ctx.fill();
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(-5, -8, 10, 3);
+        // Basket seam & golden pull handle
+        ctx.strokeStyle = INK;
+        ctx.beginPath();
+        ctx.moveTo(-14, 1);
+        ctx.lineTo(14, 1);
         ctx.stroke();
         ctx.fillStyle = '#F59E0B';
         ctx.beginPath();
-        ctx.roundRect(-3, -20, 6, 6, 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#475569';
-        ctx.beginPath();
-        ctx.roundRect(-22, 16, 10, 5, 2);
+        ctx.roundRect(-3.5, 2, 7, 11, 2.5);
         ctx.fill();
         ctx.stroke();
         break;
       }
       case 'appliance': {
-        ctx.fillStyle = '#F1F5F9';
+        // Retro countertop oven/microwave with glass window & twin rotary dials
+        ctx.fillStyle = '#FEF3C7';
         ctx.beginPath();
-        ctx.roundRect(-15, -14, 30, 30, 5);
+        ctx.roundRect(-18, -13, 36, 26, 5);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#64748B';
+        ctx.fillStyle = '#334155';
         ctx.beginPath();
-        ctx.roundRect(-8, -8, 16, 12, 2);
+        ctx.roundRect(-14, -9, 20, 18, 3);
         ctx.fill();
         ctx.stroke();
-        ctx.strokeStyle = '#94A3B8';
+        ctx.fillStyle = '#FDBA74';
+        ctx.fillRect(-11, -5, 14, 10);
+        ctx.fillStyle = '#F97316';
+        circle(11, -4, 3);
+        circle(11, 5, 3);
+        break;
+      }
+      case 'steamed_bun': {
+        // Bamboo steamer basket with 3 golden pan-fried / steamed buns, black sesame & green scallions
+        ctx.fillStyle = '#EAB308';
+        ctx.beginPath();
+        ctx.roundRect(-17, -14, 34, 28, 7);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FEF3C7';
+        ctx.beginPath();
+        ctx.roundRect(-14, -11, 28, 22, 5);
+        ctx.fill();
+        ctx.stroke();
+        for (const [bx, by] of [[-6, -3], [6, -3], [0, 5]] as const) {
+          ctx.fillStyle = '#FFFFFF';
+          circle(bx, by, 5.2);
+          // Golden crispy bottom / sesame & scallion dots
+          ctx.fillStyle = '#16A34A';
+          ctx.fillRect(bx - 1.5, by - 1.5, 2, 2);
+          ctx.fillStyle = '#1E293B';
+          ctx.fillRect(bx + 1, by, 1.5, 1.5);
+        }
+        break;
+      }
+      case 'noodles_bowl': {
+        // Guochao noodle bowl with chopsticks, golden noodles & chili swirl
+        ctx.strokeStyle = '#78350F';
         ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.moveTo(0, 16);
-        ctx.quadraticCurveTo(8, 24, 14, 16);
+        ctx.moveTo(-16, -15);
+        ctx.lineTo(17, -18);
+        ctx.moveTo(-16, -11);
+        ctx.lineTo(17, -13);
         ctx.stroke();
-        ctx.fillStyle = '#64748B';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        // Golden noodle mound
+        ctx.fillStyle = '#FACC15';
         ctx.beginPath();
-        ctx.roundRect(10, 12, 4, 6, 1);
+        ctx.arc(0, -2, 12, Math.PI, 0);
         ctx.fill();
+        ctx.stroke();
+        // Red ceramic bowl
+        ctx.fillStyle = '#EF4444';
+        ctx.beginPath();
+        ctx.moveTo(-15, -2);
+        ctx.lineTo(15, -2);
+        ctx.quadraticCurveTo(13, 15, 6, 17);
+        ctx.lineTo(-6, 17);
+        ctx.quadraticCurveTo(-13, 15, -15, -2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Gold decorative band on bowl
+        ctx.fillStyle = '#FDE047';
+        ctx.fillRect(-12, 3, 24, 3);
+        break;
+      }
+      case 'crab_seafood': {
+        // Chilled seafood box with crushed ice & bright orange-red hairy crab
+        ctx.fillStyle = '#BAE6FD';
+        ctx.beginPath();
+        ctx.roundRect(-16, -14, 32, 28, 5);
+        ctx.fill();
+        ctx.stroke();
+        // Claws & legs
+        ctx.strokeStyle = '#EA580C';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(-12, -8);
+        ctx.lineTo(-6, -2);
+        ctx.moveTo(12, -8);
+        ctx.lineTo(6, -2);
+        ctx.moveTo(-13, 4);
+        ctx.lineTo(13, 4);
+        ctx.moveTo(-11, 9);
+        ctx.lineTo(11, 9);
+        ctx.stroke();
+        // Crab shell
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        ctx.fillStyle = '#F97316';
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 9.5, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Straw tie cross
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-9, 2);
+        ctx.lineTo(9, 2);
+        ctx.moveTo(0, -5);
+        ctx.lineTo(0, 9);
+        ctx.stroke();
+        break;
+      }
+      case 'cat_gift': {
+        // Cat-ear crystal gift box with golden paw emblem & collar bell
+        ctx.fillStyle = '#F5D0FE';
+        ctx.beginPath();
+        ctx.moveTo(-13, -10);
+        ctx.lineTo(-11, -19);
+        ctx.lineTo(-4, -12);
+        ctx.lineTo(4, -12);
+        ctx.lineTo(11, -19);
+        ctx.lineTo(13, -10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.roundRect(-15, -11, 30, 26, 6);
+        ctx.fill();
+        ctx.stroke();
+        // Golden paw print
+        ctx.fillStyle = '#F59E0B';
+        circle(0, 4, 4.5);
+        for (const [px, py] of [[-5.5, -3], [0, -5], [5.5, -3]] as const) {
+          circle(px, py, 2.1);
+        }
+        break;
+      }
+      case 'strawberry_tart': {
+        // Golden fluted tart shell with cream & ruby strawberries
+        ctx.fillStyle = '#FDE68A';
+        ctx.beginPath();
+        ctx.moveTo(-16, 4);
+        ctx.lineTo(16, 4);
+        ctx.lineTo(12, 16);
+        ctx.lineTo(-12, 16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FFFBEB';
+        ctx.beginPath();
+        ctx.ellipse(0, 3, 14, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        for (const [sx, sy] of [[-7, -3], [7, -3], [0, -7]] as const) {
+          ctx.fillStyle = '#E11D48';
+          circle(sx, sy, 5.2);
+        }
+        ctx.fillStyle = '#22C55E';
+        circle(0, -13, 2.4);
+        break;
+      }
+      case 'panda_qingtuan': {
+        // Jade qingtuan gift box with cute panda face & green mochi
+        ctx.fillStyle = '#DCFCE7';
+        ctx.beginPath();
+        ctx.roundRect(-16, -14, 32, 28, 6);
+        ctx.fill();
+        ctx.stroke();
+        // Jade qingtuan dumpling on right
+        ctx.fillStyle = '#22C55E';
+        circle(6, 5, 7);
+        // Cute panda head on left
+        ctx.fillStyle = '#1E293B';
+        circle(-11, -8, 3.2);
+        circle(1, -8, 3.2);
+        ctx.fillStyle = '#FFFFFF';
+        circle(-5, -1, 8.5);
+        ctx.fillStyle = '#1E293B';
+        circle(-8, -2, 2.2);
+        circle(-2, -2, 2.2);
+        break;
+      }
+      case 'pastry_gift': {
+        // Ornate Guochao Mooncake / Pastry Gift Box with golden floral emblem & red ribbon
+        ctx.fillStyle = '#FEE2E2';
+        ctx.beginPath();
+        ctx.roundRect(-16, -15, 32, 30, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#EF4444';
+        ctx.fillRect(-16, -3, 32, 6);
+        ctx.fillRect(-3, -15, 6, 30);
+        // Scalloped golden mooncake seal in center
+        ctx.fillStyle = '#F59E0B';
+        circle(0, 0, 9.5);
+        ctx.fillStyle = '#FEF08A';
+        circle(0, 0, 5.5);
+        break;
+      }
+      case 'chess_box': {
+        // Rosewood Chinese Chess Box with carved ivory-and-red chess disk
+        ctx.fillStyle = '#7C2D12';
+        ctx.beginPath();
+        ctx.roundRect(-16, -14, 32, 28, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FEF3C7';
+        circle(0, 0, 10.5);
+        ctx.strokeStyle = '#DC2626';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 7.8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#DC2626';
+        ctx.fillRect(-4.5, -1.2, 9, 2.4);
+        ctx.fillRect(-1.2, -5, 2.4, 10);
+        break;
+      }
+      case 'tech_chip': {
+        // Anti-static dark PCB case with gold circuit pins & glowing cyan microchip core
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath();
+        ctx.roundRect(-16, -14, 32, 28, 4);
+        ctx.fill();
+        ctx.stroke();
+        // Gold PCB pins
+        ctx.fillStyle = '#FACC15';
+        for (const o of [-6, 0, 6]) {
+          ctx.fillRect(o - 1.2, -12, 2.4, 4);
+          ctx.fillRect(o - 1.2, 8, 2.4, 4);
+          ctx.fillRect(-13, o - 1.2, 4, 2.4);
+          ctx.fillRect(9, o - 1.2, 4, 2.4);
+        }
+        // Silicon die + cyan core
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.roundRect(-8, -8, 16, 16, 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(-4, -4, 8, 8);
+        break;
+      }
+      case 'vip_pass': {
+        // VIP Security Access Pass / Classified Gold-Chip Keycard
+        ctx.fillStyle = '#312E81';
+        ctx.beginPath();
+        ctx.roundRect(-17, -12, 34, 24, 4);
+        ctx.fill();
+        ctx.stroke();
+        // Lanyard slot at top
+        ctx.fillStyle = '#E0E7FF';
+        ctx.fillRect(-5, -9, 10, 2.5);
+        // Gold smart-card chip
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.roundRect(-12, -3, 9, 7, 1.5);
+        ctx.fill();
+        ctx.stroke();
+        // Red VIP stripe
+        ctx.fillStyle = '#F43F5E';
+        ctx.fillRect(1, -2, 11, 3);
+        ctx.fillStyle = '#A5B4FC';
+        ctx.fillRect(1, 3, 8, 2.5);
+        break;
+      }
+      case 'sweet_bowl': {
+        // Chilled Ice Jelly / Sweet Soup Bowl with Tangyuan rice balls & spoon
+        ctx.fillStyle = '#E0F2FE';
+        ctx.beginPath();
+        ctx.arc(0, 1, 13, 0, Math.PI);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#BAE6FD';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 13, 5.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // White glutinous tangyuan balls & red goji berry
+        ctx.fillStyle = '#FFFFFF';
+        circle(-4.5, -1, 3.6);
+        circle(4, -1, 3.6);
+        ctx.fillStyle = '#EF4444';
+        circle(0, 1, 2.2);
+        break;
+      }
+      case 'tea_lemon': {
+        // Cold-Brew Tea / Iced Lemon Tea with golden lemon slice wheel & green mint leaf
+        ctx.fillStyle = '#16A34A';
+        ctx.beginPath();
+        ctx.roundRect(3, -24, 4, 13, 1.5);
+        ctx.fill();
+        ctx.stroke();
+        // Amber tea cup
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath();
+        ctx.moveTo(-12, -11);
+        ctx.lineTo(12, -11);
+        ctx.lineTo(9, 18);
+        ctx.lineTo(-9, 18);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Bright yellow lemon wheel inside cup
+        ctx.fillStyle = '#FEF08A';
+        circle(-2, 3, 6.2);
+        ctx.fillStyle = '#FACC15';
+        circle(-2, 3, 3.2);
+        // Fresh green tea leaf on rim
+        ctx.fillStyle = '#22C55E';
+        ctx.beginPath();
+        ctx.ellipse(-6, -11, 5, 2.6, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case 'double_coffee_crate': {
+        // Twin-cup insulated cold-pack carrier with lightning energy emblem
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath();
+        ctx.roundRect(-16, -7, 32, 23, 4);
+        ctx.fill();
+        ctx.stroke();
+        // Two iced cups sitting side-by-side in carrier
+        for (const cxOff of [-7, 7]) {
+          ctx.fillStyle = '#D97706';
+          ctx.beginPath();
+          ctx.roundRect(cxOff - 5.5, -16, 11, 11, 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#38BDF8';
+          ctx.fillRect(cxOff - 1.2, -21, 2.4, 5);
+        }
+        // Yellow lightning bolt badge on carrier front
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.moveTo(2, -3);
+        ctx.lineTo(-4, 5);
+        ctx.lineTo(0, 5);
+        ctx.lineTo(-2, 12);
+        ctx.lineTo(5, 3);
+        ctx.lineTo(1, 3);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      }
+      case 'barbell': {
+        // Heavy Gym Barbell with chrome shaft & twin iron weight plates
+        ctx.save();
+        if (!vertical) ctx.rotate(-Math.PI / 2);
+        ctx.fillStyle = '#94A3B8';
+        ctx.fillRect(-2.5, -24, 5, 48);
+        ctx.strokeRect(-2.5, -24, 5, 48);
+        for (const py of [-17, 11]) {
+          ctx.fillStyle = '#1E293B';
+          ctx.beginPath();
+          ctx.roundRect(-13, py, 26, 6.5, 2.5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#EF4444';
+          ctx.fillRect(-8, py + 1.5, 16, 3.5);
+        }
+        ctx.restore();
+        break;
+      }
+      case 'skateboard': {
+        // Street Graffiti Skateboard Deck with 4 orange urethane wheels
+        ctx.save();
+        if (!vertical) ctx.rotate(-Math.PI / 2);
+        // 4 wheels sticking out left & right
+        ctx.fillStyle = '#F97316';
+        for (const wy of [-14, 14]) {
+          circle(-11, wy, 3.2);
+          circle(11, wy, 3.2);
+        }
+        // Rounded skateboard deck
+        ctx.fillStyle = '#8B5CF6';
+        ctx.beginPath();
+        ctx.roundRect(-8.5, -23, 17, 46, 8.5);
+        ctx.fill();
+        ctx.stroke();
+        // Diagonal neon graffiti stripe
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.moveTo(-7, -6);
+        ctx.lineTo(7, -12);
+        ctx.lineTo(7, 4);
+        ctx.lineTo(-7, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+        break;
+      }
+      case 'skewer_snack': {
+        // Traditional Candied Hawthorn Skewer (冰糖葫芦) / Spiced Skewer
+        ctx.save();
+        if (!vertical) ctx.rotate(-Math.PI / 2);
+        ctx.strokeStyle = '#92400E';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(0, -23);
+        ctx.lineTo(0, 24);
+        ctx.stroke();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        for (const sy of [-15, -4, 7]) {
+          ctx.fillStyle = '#E11D48';
+          circle(0, sy, 6.2);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(-2, sy - 2, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        break;
+      }
+      case 'long_teapot': {
+        // Long-Spouted Brass Kung-Fu Teapot
+        ctx.save();
+        if (!vertical) ctx.rotate(-Math.PI / 2);
+        // Long diagonal brass spout
+        ctx.strokeStyle = '#B45309';
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        ctx.moveTo(-2, 8);
+        ctx.lineTo(11, -22);
+        ctx.stroke();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        ctx.fillStyle = '#F59E0B';
+        circle(-1, 10, 10.5);
+        ctx.fillStyle = '#D97706';
+        circle(-1, 1, 4.5);
+        ctx.restore();
+        break;
+      }
+      case 'silk_umbrella': {
+        // West Lake Oil-Paper Silk Umbrella with bamboo handle & red tassel
+        ctx.save();
+        if (!vertical) ctx.rotate(-Math.PI / 2);
+        ctx.strokeStyle = '#92400E';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(0, -23);
+        ctx.lineTo(0, 23);
+        ctx.stroke();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        ctx.fillStyle = '#38BDF8';
+        ctx.beginPath();
+        ctx.moveTo(0, -22);
+        ctx.lineTo(10, 10);
+        ctx.lineTo(-10, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#F43F5E';
+        circle(0, 17, 3.2);
+        ctx.restore();
+        break;
+      }
+      case 'tech_sign_arm': {
+        // Carbon-Fiber Drone Boom / Neon Transit Signboard
+        ctx.save();
+        if (!vertical) ctx.rotate(-Math.PI / 2);
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath();
+        ctx.roundRect(-9, -22, 18, 44, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#38BDF8';
+        circle(0, -12, 5.2);
+        ctx.fillStyle = '#FACC15';
+        ctx.fillRect(-5, 0, 10, 4);
+        ctx.fillStyle = '#22C55E';
+        ctx.fillRect(-5, 8, 10, 4);
+        ctx.restore();
+        break;
+      }
+      case 'beijing_hotpot': {
+        // Old Beijing Cloisonné Brass Chimney Hotpot (景泰蓝紫铜火锅)
+        ctx.fillStyle = '#F59E0B';
+        // Twin brass side rings
+        circle(-18, 4, 3.5);
+        circle(18, 4, 3.5);
+        // Pot bowl
+        ctx.beginPath();
+        ctx.arc(0, 2, 16, 0, Math.PI);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Cloisonné royal blue enamel band
+        ctx.fillStyle = '#0284C7';
+        ctx.beginPath();
+        ctx.roundRect(-16, -2, 32, 6, 2);
+        ctx.fill();
+        ctx.stroke();
+        // Tall central charcoal chimney
+        ctx.fillStyle = '#D97706';
+        ctx.beginPath();
+        ctx.moveTo(-5, -2);
+        ctx.lineTo(-3.5, -20);
+        ctx.lineTo(3.5, -20);
+        ctx.lineTo(5, -2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case 'sichuan_hotpot': {
+        // Sichuan 9-Grid Spicy Red-Broth Cauldron (红汤麻辣九宫锅)
+        ctx.fillStyle = '#78350F';
+        ctx.beginPath();
+        ctx.roundRect(-19, -17, 38, 34, 8);
+        ctx.fill();
+        ctx.stroke();
+        // Spicy crimson broth
+        ctx.fillStyle = '#DC2626';
+        ctx.beginPath();
+        ctx.roundRect(-15, -13, 30, 26, 5);
+        ctx.fill();
+        ctx.stroke();
+        // Brass 9-grid dividers (2 vertical + 2 horizontal bars)
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-5, -12);
+        ctx.lineTo(-5, 12);
+        ctx.moveTo(5, -12);
+        ctx.lineTo(5, 12);
+        ctx.moveTo(-14, -4);
+        ctx.lineTo(14, -4);
+        ctx.moveTo(-14, 4);
+        ctx.lineTo(14, 4);
+        ctx.stroke();
+        break;
+      }
+      case 'commercial_steamer': {
+        // Multi-tier Stainless Steel Commercial Steamer Pot
+        ctx.fillStyle = '#CBD5E1';
+        ctx.beginPath();
+        ctx.roundRect(-17, -12, 34, 28, 5);
+        ctx.fill();
+        ctx.stroke();
+        // Tier divider seams
+        ctx.beginPath();
+        ctx.moveTo(-17, -2);
+        ctx.lineTo(17, -2);
+        ctx.moveTo(-17, 7);
+        ctx.lineTo(17, 7);
+        ctx.stroke();
+        // Arched glass lid & top knob
+        ctx.fillStyle = '#E0F2FE';
+        ctx.beginPath();
+        ctx.arc(0, -12, 13, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#F59E0B';
+        circle(0, -21, 3);
+        break;
+      }
+      case 'clay_casserole': {
+        // Traditional Terracotta Soup Casserole (老火靓汤煲)
+        ctx.fillStyle = '#C2410C';
+        ctx.beginPath();
+        ctx.roundRect(-17, -8, 34, 24, 9);
+        ctx.fill();
+        ctx.stroke();
+        // Cream ceramic lid with gold rim
+        ctx.fillStyle = '#FEF3C7';
+        ctx.beginPath();
+        ctx.ellipse(0, -8, 15, 5.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#F59E0B';
+        circle(0, -13, 3.4);
+        break;
+      }
+      case 'gramophone': {
+        // Vintage Brass Horn Gramophone on Wooden Turntable Base
+        ctx.fillStyle = '#78350F';
+        ctx.beginPath();
+        ctx.roundRect(-16, 7, 32, 10, 3);
+        ctx.fill();
+        ctx.stroke();
+        // Golden flared horn
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.moveTo(-4, 7);
+        ctx.quadraticCurveTo(-5, -8, -14, -15);
+        ctx.lineTo(12, -19);
+        ctx.quadraticCurveTo(10, -2, -1, 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#D97706';
+        circle(-1, -16, 5.5);
+        break;
+      }
+      case 'ring_light': {
+        // Live-Stream Studio LED Ring Light on Tripod Stand
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(0, 6);
+        ctx.lineTo(0, 18);
+        ctx.moveTo(-10, 18);
+        ctx.lineTo(10, 18);
+        ctx.stroke();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 2;
+        ctx.fillStyle = '#FEF08A';
+        circle(0, -5, 13.5);
+        ctx.fillStyle = '#38BDF8';
+        circle(0, -5, 6.5);
+        break;
+      }
+      case 'curved_monitor': {
+        // Ultrawide Curved Esports Monitor with Stand
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-3, 7, 6, 9);
+        ctx.fillRect(-10, 15, 20, 3);
+        ctx.fillStyle = '#0F172A';
+        ctx.beginPath();
+        ctx.roundRect(-19, -15, 38, 23, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#38BDF8';
+        ctx.fillRect(-15, -11, 30, 15);
+        ctx.fillStyle = '#F43F5E';
+        ctx.fillRect(-11, -6, 12, 6);
+        break;
+      }
+      case 'air_cooler': {
+        // Dual-Turbine Misting Air Cooler Tower
+        ctx.fillStyle = '#E0F2FE';
+        ctx.beginPath();
+        ctx.roundRect(-15, -17, 30, 34, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#0284C7';
+        circle(0, -6, 6.8);
+        circle(0, 8, 6.8);
+        ctx.fillStyle = '#BAE6FD';
+        circle(0, -6, 2.8);
+        circle(0, 8, 2.8);
         break;
       }
     }

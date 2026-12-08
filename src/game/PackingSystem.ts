@@ -907,7 +907,8 @@ export class PackingSystem {
    */
   public getTowerSupportInfo(
     parcel: ParcelInstance,
-    x: number
+    x: number,
+    placedItems: PlacedParcel[] = this.placed
   ): {
     landingY: number;
     minSupportY: number;
@@ -924,7 +925,7 @@ export class PackingSystem {
     for (let s = 0; s < samples; s++) {
       const sx = left + (s + 0.5) * 0.5;
       let sliceTop = 0;
-      for (const item of this.placed) {
+      for (const item of placedItems) {
         const ox = item.x ?? 0;
         const ol = ox - item.parcel.w / 2;
         const or = ox + item.parcel.w / 2;
@@ -971,11 +972,12 @@ export class PackingSystem {
     }
     let supportedSlices = 0;
     for (const top of sliceTops) {
-      if (Math.abs(top - maxSupport) < 0.001) supportedSlices++;
+      if (Math.abs(top - maxSupport) < 0.01) supportedSlices++;
     }
     const supportRatio = supportedSlices / samples;
     const supportQuality: 'flat' | 'cantilever' = supportRatio >= 0.999 ? 'flat' : 'cantilever';
-    // Flexible match: require at least 50% bottom footprint contact (e.g. 1x2 base supporting 2x2, or 1x1 overhanging 0.5 past 2x2 edge).
+    // Half-grid / 50%-support principle: require at least 50% bottom footprint contact
+    // (e.g. two 2x2 parcels side-by-side at x=-1 and x=+1 on top of a 2x2 base at x=0, each with 1 cell supported and 1 cell overhanging).
     const supported = supportRatio >= 0.5 - 0.001;
     return { landingY: maxSupport, minSupportY: minSupport, supportRatio, supportQuality, supported };
   }
@@ -984,20 +986,25 @@ export class PackingSystem {
    * Gravity landing height for a parcel at horizontal offset x.
    */
   public getTowerLandingY(parcel: ParcelInstance, x: number): number {
-    return this.getTowerSupportInfo(parcel, x).landingY;
+    return this.getTowerPlaceCheck(parcel, x).landingY;
   }
 
   public getTowerOrder(): ParcelInstance[] {
     return this.placed.map((item) => item.parcel);
   }
 
-  /** Maximum |x| for a parcel, allowing 0.5-unit normal overhang or up to 1-unit overhang when w = towerWidth + 1. */
+  /**
+   * Maximum |x| for a parcel under the 50%-support principle:
+   * - w = 1 can overhang up to 0.5 cell outside the rack edge;
+   * - w >= 2 can overhang up to 1.0 full cell outside the rack edge (e.g. two 2x2 items at x = -1.0 and x = +1.0 on top of a centered 2x2 base).
+   */
   public getMaxTowerOffset(parcel: ParcelInstance): number {
     if (parcel.w > this.towerWidth + 1) return -1;
+    const maxOverhang = Math.min(1.0, parcel.w * 0.5);
     if (parcel.w > this.towerWidth) {
-      return Math.max(0, Math.floor((1.0 - (parcel.w - this.towerWidth) / 2) * 2) / 2);
+      return Math.max(0, Math.floor((maxOverhang - (parcel.w - this.towerWidth) / 2) * 2) / 2);
     }
-    return Math.max(0, Math.floor(((this.towerWidth - parcel.w) / 2 + 0.5) * 2) / 2);
+    return Math.max(0, Math.floor(((this.towerWidth - parcel.w) / 2 + maxOverhang) * 2) / 2);
   }
 
   /** Weighted average x of the stack + side/bed mounts using true per-parcel CoM points. */
@@ -1154,9 +1161,10 @@ export class PackingSystem {
     };
   }
 
-  public getTowerPlaceCheck(
+  private getRawTowerPlaceCheck(
     parcel: ParcelInstance,
-    x: number
+    x: number,
+    placedItems: PlacedParcel[] = this.placed
   ): {
     fits: boolean;
     reason?: TowerPlaceResult['reason'];
@@ -1174,7 +1182,7 @@ export class PackingSystem {
         supportQuality: 'flat',
       };
     }
-    const sup = this.getTowerSupportInfo(parcel, x);
+    const sup = this.getTowerSupportInfo(parcel, x, placedItems);
     if (!sup.supported) {
       return {
         fits: false,
@@ -1201,6 +1209,146 @@ export class PackingSystem {
     };
   }
 
+  /**
+   * Checks if a top-layer parcel (e.g. a 2x2 sitting at x=0, y=2 on top of a 2x2 base at x=0, y=0)
+   * can slide horizontally on its layer so an incoming parcel can sit side-by-side with it on that
+   * same layer (each with >=50% bottom contact and 1-cell outer overhang).
+   */
+  private findSideBySidePartnerShift(
+    parcel: ParcelInstance,
+    requestedX: number,
+    allowAdjustTargetX: boolean
+  ): {
+    peerIdx: number;
+    peerNewX: number;
+    targetX: number;
+    landingY: number;
+    supportRatio: number;
+    supportQuality: 'flat' | 'cantilever';
+  } | null {
+    if (this.placed.length === 0) return null;
+    const maxTarget = this.getMaxTowerOffset(parcel);
+    if (maxTarget < 0 || Math.abs(requestedX) > maxTarget + 0.001) return null;
+
+    const targetCandidates: number[] = [requestedX];
+    if (allowAdjustTargetX) {
+      const stepCount = Math.round(maxTarget * 4);
+      for (let s = 0; s <= stepCount; s++) {
+        const cx = Math.round((-maxTarget + s * 0.5) * 2) / 2;
+        if (cx > maxTarget + 0.001) break;
+        if (!targetCandidates.some((v) => Math.abs(v - cx) < 0.01)) {
+          targetCandidates.push(cx);
+        }
+      }
+      targetCandidates.sort((a, b) => Math.abs(a - requestedX) - Math.abs(b - requestedX));
+    }
+
+    for (let peerIdx = this.placed.length - 1; peerIdx >= 0; peerIdx--) {
+      const peer = this.placed[peerIdx];
+      const peerX = peer.x ?? 0;
+      const peerY = peer.y ?? 0;
+      const peerTop = peerY + peer.parcel.h;
+
+      // Only shift an unburied top-layer parcel
+      const hasItemAbovePeer = this.placed.some((other, idx) => {
+        if (idx === peerIdx) return false;
+        const ox = other.x ?? 0;
+        const oy = other.y ?? 0;
+        const overlapH =
+          Math.min(ox + other.parcel.w / 2, peerX + peer.parcel.w / 2) -
+          Math.max(ox - other.parcel.w / 2, peerX - peer.parcel.w / 2);
+        return overlapH > 0.01 && oy >= peerTop - 0.01;
+      });
+      if (hasItemAbovePeer) continue;
+
+      const withoutPeer = this.placed.filter((_, idx) => idx !== peerIdx);
+      const maxPeer = this.getMaxTowerOffset(peer.parcel);
+      if (maxPeer < 0) continue;
+
+      const peerOffsets: number[] = [];
+      const peerSteps = Math.round(maxPeer * 4);
+      for (let s = 0; s <= peerSteps; s++) {
+        const px = Math.round((-maxPeer + s * 0.5) * 2) / 2;
+        if (px > maxPeer + 0.001) break;
+        if (Math.abs(px - peerX) < 0.01) continue;
+        peerOffsets.push(px);
+      }
+
+      for (const targetX of targetCandidates) {
+        // Prefer shifting peer away from targetX and by the smallest horizontal distance
+        peerOffsets.sort((a, b) => Math.abs(a - peerX) - Math.abs(b - peerX));
+        for (const peerNewX of peerOffsets) {
+          const overlapWithTarget =
+            Math.min(peerNewX + peer.parcel.w / 2, targetX + parcel.w / 2) -
+            Math.max(peerNewX - peer.parcel.w / 2, targetX - parcel.w / 2);
+          if (overlapWithTarget > 0.001) continue;
+
+          const peerCheck = this.getRawTowerPlaceCheck(peer.parcel, peerNewX, withoutPeer);
+          if (!peerCheck.fits || Math.abs(peerCheck.landingY - peerY) > 0.01) continue;
+
+          const withShiftedPeer: PlacedParcel[] = [
+            ...withoutPeer,
+            { ...peer, x: peerNewX, y: peerY },
+          ];
+          const targetCheck = this.getRawTowerPlaceCheck(parcel, targetX, withShiftedPeer);
+          if (!targetCheck.fits || Math.abs(targetCheck.landingY - peerY) > 0.01) continue;
+
+          return {
+            peerIdx,
+            peerNewX,
+            targetX,
+            landingY: targetCheck.landingY,
+            supportRatio: targetCheck.supportRatio,
+            supportQuality: targetCheck.supportQuality,
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  public getTowerPlaceCheck(
+    parcel: ParcelInstance,
+    x: number
+  ): {
+    fits: boolean;
+    reason?: TowerPlaceResult['reason'];
+    landingY: number;
+    supportRatio: number;
+    supportQuality: 'flat' | 'cantilever';
+  } {
+    const raw = this.getRawTowerPlaceCheck(parcel, x, this.placed);
+    if (raw.fits) {
+      // If x is aimed toward a side overhang (e.g. x = -1 or +1) and raw would stack a new layer on top of
+      // a centered top-layer parcel, check if nudging that top parcel allows sitting side-by-side on the lower layer.
+      if (raw.landingY > 0.01 && Math.abs(x) >= 0.45) {
+        const shift = this.findSideBySidePartnerShift(parcel, x, false);
+        if (shift && shift.landingY < raw.landingY - 0.01) {
+          return {
+            fits: true,
+            landingY: shift.landingY,
+            supportRatio: shift.supportRatio,
+            supportQuality: shift.supportQuality,
+          };
+        }
+      }
+      return raw;
+    }
+
+    if (raw.reason !== 'OUT_OF_WIDTH') {
+      const shift = this.findSideBySidePartnerShift(parcel, x, false);
+      if (shift) {
+        return {
+          fits: true,
+          landingY: shift.landingY,
+          supportRatio: shift.supportRatio,
+          supportQuality: shift.supportQuality,
+        };
+      }
+    }
+    return raw;
+  }
+
   public canPlaceTower(parcel: ParcelInstance, x: number): boolean {
     return this.getTowerPlaceCheck(parcel, x).fits;
   }
@@ -1225,7 +1373,6 @@ export class PackingSystem {
     const candidates = this.getValidTowerOffsets(parcel);
     if (candidates.length === 0) return null;
 
-    const max = this.getMaxTowerOffset(parcel);
     let bestX = candidates[0];
     let bestScore = -Infinity;
     const isHeavy = (parcel.weight ?? 1) >= 1.5;
@@ -1241,7 +1388,7 @@ export class PackingSystem {
       // 1. Prefer packing low and flat first, while still welcoming flexible 1x2/2x2 cantilevers when needed
       let score = -landingY * 100 + (check.supportQuality === 'flat' ? 95 : 0);
 
-      // Keep cargo inside the deck edge first; use 0.5 outer overhang as deliberate fallback when width is tight
+      // Keep cargo inside the deck edge first; use outer overhang as deliberate fallback when width is tight
       if (Math.abs(x) + parcel.w / 2 > this.towerWidth / 2 + 0.01) {
         score -= 22;
       }
@@ -1359,18 +1506,40 @@ export class PackingSystem {
     const max = this.getMaxTowerOffset(parcel);
     if (max < 0) return { fits: false, reason: 'OUT_OF_WIDTH', occupiedCells: [] };
     const snapped = this.snapTowerX(parcel, x);
-    const check = this.getTowerPlaceCheck(parcel, snapped);
-    if (!check.fits) {
-      return { fits: false, reason: check.reason ?? 'OUT_OF_BOUNDS', occupiedCells: [] };
+    const raw = this.getRawTowerPlaceCheck(parcel, snapped, this.placed);
+
+    let finalX = snapped;
+    let finalY = raw.landingY;
+    let finalQuality = raw.supportQuality;
+    let fits = raw.fits;
+
+    const shouldTryPartnerShift =
+      !raw.fits || (raw.landingY > 0.01 && Math.abs(snapped) >= 0.45);
+    if (shouldTryPartnerShift) {
+      const shift = this.findSideBySidePartnerShift(parcel, snapped, !raw.fits);
+      if (shift && (!raw.fits || shift.landingY < raw.landingY - 0.01)) {
+        const peer = this.placed[shift.peerIdx];
+        if (peer) {
+          peer.x = shift.peerNewX;
+          peer.parcel.towerX = shift.peerNewX;
+        }
+        finalX = shift.targetX;
+        finalY = shift.landingY;
+        finalQuality = shift.supportQuality;
+        fits = true;
+      }
     }
-    const y = check.landingY;
-    this.placed.push({ parcel, gx: 0, gy: 0, x: snapped, y });
-    parcel.towerX = snapped;
-    parcel.towerY = y;
+
+    if (!fits) {
+      return { fits: false, reason: raw.reason ?? 'OUT_OF_BOUNDS', occupiedCells: [] };
+    }
+    this.placed.push({ parcel, gx: 0, gy: 0, x: finalX, y: finalY });
+    parcel.towerX = finalX;
+    parcel.towerY = finalY;
     this.tray.splice(trayIdx, 1);
     this.selectedTrayIndex = this.tray.length > 0 ? Math.min(trayIdx, this.tray.length - 1) : null;
     this.selectedPlacedIndex = this.placed.length - 1;
-    return { fits: true, supportQuality: check.supportQuality, occupiedCells: [] };
+    return { fits: true, supportQuality: finalQuality, occupiedCells: [] };
   }
 
   /**
@@ -1382,7 +1551,7 @@ export class PackingSystem {
     this.placed = [];
     let returnedToTray = 0;
     for (const item of ordered) {
-      const check = this.getTowerPlaceCheck(item.parcel, item.x ?? 0);
+      const check = this.getRawTowerPlaceCheck(item.parcel, item.x ?? 0, this.placed);
       if (check.fits) {
         item.y = check.landingY;
         item.parcel.towerY = check.landingY;

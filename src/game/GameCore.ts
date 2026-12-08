@@ -4702,6 +4702,8 @@ export class GameCore {
   private dailyRng: (() => number) | null = null;
   public festivalBadges: string[] = [];
   private riderCityId: CityId = 'sh';
+  private hasSelectedCity: boolean = false;
+  private pendingCityChallengeAfterPick: boolean = false;
   private cityContribution: number = 0;
   private cityLeagueBest: number = 0;
   private cityLeagueClears: number = 0;
@@ -5619,7 +5621,8 @@ export class GameCore {
     this.festivalBadges = platform.loadData<string[]>('festivalBadges', []);
     this.festivalClears = platform.loadData<Record<string, number>>('festivalClears', {});
     this.festivalBestStars = platform.loadData<Record<string, number>>('festivalBestStars', {});
-    const savedCityId = platform.loadData<string>('riderCityId', 'sh');
+    const savedCityId = platform.loadData<string>('riderCityId', '');
+    this.hasSelectedCity = platform.loadData<boolean>('hasSelectedCity', false);
     this.riderCityId = CITY_ZONES.some((c) => c.id === savedCityId) ? (savedCityId as CityId) : 'sh';
     this.lastCitySwitchWeek = platform.loadData<string>('lastCitySwitchWeek', '');
     this.cityContribution = Math.max(0, platform.loadData<number>('cityContribution', 0));
@@ -5742,7 +5745,10 @@ export class GameCore {
     platform.saveData('festivalBadges', this.festivalBadges);
     platform.saveData('festivalClears', this.festivalClears);
     platform.saveData('festivalBestStars', this.festivalBestStars);
-    platform.saveData('riderCityId', this.riderCityId);
+    platform.saveData('hasSelectedCity', this.hasSelectedCity);
+    if (this.hasSelectedCity) {
+      platform.saveData('riderCityId', this.riderCityId);
+    }
     platform.saveData('lastCitySwitchWeek', this.lastCitySwitchWeek);
     platform.saveData('cityContribution', this.cityContribution);
     platform.saveData('cityLeagueBest', this.cityLeagueBest);
@@ -5978,6 +5984,14 @@ export class GameCore {
    * among the 3 difficulty tiers before tapping the CTA to enter the pickup station.
    */
   public enterCityChallenge(): void {
+    // Do not default to Shanghai: force player to pick their home city first before entering the difficulty selector
+    if (!this.hasSelectedCity) {
+      this.pendingCityChallengeAfterPick = true;
+      this.pendingCitySwitchId = null;
+      this.showCityPickerModal = true;
+      platform.playSound('tap');
+      return;
+    }
     const recTier = this.getRecommendedCityChallengeTier();
     this.selectedCityChallengeTier = recTier;
     this.runCityChallengeTier = recTier;
@@ -6339,6 +6353,9 @@ export class GameCore {
 
   private getPlayerShareName(): string {
     const rank = getRiderRank(this.totalEarnedCoins).current;
+    if (!this.hasSelectedCity) {
+      return `你·Lv.${rank.level}${rank.title}`;
+    }
     const city = this.getCurrentCityZone();
     return `[${city.platePrefix}] 你·Lv.${rank.level}${rank.title}`;
   }
@@ -6500,7 +6517,9 @@ export class GameCore {
     const muteRect = { x: vm.stageRight - padX - muteW, y: topBarY, w: muteW, h: topBarH };
     const rankNow = getRiderRank(this.totalEarnedCoins).current;
     const cityZone = this.getCurrentCityZone();
-    const rankText = `[${cityZone.platePrefix}] Lv.${rankNow.level} ${rankNow.title} · ${this.totalEarnedCoins}币`;
+    const rankText = this.hasSelectedCity
+      ? `[${cityZone.platePrefix}] Lv.${rankNow.level} ${rankNow.title} · ${this.totalEarnedCoins}币`
+      : `Lv.${rankNow.level} ${rankNow.title} · ${this.totalEarnedCoins}币`;
     const estimatedTextW = [...rankText].reduce(
       (sum, ch) => sum + (/[\u4e00-\u9fa5]/.test(ch) ? 11.8 : 6),
       0
@@ -7908,9 +7927,9 @@ export class GameCore {
       h: vm.s(20),
     };
     const citySeasonRect = {
-      x: cityRect.x + cardW - vm.s(176),
+      x: cityRect.x + cardW - vm.s(156),
       y: cityRect.y + vm.s(9),
-      w: vm.s(84),
+      w: vm.s(64),
       h: vm.s(20),
     };
     const eventCta = {
@@ -16410,6 +16429,10 @@ export class GameCore {
       ) {
         if (this.leaderboardViewTab === 'city') {
           this.showCitySeasonModal = true;
+        } else if (!this.hasSelectedCity) {
+          this.pendingCitySwitchId = null;
+          this.showCityPickerModal = true;
+          this.showNotice('请先选择出战城市，开启同城榜');
         } else {
           this.leaderboardSameCityOnly = !this.leaderboardSameCityOnly;
         }
@@ -16956,14 +16979,7 @@ export class GameCore {
       return;
     }
 
-    // 3. Tap the Season Top-100 reward pill -> open City Season modal
-    if (inRect(this.cityEntryIntro.seasonRect)) {
-      this.showCitySeasonModal = true;
-      platform.playSound('tap');
-      return;
-    }
-
-    // 4. Tap the top-right close/back button -> cancel and stay on current menu
+    // 3. Tap the top-right close/back button -> cancel and stay on current menu
     if (inRect(this.cityEntryIntro.closeRect)) {
       this.cityEntryIntro.active = false;
       platform.playSound('tap');
@@ -17251,6 +17267,7 @@ export class GameCore {
     const closeX = cardX + cardW - closeW - vm.s(12);
     const closeY = panelY + vm.s(11);
     this.cityEntryIntro.closeRect = { x: closeX, y: closeY, w: closeW, h: closeH };
+    this.cityEntryIntro.seasonRect = { x: 0, y: 0, w: 0, h: 0 };
     ctx.fillStyle = '#F3E8D2';
     ctx.strokeStyle = '#A8835A';
     ctx.lineWidth = vm.lw(1.3);
@@ -17262,37 +17279,6 @@ export class GameCore {
     ctx.font = `bold ${vm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ResourceManager.drawText(ctx, '返回 ›', closeX + closeW * 0.5, closeY + closeH * 0.52);
-
-    // Season Top-10 pill button next to Return button
-    const seasonSt = this.getCitySeasonStanding();
-    const seasonW = vm.s(82);
-    const seasonH = vm.s(22);
-    const seasonX = closeX - seasonW - vm.s(6);
-    const seasonY = closeY;
-    this.cityEntryIntro.seasonRect = { x: seasonX, y: seasonY, w: seasonW, h: seasonH };
-    ctx.fillStyle = '#FEF3C7';
-    ctx.strokeStyle = '#D97706';
-    ctx.lineWidth = vm.lw(1.4);
-    ctx.beginPath();
-    ctx.roundRect(seasonX, seasonY, seasonW, seasonH, seasonH * 0.5);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#B45309';
-    ctx.font = `900 ${vm.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ResourceManager.drawText(
-      ctx,
-      seasonSt.seasonScore > 0 ? `🏆全国#${seasonSt.nationalRank}·十强` : '🏆十强赛季奖',
-      seasonX + seasonW * 0.5,
-      seasonY + seasonH * 0.52,
-      seasonW - vm.s(6)
-    );
-    if (seasonSt.canClaim) {
-      ctx.fillStyle = '#EF4444';
-      ctx.beginPath();
-      ctx.arc(seasonX + seasonW - vm.s(3), seasonY + vm.s(3), vm.s(4), 0, Math.PI * 2);
-      ctx.fill();
-    }
 
     // Current title match basis subtitle
     ctx.textAlign = 'left';
@@ -17513,15 +17499,27 @@ export class GameCore {
         y >= this.cityConfirmYesRect.y &&
         y <= this.cityConfirmYesRect.y + this.cityConfirmYesRect.h
       ) {
+        const isFirstSelect = !this.hasSelectedCity;
         const targetZone = getCityZoneById(this.pendingCitySwitchId);
         this.riderCityId = targetZone.id;
-        this.lastCitySwitchWeek = this.getWeekKey();
+        this.hasSelectedCity = true;
+        if (!isFirstSelect) {
+          this.lastCitySwitchWeek = this.getWeekKey();
+        }
         this.pendingCitySwitchId = null;
         this.saveProgress();
         this.showCityPickerModal = false;
         platform.playSound('upgrade');
-        this.showNotice(`📍 已切换归属战区：${targetZone.platePrefix}·${targetZone.name}`);
+        this.showNotice(
+          isFirstSelect
+            ? `📍 已选择出战城市：${targetZone.platePrefix}·${targetZone.name}`
+            : `📍 已切换归属战区：${targetZone.platePrefix}·${targetZone.name}`
+        );
         track('city_zone_select', { cityId: targetZone.id, plate: targetZone.platePrefix });
+        if (this.pendingCityChallengeAfterPick) {
+          this.pendingCityChallengeAfterPick = false;
+          this.enterCityChallenge();
+        }
         return;
       }
       if (
@@ -17541,12 +17539,17 @@ export class GameCore {
     for (const item of cp.cells) {
       const r = item.rect;
       if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
-        if (item.zone.id === this.riderCityId) {
+        if (this.hasSelectedCity && item.zone.id === this.riderCityId) {
           platform.playSound('tap');
           this.showNotice(`当前已在「${item.zone.platePrefix}·${item.zone.name}」战区出战`);
+          if (this.pendingCityChallengeAfterPick) {
+            this.pendingCityChallengeAfterPick = false;
+            this.showCityPickerModal = false;
+            this.enterCityChallenge();
+          }
           return;
         }
-        if (!this.canSwitchCityThisWeek()) {
+        if (this.hasSelectedCity && !this.canSwitchCityThisWeek()) {
           platform.playSound('tap');
           this.showNotice('本周已切换过战区，每周仅限切换 1 次（下周一重置）');
           return;
@@ -17566,9 +17569,14 @@ export class GameCore {
       y < cp.panelY ||
       y > cp.panelY + cp.panelH
     ) {
+      const wasPending = this.pendingCityChallengeAfterPick;
+      this.pendingCityChallengeAfterPick = false;
       this.pendingCitySwitchId = null;
       this.showCityPickerModal = false;
       platform.playSound('tap');
+      if (wasPending && !this.hasSelectedCity) {
+        this.showNotice('⚠️ 请先选择出战城市后再进入城市快递赛');
+      }
     }
   }
 
@@ -17576,7 +17584,7 @@ export class GameCore {
     const cp = this.getCityPickerLayout();
     const curCity = this.getCurrentCityZone();
     const curTitle = this.getCurrentCityTitle();
-    const canSwitch = this.canSwitchCityThisWeek();
+    const canSwitch = !this.hasSelectedCity || this.canSwitchCityThisWeek();
     ctx.save();
     ctx.fillStyle = 'rgba(20, 12, 6, 0.72)';
     ctx.fillRect(0, 0, cp.w, cp.h);
@@ -17587,7 +17595,12 @@ export class GameCore {
     ctx.font = `900 ${cp.font(16, 13)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, '📍 选择骑手归属城市战区', cp.panelX + cp.s(16), cp.panelY + cp.s(22));
+    ResourceManager.drawText(
+      ctx,
+      this.hasSelectedCity ? '📍 选择骑手归属城市战区' : '📍 请先选择你的出战城市',
+      cp.panelX + cp.s(16),
+      cp.panelY + cp.s(22)
+    );
 
     ctx.fillStyle = '#8C6239';
     ctx.textAlign = 'right';
@@ -17599,7 +17612,9 @@ export class GameCore {
     ctx.font = `bold ${cp.font(9.8, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(
       ctx,
-      `当前：${curCity.platePrefix}·${curCity.name} · 称号「${curTitle.title}」(${this.cityContribution}贡献)`,
+      this.hasSelectedCity
+        ? `当前：${curCity.platePrefix}·${curCity.name} · 称号「${curTitle.title}」(${this.cityContribution}贡献)`
+        : '当前：尚未选择城市（需先选定 1 座出战城市才可参加城市快递赛）',
       cp.panelX + cp.s(16),
       cp.panelY + cp.s(45),
       cp.panelW - cp.s(32)
@@ -17609,9 +17624,11 @@ export class GameCore {
     ctx.font = `bold ${cp.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(
       ctx,
-      canSwitch
-        ? '✓ 每周限切换 1 次战区 · 本周可切换 (1/1)'
-        : '⏳ 每周限切换 1 次战区 · 本周已切换 (下周一重置)',
+      !this.hasSelectedCity
+        ? '✓ 请点击下方任意城市确认出战，选定后将进入赛道难度选择'
+        : canSwitch
+          ? '✓ 每周限切换 1 次战区 · 本周可切换 (1/1)'
+          : '⏳ 每周限切换 1 次战区 · 本周已切换 (下周一重置)',
       cp.panelX + cp.s(16),
       cp.panelY + cp.s(62),
       cp.panelW - cp.s(32)
@@ -17619,7 +17636,7 @@ export class GameCore {
 
     for (const item of cp.cells) {
       const { zone, rect } = item;
-      const active = zone.id === this.riderCityId;
+      const active = this.hasSelectedCity && zone.id === this.riderCityId;
       ctx.fillStyle = active ? zone.bgTint : '#FFF9EC';
       ctx.strokeStyle = active ? zone.color : '#D6C2A3';
       ctx.lineWidth = cp.lw(active ? 2.2 : 1.4);
@@ -17687,7 +17704,7 @@ export class GameCore {
     ctx.textBaseline = 'middle';
     ResourceManager.drawText(
       ctx,
-      '切换归属城市将同步车牌、同城单王榜与城市快递赛特产',
+      '选择归属城市将同步车牌、同城单王榜与城市快递赛特产',
       cp.cx,
       cp.panelY + cp.panelH - cp.s(13),
       cp.panelW - cp.s(24)
@@ -17711,13 +17728,20 @@ export class GameCore {
       ctx.font = `900 ${cp.font(15, 12.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, '确认切换归属战区？', cp.cx, cy + cp.s(24));
+      ResourceManager.drawText(
+        ctx,
+        this.hasSelectedCity ? '确认切换归属战区？' : '确认选择出战城市？',
+        cp.cx,
+        cy + cp.s(24)
+      );
 
       ctx.fillStyle = '#5C3A1E';
       ctx.font = `bold ${cp.font(11, 9.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        `${curCity.platePrefix}·${curCity.name}  ➔  ${targetZone.platePrefix}·${targetZone.name}`,
+        this.hasSelectedCity
+          ? `${curCity.platePrefix}·${curCity.name}  ➔  ${targetZone.platePrefix}·${targetZone.name}`
+          : `出战城市：${targetZone.platePrefix}·${targetZone.name}（${targetZone.slogan}）`,
         cp.cx,
         cy + cp.s(54)
       );
@@ -17726,7 +17750,9 @@ export class GameCore {
       ctx.font = `bold ${cp.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        '归属战区每周仅限切换 1 次，确认后本周不可再改',
+        this.hasSelectedCity
+          ? '归属战区每周仅限切换 1 次，确认后本周不可再改'
+          : '确认后立即进入该城市的赛道难度选择界面',
         cp.cx,
         cy + cp.s(82)
       );
@@ -17740,7 +17766,17 @@ export class GameCore {
       this.cityConfirmNoRect = { x: noX, y: btnY, w: btnW, h: btnH };
       this.cityConfirmYesRect = { x: yesX, y: btnY, w: btnW, h: btnH };
       ResourceManager.drawCandyButton(ctx, noX, btnY, btnW, btnH, '取消', 'cream', cp.font(12, 10), false);
-      ResourceManager.drawCandyButton(ctx, yesX, btnY, btnW, btnH, '确认切换', 'gold', cp.font(12, 10), false);
+      ResourceManager.drawCandyButton(
+        ctx,
+        yesX,
+        btnY,
+        btnW,
+        btnH,
+        this.hasSelectedCity ? '确认切换' : '确认选择',
+        'gold',
+        cp.font(12, 10),
+        false
+      );
     }
 
     ctx.restore();
@@ -17749,7 +17785,7 @@ export class GameCore {
   private handleCitySeasonModalTap(x: number, y: number): void {
     const vm = this.getViewportMetrics();
     const panelW = Math.min(vm.stageWidth - vm.s(20), vm.s(344));
-    const panelH = vm.s(456);
+    const panelH = vm.s(412);
     const panelX = vm.cx - panelW * 0.5;
     const panelY = Math.round((vm.h - panelH) * 0.5);
     const inRect = (r: { x: number; y: number; w: number; h: number } | null) =>
@@ -17814,7 +17850,7 @@ export class GameCore {
     const homeTitle = this.getCurrentCityTitle();
 
     const panelW = Math.min(vm.stageWidth - vm.s(20), vm.s(344));
-    const panelH = vm.s(456);
+    const panelH = vm.s(412);
     const panelX = vm.cx - panelW * 0.5;
     const panelY = Math.round((vm.h - panelH) * 0.5);
     const padX = vm.s(14);
@@ -17830,22 +17866,22 @@ export class GameCore {
     ctx.roundRect(panelX, panelY, panelW, panelH, vm.s(18));
     ctx.stroke();
 
-    // 1. Header bar & Close button
+    // 1. Header bar & Close button (clean title: 城市快递赛 · 周数)
     ctx.fillStyle = INK;
     ctx.font = `900 ${vm.font(15, 12.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ResourceManager.drawText(
       ctx,
-      `🏆 城市赛全国十强榜 · ${st.seasonKey} (每周限1件)`,
+      `城市快递赛 · ${st.seasonKey}`,
       panelX + padX,
-      panelY + vm.s(21),
+      panelY + vm.s(22),
       panelW - vm.s(54)
     );
 
     const closeRect = {
       x: panelX + panelW - vm.s(36),
-      y: panelY + vm.s(7),
+      y: panelY + vm.s(8),
       w: vm.s(28),
       h: vm.s(28),
     };
@@ -17862,21 +17898,9 @@ export class GameCore {
     ctx.textAlign = 'center';
     ResourceManager.drawText(ctx, '✕', closeRect.x + closeRect.w * 0.5, closeRect.y + closeRect.h * 0.53);
 
-    // Weekend settlement rule strip
-    ctx.textAlign = 'left';
-    ctx.fillStyle = st.isWeekend || st.isTop10 ? '#B45309' : '#78553A';
-    ctx.font = `bold ${vm.font(8.6, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(
-      ctx,
-      st.settlementStatusText,
-      panelX + padX,
-      panelY + vm.s(40),
-      panelW - padX * 2
-    );
-
     // 2. Player National Rank Position Banner (全国排名位置卡片)
     const rankCardX = panelX + padX;
-    const rankCardY = panelY + vm.s(52);
+    const rankCardY = panelY + vm.s(42);
     const rankCardW = panelW - padX * 2;
     const rankCardH = vm.s(86);
     ctx.fillStyle = st.isTop10 ? '#FEF3C7' : '#FFF9EC';
@@ -17902,7 +17926,7 @@ export class GameCore {
     ctx.textAlign = 'center';
     ResourceManager.drawText(
       ctx,
-      `${homeCity.platePrefix}·全国排名位置`,
+      this.hasSelectedCity ? `${homeCity.platePrefix}·全国排名位置` : '全国排名位置',
       badgeBoxX + badgeBoxW * 0.5,
       badgeBoxY + vm.s(14),
       badgeBoxW - vm.s(8)
@@ -18115,10 +18139,10 @@ export class GameCore {
       ResourceManager.drawText(ctx, rc.statusText, cx + colW * 0.5, showY + vm.s(64), colW - vm.s(10));
     });
 
-    // 4. Weekend Settlement Tier List (周末结算4档奖励明细)
+    // 4. Weekend Settlement Tier List (周末结算4档奖励单行精简展示)
     const listTop = showY + showH + vm.s(8);
-    const rowH = vm.s(36);
-    const rowGap = vm.s(5);
+    const rowH = vm.s(28);
+    const rowGap = vm.s(6);
 
     CITY_SEASON_REWARD_TIERS.forEach((t, idx) => {
       const ry = listTop + idx * (rowH + rowGap);
@@ -18133,11 +18157,11 @@ export class GameCore {
       ctx.fill();
       ctx.stroke();
 
-      // Rank pill on left
+      // Rank pill on left (vertically centered in single-line row)
       const pillW = vm.s(82);
-      const pillH = vm.s(16);
+      const pillH = vm.s(18);
       const pillX = rankCardX + vm.s(7);
-      const pillY = ry + vm.s(4);
+      const pillY = ry + (rowH - pillH) * 0.5;
       ctx.fillStyle = t.accentColor;
       ctx.beginPath();
       ctx.roundRect(pillX, pillY, pillW, pillH, vm.s(4));
@@ -18145,44 +18169,30 @@ export class GameCore {
       ctx.fillStyle = '#FFFDF5';
       ctx.font = `900 ${vm.font(7.8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ResourceManager.drawText(ctx, t.rankLabel, pillX + pillW * 0.5, pillY + pillH * 0.53, pillW - vm.s(6));
+      ResourceManager.drawText(ctx, t.rankLabel, pillX + pillW * 0.5, ry + rowH * 0.53, pillW - vm.s(6));
 
       // Tier title & min score requirement
       ctx.textAlign = 'left';
       ctx.fillStyle = INK;
-      ctx.font = `900 ${vm.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `900 ${vm.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       const reqScoreText = t.minScore > 1 ? `（积分≥${t.minScore}）` : '（参赛即享）';
       ResourceManager.drawText(
         ctx,
         `「${t.badgeTitle}」${reqScoreText}`,
-        pillX + pillW + vm.s(6),
-        pillY + pillH * 0.53,
+        pillX + pillW + vm.s(8),
+        ry + rowH * 0.53,
         rankCardW - pillW - vm.s(78)
       );
 
-      // Right status tag on row
+      // Right coin reward display (+多少金币)
       ctx.textAlign = 'right';
-      ctx.fillStyle = isClaimed ? '#15803D' : isCurrentTier ? t.accentColor : '#8C6239';
-      ctx.font = `900 ${vm.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      const rightTag = isClaimed
-        ? '✓ 本周已领'
-        : isCurrentTier
-          ? '◀ 我的排名档位'
-          : t.maxRank <= 10
-            ? '十强限定(限1件)'
-            : '周末金币津贴';
-      ResourceManager.drawText(ctx, rightTag, rankCardX + rankCardW - vm.s(8), pillY + pillH * 0.53);
-
-      // Reward description line
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#5C3A1E';
-      ctx.font = `bold ${vm.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillStyle = isClaimed ? '#15803D' : isCurrentTier ? t.accentColor : '#B45309';
+      ctx.font = `900 ${vm.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        `奖励：${t.rewardDesc}`,
-        rankCardX + vm.s(8),
-        ry + vm.s(28),
-        rankCardW - vm.s(16)
+        `+${t.rewardCoins}金币`,
+        rankCardX + rankCardW - vm.s(10),
+        ry + rowH * 0.53
       );
     });
 
@@ -18735,8 +18745,11 @@ export class GameCore {
     ctx.font = `bold ${ll.font(11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, 
-      `[${cityZone.platePrefix}] Lv.${rank.level} ${rank.title} · ${this.totalEarnedCoins}币`,
+    ResourceManager.drawText(
+      ctx,
+      this.hasSelectedCity
+        ? `[${cityZone.platePrefix}] Lv.${rank.level} ${rank.title} · ${this.totalEarnedCoins}币`
+        : `Lv.${rank.level} ${rank.title} · ${this.totalEarnedCoins}币`,
       rk.x + ll.s(10),
       rk.y + rk.h * 0.5,
       rk.w - ll.s(24)
@@ -19431,8 +19444,8 @@ export class GameCore {
       h: ll.s(30),
     };
     this.profileCityBtnRect = cityBarRect;
-    ctx.fillStyle = cityZone.bgTint;
-    ctx.strokeStyle = cityZone.color;
+    ctx.fillStyle = this.hasSelectedCity ? cityZone.bgTint : '#FFF7E6';
+    ctx.strokeStyle = this.hasSelectedCity ? cityZone.color : '#D97706';
     ctx.lineWidth = ll.lw(1.6);
     ctx.beginPath();
     ctx.roundRect(cityBarRect.x, cityBarRect.y, cityBarRect.w, cityBarRect.h, ll.s(9));
@@ -19444,17 +19457,19 @@ export class GameCore {
     ctx.font = `bold ${ll.font(10, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(
       ctx,
-      `📍 ${cityZone.platePrefix}·${cityZone.name} · 战区称号「${cityTitle.title}」`,
+      this.hasSelectedCity
+        ? `📍 ${cityZone.platePrefix}·${cityZone.name} · 战区称号「${cityTitle.title}」`
+        : '📍 尚未选择出战城市 · 参赛解锁战区称号',
       cityBarRect.x + ll.s(10),
       cityBarRect.y + cityBarRect.h * 0.52,
       cityBarRect.w - ll.s(64)
     );
     ctx.textAlign = 'right';
-    ctx.fillStyle = cityZone.color;
+    ctx.fillStyle = this.hasSelectedCity ? cityZone.color : '#B45309';
     ctx.font = `900 ${ll.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(
       ctx,
-      '切换战区 ›',
+      this.hasSelectedCity ? '切换战区 ›' : '选择城市 ›',
       cityBarRect.x + cityBarRect.w - ll.s(10),
       cityBarRect.y + cityBarRect.h * 0.52
     );
@@ -22379,7 +22394,7 @@ export class GameCore {
       ctx.stroke();
     }
 
-    const platePrefix = this.getCurrentCityZone().platePrefix;
+    const platePrefix = this.hasSelectedCity ? this.getCurrentCityZone().platePrefix : '速递';
     const plateSuffix = isPackTruck
       ? '货05'
       : isPackTrike
@@ -28223,7 +28238,9 @@ export class GameCore {
     ctx.textBaseline = 'alphabetic';
     ResourceManager.drawText(
       ctx,
-      `老街速递 · ${posterCity.platePrefix}·${districtName}战报`,
+      this.hasSelectedCity
+        ? `老街速递 · ${posterCity.platePrefix}·${districtName}战报`
+        : `老街速递 · ${districtName}战报`,
       posterX + rp.s(20),
       posterY + rp.s(10) + 21 * u,
       contentW * 0.66
@@ -28377,8 +28394,18 @@ export class GameCore {
     ctx.font = `900 ${Math.max(6.5, rp.font(7.5, 6.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, `${posterCity.platePrefix}单王`, 0, -stampR * 0.24);
-    ResourceManager.drawText(ctx, posterCityTitle.title, 0, stampR * 0.26);
+    ResourceManager.drawText(
+      ctx,
+      this.hasSelectedCity ? `${posterCity.platePrefix}单王` : '老街单王',
+      0,
+      -stampR * 0.24
+    );
+    ResourceManager.drawText(
+      ctx,
+      this.hasSelectedCity ? posterCityTitle.title : '顺路快手',
+      0,
+      stampR * 0.26
+    );
     ctx.restore();
 
     // Right tower panel inside centerpiece
@@ -30021,7 +30048,7 @@ export class GameCore {
     const boardTitle =
       this.leaderboardViewTab === 'city'
         ? '🏙️ 城市快递争霸'
-        : this.leaderboardSameCityOnly
+        : this.leaderboardSameCityOnly && this.hasSelectedCity
           ? `🏆 ${homeCity.platePrefix}·同城单王`
           : '🏆 今日单王';
 
@@ -30066,20 +30093,25 @@ export class GameCore {
     ResourceManager.drawCreamPanel(ctx, pctRect.x, pctRect.y, pctRect.w, pctRect.h, lb.s(12));
 
     // Top-right action pills inside percentileRect:
-    // 1. citySwitchRect ("📍沪A·切换")
+    // 1. citySwitchRect ("📍沪A·切换" or "📍选择城市")
     const cs = lb.citySwitchRect;
-    ctx.fillStyle = homeCity.bgTint;
-    ctx.strokeStyle = homeCity.color;
+    ctx.fillStyle = this.hasSelectedCity ? homeCity.bgTint : '#FEF3C7';
+    ctx.strokeStyle = this.hasSelectedCity ? homeCity.color : '#D97706';
     ctx.lineWidth = lb.lw(1.4);
     ctx.beginPath();
     ctx.roundRect(cs.x, cs.y, cs.w, cs.h, cs.h * 0.5);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = homeCity.color;
+    ctx.fillStyle = this.hasSelectedCity ? homeCity.color : '#B45309';
     ctx.font = `900 ${lb.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, `📍${homeCity.platePrefix}·切换`, cs.x + cs.w * 0.5, cs.y + cs.h * 0.52);
+    ResourceManager.drawText(
+      ctx,
+      this.hasSelectedCity ? `📍${homeCity.platePrefix}·切换` : '📍选择城市',
+      cs.x + cs.w * 0.5,
+      cs.y + cs.h * 0.52
+    );
 
     if (this.leaderboardViewTab !== 'city') {
       // 2. scopeToggleRect ("同城榜" / "全国榜")
@@ -30102,7 +30134,7 @@ export class GameCore {
         st.y + st.h * 0.52
       );
     } else {
-      // In City League tab, scopeToggleRect opens the City Season National Ranking & Top-100 Reward Modal
+      // In City League tab, scopeToggleRect opens the City Season National Ranking & Top-10 Reward Modal
       const st = lb.scopeToggleRect;
       const seasonSt = this.getCitySeasonStanding();
       ctx.fillStyle = '#FEF3C7';
@@ -30135,22 +30167,26 @@ export class GameCore {
       // City League summary header inside percentileRect
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = homeCity.color;
+      ctx.fillStyle = this.hasSelectedCity ? homeCity.color : '#B45309';
       ctx.font = `900 ${lb.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       const nationalTag =
         seasonSt.seasonScore > 0 ? ` · 全国第${seasonSt.nationalRank}名` : '';
       ResourceManager.drawText(
         ctx,
-        `${homeCity.platePrefix}·${homeCity.name} ·「${homeTitle.title}」${nationalTag}`,
+        this.hasSelectedCity
+          ? `${homeCity.platePrefix}·${homeCity.name} ·「${homeTitle.title}」${nationalTag}`
+          : '未选择出战城市 · 选城后参加城市快递争霸',
         pctRect.x + lb.s(12),
         pctRect.y + lb.s(16),
         pctRect.w - lb.s(138)
       );
       ctx.fillStyle = '#78553A';
       ctx.font = `bold ${lb.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      const nextHint = homeTitle.nextNeed
-        ? `连胜 ${this.cityLeagueStreak}/${this.cityLeagueBestStreak}场 · 最高 ¥${this.cityLeagueBest} · 贡献 ${this.cityContribution}/${homeTitle.nextNeed}`
-        : `连胜 ${this.cityLeagueStreak}/${this.cityLeagueBestStreak}场 · 最高 ¥${this.cityLeagueBest} · 已激活+1绑带`;
+      const nextHint = !this.hasSelectedCity
+        ? '点击右上「选择城市」或底部按钮选定你的主场战区'
+        : homeTitle.nextNeed
+          ? `连胜 ${this.cityLeagueStreak}/${this.cityLeagueBestStreak}场 · 最高 ¥${this.cityLeagueBest} · 贡献 ${this.cityContribution}/${homeTitle.nextNeed}`
+          : `连胜 ${this.cityLeagueStreak}/${this.cityLeagueBestStreak}场 · 最高 ¥${this.cityLeagueBest} · 已激活+1绑带`;
       ResourceManager.drawText(
         ctx,
         nextHint,
@@ -30161,14 +30197,16 @@ export class GameCore {
       const barX = pctRect.x + lb.s(12);
       const barY = pctRect.y + pctRect.h - lb.s(10);
       const barW = pctRect.w - lb.s(24);
-      const prog = homeTitle.nextNeed
-        ? Math.max(0.06, Math.min(1, this.cityContribution / homeTitle.nextNeed))
-        : 1;
+      const prog = !this.hasSelectedCity
+        ? 0.04
+        : homeTitle.nextNeed
+          ? Math.max(0.06, Math.min(1, this.cityContribution / homeTitle.nextNeed))
+          : 1;
       ctx.fillStyle = 'rgba(74, 44, 24, 0.12)';
       ctx.beginPath();
       ctx.roundRect(barX, barY, barW, lb.s(5), lb.s(2.5));
       ctx.fill();
-      ctx.fillStyle = homeCity.color;
+      ctx.fillStyle = this.hasSelectedCity ? homeCity.color : '#D97706';
       ctx.beginPath();
       ctx.roundRect(barX, barY, barW * prog, lb.s(5), lb.s(2.5));
       ctx.fill();
@@ -30182,13 +30220,13 @@ export class GameCore {
       const cityRows = CITY_ZONES.map((z, idx) => {
         const remote = remoteCityMap.get(z.id);
         const dailyWave = ((daySeed * (idx + 3) * 37) % 1900) - 700;
-        const playerBoost =
-          z.id === this.riderCityId
-            ? this.todayEarnings +
-              this.cityContribution * 6 +
-              this.cityLeagueBest +
-              this.cityLeagueBestStreak * 120
-            : 0;
+        const isMySelectedCity = this.hasSelectedCity && z.id === this.riderCityId;
+        const playerBoost = isMySelectedCity
+          ? this.todayEarnings +
+            this.cityContribution * 6 +
+            this.cityLeagueBest +
+            this.cityLeagueBestStreak * 120
+          : 0;
         const totalScore =
           remote && remote.score > 0
             ? Math.max(remote.score, z.baseDailyHeat + dailyWave + playerBoost)
@@ -30196,12 +30234,12 @@ export class GameCore {
         const riders =
           remote && remote.riders > 0
             ? remote.riders
-            : 28 + ((daySeed + idx * 13) % 45) + (z.id === this.riderCityId ? 1 : 0);
+            : 28 + ((daySeed + idx * 13) % 45) + (isMySelectedCity ? 1 : 0);
         return {
           zone: z,
           totalScore,
           riders,
-          isHome: z.id === this.riderCityId,
+          isHome: isMySelectedCity,
         };
       }).sort((a, b) => b.totalScore - a.totalScore);
 
@@ -30316,7 +30354,9 @@ export class GameCore {
         lb.ctaRect.y,
         lb.ctaRect.w,
         lb.ctaRect.h,
-        `🏙️ 代表「${homeCity.platePrefix}·${homeCity.name}」出战`,
+        this.hasSelectedCity
+          ? `🏙️ 代表「${homeCity.platePrefix}·${homeCity.name}」出战`
+          : '🏙️ 选择出战城市 · 参加城市争霸',
         'gold',
         lb.font(15, 12),
         false
@@ -30363,7 +30403,9 @@ export class GameCore {
       ctx.font = `bold ${lb.font(9.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        `[${homeCity.platePrefix}] ${pctLabels[pctTab]} ${pctScoreText} · 第 ${pct.rank}/${pct.total} 名`,
+        this.hasSelectedCity
+          ? `[${homeCity.platePrefix}] ${pctLabels[pctTab]} ${pctScoreText} · 第 ${pct.rank}/${pct.total} 名`
+          : `${pctLabels[pctTab]} ${pctScoreText} · 第 ${pct.rank}/${pct.total} 名`,
         pctRect.x + lb.s(12),
         pctRect.y + lb.s(33),
         pctRect.w - lb.s(24)
@@ -30386,7 +30428,9 @@ export class GameCore {
       ctx.font = `bold ${lb.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        `${homeCity.platePrefix}·${homeCity.name} · 「${homeTitle.title}」`,
+        this.hasSelectedCity
+          ? `${homeCity.platePrefix}·${homeCity.name} · 「${homeTitle.title}」`
+          : '未选择出战城市 · 点击右上选择城市',
         pctRect.x + lb.s(12),
         pctRect.y + lb.s(17),
         pctRect.w - rightReserve
@@ -30429,7 +30473,7 @@ export class GameCore {
     const playerRank = getRiderRank(this.totalEarnedCoins).current;
     const playerEntry: Competitor = {
       id: 'player_me',
-      name: `你 (${homeTitle.title})`,
+      name: this.hasSelectedCity ? `你 (${homeTitle.title})` : '你',
       title: `Lv.${playerRank.level} ${playerRank.title}`,
       cityId: this.riderCityId,
       avatarColor: '#FACC15',
@@ -30597,7 +30641,9 @@ export class GameCore {
       ctx.font = isMe ? `900 ${lb.font(13.5, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif` : `bold ${lb.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        `[${entryCity.platePrefix}] ${entry.name}`,
+        isMe && !this.hasSelectedCity
+          ? entry.name
+          : `[${entryCity.platePrefix}] ${entry.name}`,
         rowNameX,
         ey + Math.round(eh * 0.42),
         rowW - lb.s(164) - (rowNameX - textX)
@@ -30607,7 +30653,9 @@ export class GameCore {
       ctx.font = `${lb.font(10, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        `${entryCity.name} · ${entry.title}`,
+        isMe && !this.hasSelectedCity
+          ? `未选择城市 · ${entry.title}`
+          : `${entryCity.name} · ${entry.title}`,
         textX,
         ey + Math.round(eh * 0.75),
         rowW - lb.s(164)
@@ -31293,7 +31341,7 @@ export class GameCore {
     ResourceManager.drawCreamPanel(ctx, cr.x, cr.y, cr.w, cr.h, fl.s(13));
     drawChip(cr.x + fl.s(12), cr.y + fl.s(10), '城市快递赛', cityZone.bgTint, cityZone.color);
 
-    // Top-right switch city pill
+    // Top-right switch/select city pill
     const cs = fl.citySwitchRect;
     ctx.fillStyle = '#FFF9EC';
     ctx.strokeStyle = cityZone.color;
@@ -31306,9 +31354,14 @@ export class GameCore {
     ctx.font = `900 ${fl.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, `📍${cityZone.platePrefix}·切换`, cs.x + cs.w * 0.5, cs.y + cs.h * 0.52);
+    ResourceManager.drawText(
+      ctx,
+      this.hasSelectedCity ? `📍${cityZone.platePrefix}·切换` : '📍选择城市',
+      cs.x + cs.w * 0.5,
+      cs.y + cs.h * 0.52
+    );
 
-    // Season Top-10 National Rank pill button next to switch city pill
+    // Season Reward pill button ("赛事奖励") next to switch city pill
     const sr = fl.citySeasonRect;
     const seasonSt = this.getCitySeasonStanding();
     ctx.fillStyle = '#FEF3C7';
@@ -31319,12 +31372,12 @@ export class GameCore {
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#B45309';
-    ctx.font = `900 ${fl.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `900 ${fl.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ResourceManager.drawText(
       ctx,
-      seasonSt.seasonScore > 0 ? `🏆全国#${seasonSt.nationalRank}·十强` : '🏆十强赛季奖',
+      '赛事奖励',
       sr.x + sr.w * 0.5,
       sr.y + sr.h * 0.52,
       sr.w - fl.s(6)
@@ -31343,7 +31396,9 @@ export class GameCore {
     ctx.textBaseline = 'alphabetic';
     ResourceManager.drawText(
       ctx,
-      `${cityZone.name} · ${cityTierProf.tierName} (${cityTierProf.goalDeliveries}单)`,
+      this.hasSelectedCity
+        ? `${cityZone.name} · ${cityTierProf.tierName} (${cityTierProf.goalDeliveries}单)`
+        : `未选择出战城市 · ${cityTierProf.tierName} (${cityTierProf.goalDeliveries}单)`,
       cr.x + fl.s(14),
       cr.y + fl.s(45),
       cr.w - fl.s(28)
@@ -31352,7 +31407,9 @@ export class GameCore {
     ctx.font = `${fl.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(
       ctx,
-      `特产：${cityZone.specialtyDesc}`,
+      this.hasSelectedCity
+        ? `特产：${cityZone.specialtyDesc}`
+        : '首次参赛请先选择你的归属城市战区（8大城市可选）',
       cr.x + fl.s(14),
       cr.y + fl.s(62)
     );
@@ -31364,7 +31421,7 @@ export class GameCore {
         : `周末前10名领限定装(每周限1件) · 通关+${cityTierProf.rewardCoins}币`;
     ResourceManager.drawText(
       ctx,
-      `称号「${cityTitle.title}」· ${streakInfo}`,
+      this.hasSelectedCity ? `称号「${cityTitle.title}」· ${streakInfo}` : `选定城市后开启同城荣誉与全国十强冲榜 · 通关+${cityTierProf.rewardCoins}币`,
       cr.x + fl.s(14),
       cr.y + fl.s(78)
     );
@@ -31374,7 +31431,9 @@ export class GameCore {
       fl.cityCta.y,
       fl.cityCta.w,
       fl.cityCta.h,
-      `出战${cityZone.platePrefix}·${cityTierProf.tierName} (${cityTierProf.timeLimitSec}秒)`,
+      this.hasSelectedCity
+        ? `出战${cityZone.platePrefix}·${cityTierProf.tierName} (${cityTierProf.timeLimitSec}秒)`
+        : '选择出战城市 · 进入赛道难度选择',
       'gold',
       fl.font(12, 10),
       false
@@ -31473,7 +31532,7 @@ export class GameCore {
     ctx.textAlign = 'center';
     ResourceManager.drawText(
       ctx,
-      '城市赛每逢周末结算全国前100名 · 发放限定涂装与稀有货塔配件',
+      '城市赛每逢周末结算全国前10名 · 发放限定涂装与稀有货塔配件',
       fl.cx,
       fl.noteY,
       fl.stageWidth - fl.s(36)
@@ -31512,6 +31571,7 @@ export class GameCore {
       y >= fl.citySwitchRect.y - fl.s(2) &&
       y <= fl.citySwitchRect.y + fl.citySwitchRect.h + fl.s(2)
     ) {
+      this.pendingCityChallengeAfterPick = !this.hasSelectedCity;
       this.pendingCitySwitchId = null;
       this.showCityPickerModal = true;
       platform.playSound('tap');

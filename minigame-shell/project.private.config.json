@@ -1,0 +1,9 @@
+{
+  "description": "Courier Rush private compile config; empty condition avoids app.json startup-page errors",
+  "compileType": "game",
+  "setting": {
+    "compileHotReLoad": true,
+    "urlCheck": false
+  },
+  "condition": {}
+}

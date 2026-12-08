@@ -31,8 +31,33 @@ await build({
   define: { 'process.env.NODE_ENV': '"production"' },
 });
 
-for (const file of ['game.json', 'project.config.json', 'project.private.config.json']) {
+for (const file of ['game.json', 'project.config.json']) {
   fs.copyFileSync(path.join(shellDir, file), path.join(outDir, file));
+}
+
+const privateCfgSrc = path.join(shellDir, 'project.private.config.json');
+const privateCfgDest = path.join(outDir, 'project.private.config.json');
+if (fs.existsSync(privateCfgSrc)) {
+  fs.copyFileSync(privateCfgSrc, privateCfgDest);
+} else {
+  fs.writeFileSync(
+    privateCfgDest,
+    JSON.stringify(
+      {
+        description:
+          'Courier Rush private compile config; empty condition avoids app.json startup-page errors',
+        compileType: 'game',
+        setting: {
+          compileHotReLoad: true,
+          urlCheck: false,
+        },
+        condition: {},
+      },
+      null,
+      2
+    ) + '\n',
+    'utf8'
+  );
 }
 
 // Native Game Circle button artwork must live in the mini-game package.

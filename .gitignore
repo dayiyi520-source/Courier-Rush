@@ -13,3 +13,4 @@ server/data/
 
 .workbuddy/
 project.private.config.json
+!minigame-shell/project.private.config.json

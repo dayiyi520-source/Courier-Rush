@@ -741,7 +741,7 @@ export class PlatformAdapter {
    * Empty ad unit ids or the web build fail gracefully.
    */
   public showRewardedAd(adUnitId: string, onResult: (ok: boolean) => void): void {
-    if (this.isWxGame && WX?.createRewardedVideoAd && adUnitId && adUnitId !== 'adunit-courier-rush-rewarded') {
+    if (this.isWxGame && WX?.createRewardedVideoAd && adUnitId) {
       try {
         const ad = WX.createRewardedVideoAd({ adUnitId });
         let settled = false;

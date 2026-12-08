@@ -1897,7 +1897,7 @@ export function getComboMultiplier(combo: number): number {
  * "watch ad -> +60% tip" button. Leave empty to hide the placement entirely
  * (no free bonus, no fake ad button).
  */
-export const REWARDED_AD_UNIT_ID = 'adunit-courier-rush-rewarded';
+export const REWARDED_AD_UNIT_ID = 'adunit-04930618785291e5';
 
 /**
  * WeChat Game Circle entry. The plain button opens the game's circle homepage.

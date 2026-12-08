@@ -98,10 +98,10 @@ export interface BoxUpgrade {
 }
 
 export const BOX_UPGRADES: BoxUpgrade[] = [
-  { id: 'b0', name: '标准货架 (2宽×5高)', sideSlots: 0, cols: 2, rows: 5, towerWidth: 2, towerHeight: 5, price: 0, desc: '标准两宽五高货架，先练好重件放底。' },
-  { id: 'b1', name: '加高货架 (2宽×6高)', sideSlots: 0, cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 300, desc: '高度 +1，可多叠一件长件或两件小件。' },
-  { id: 'b2', name: '宽体货架 (3宽×6高)', sideSlots: 1, cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 800, desc: '宽度 +1，解锁 1 侧挂位可挂吉他长件。' },
-  { id: 'b3', name: '单王巨无霸 (3宽×7高)', sideSlots: 1, cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1800, desc: '三宽七高旗舰架，配 1 侧挂位最能装。' },
+  { id: 'b0', name: '标准货架 (2宽×5高)', sideSlots: 0, cols: 2, rows: 5, towerWidth: 2, towerHeight: 5, price: 0, desc: '标准两宽五高基础金属货架，\n底盘扎实适合练习重件打底。' },
+  { id: 'b1', name: '加高货架 (2宽×6高)', sideSlots: 0, cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 300, desc: '货塔容积高度上限提升至六格，\n每趟可多叠一件长件或两小件。' },
+  { id: 'b2', name: '宽体货架 (3宽×6高)', sideSlots: 1, cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 800, desc: '底盘拓宽至三格并配一处侧挂，\n可外挂吉他长件大幅提升容积。' },
+  { id: 'b3', name: '单王巨无霸 (3宽×7高)', sideSlots: 1, cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1800, desc: '三宽七高满配旗舰级载货框架，\n自带侧挂位轻松装下爆单大件。' },
 ];
 
 export type VehicleClass = 'scooter' | 'trike' | 'truck';
@@ -128,13 +128,13 @@ export interface VehicleUpgrade {
 }
 
 export const VEHICLE_UPGRADES: VehicleUpgrade[] = [
-  { id: 'v0', name: '老街小黄驴', speedMult: 1.0, color: '#FFE833', accentColor: '#FF6B1A', price: 0, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 1, desc: '亮黄经典电驴，走街串巷最轻快醒目。' },
-  { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356' , price: 350, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 0.95, desc: '轻盈灵巧，极速 +12%，绕障更跟手。' },
-  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 900, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.95, windVulnerability: 0.9, desc: '双弹簧减震，+24% 极速配 1 个挂钩。' },
-  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1800, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.92, windVulnerability: 0.85, desc: '极速 +38% 且更抗风，带 1 个挂钩。' },
-  { id: 'v4', name: '老街三轮车', speedMult: 0.9, color: '#8BAE7A', accentColor: '#4F6B43', price: 2400, frontSlots: 0, bedCapacity: 1, vehicleClass: 'trike', turnRadiusMult: 1.25, windVulnerability: 0.7, desc: '配 1 个车斗放重件，慢弯但迎风更稳。' },
-  { id: 'v6', name: '十五街坊·联名款', speedMult: 1.5, color: '#F5C542', accentColor: '#B91C1C', price: 0, frontSlots: 2, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.9, windVulnerability: 0.8, requiredFiveHearts: 15, desc: '15 位街坊满心解锁，极速 ×1.5 双挂钩。' },
-  { id: 'v5', name: '微型小货车', speedMult: 0.82, color: '#C9A227', accentColor: '#7A5C12', price: 3600, frontSlots: 0, bedCapacity: 2, vehicleClass: 'truck', turnRadiusMult: 1.45, windVulnerability: 0.6, desc: '配 2 个车斗装大件，容错高适合稳扎稳打。' },
+  { id: 'v0', name: '老街小黄驴', speedMult: 1.0, color: '#FFE833', accentColor: '#FF6B1A', price: 0, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 1, desc: '亮黄经典款老街主力配送电驴，\n车身轻巧走街串巷最灵动醒目。' },
+  { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356' , price: 350, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 0.95, desc: '轻量化车架令巡航极速提升12%，\n窄巷转向绕障更加丝滑跟手。' },
+  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 900, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.95, windVulnerability: 0.9, desc: '双弹簧液压减震配24%极速加成，\n车头新增1个挂钩可挂奶茶小件。' },
+  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1800, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.92, windVulnerability: 0.85, desc: '大功率电机带来38%极速与抗风，\n配1个车头挂钩抢单快人一步。' },
+  { id: 'v4', name: '老街三轮车', speedMult: 0.9, color: '#8BAE7A', accentColor: '#4F6B43', price: 2400, frontSlots: 0, bedCapacity: 1, vehicleClass: 'trike', turnRadiusMult: 1.25, windVulnerability: 0.7, desc: '后置1个加固车斗专放风扇重件，\n虽转向略慢但迎风抗晃极稳当。' },
+  { id: 'v6', name: '十五街坊·联名款', speedMult: 1.5, color: '#F5C542', accentColor: '#B91C1C', price: 0, frontSlots: 2, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.9, windVulnerability: 0.8, requiredFiveHearts: 15, desc: '极速×1.5配双车头挂钩与抗风架，\n全街坊联名打造传奇旗舰座驾。' },
+  { id: 'v5', name: '微型小货车', speedMult: 0.82, color: '#C9A227', accentColor: '#7A5C12', price: 3600, frontSlots: 0, bedCapacity: 2, vehicleClass: 'truck', turnRadiusMult: 1.45, windVulnerability: 0.6, desc: '后置2个宽敞车斗可装双份大件，\n抗风防晃容错极高适合稳扎稳打。' },
 ];
 
 export type MountSlotId = 'front_hook' | 'side_left' | 'side_right' | 'bed';
@@ -199,14 +199,16 @@ export interface ScooterSkin {
   festivalId?: FestivalId;
   /** Limited paint unlocked by a 7-day sign-in streak. */
   streakReward?: boolean;
+  /** Limited paint unlocked by finishing in the Top 100 of the City Challenge weekend season settlement. */
+  citySeasonReward?: boolean;
 }
 
 export const SCOOTER_SKINS: ScooterSkin[] = [
-  { id: 's0', name: '原厂黄', desc: '保留座驾原厂配色，老街经典小黄驴。', price: 0 },
+  { id: 's0', name: '原厂黄', desc: '保留座驾出厂经典明黄涂装色，\n老街巷口最熟悉亲切的小黄驴。', price: 0 },
   {
     id: 's1',
     name: '老街红',
-    desc: '朱红车身搭金色点缀，像会跑的红包。',
+    desc: '喜庆朱红车身点缀亮金边线，\n穿行老街就像一只飞驰的红包。',
     price: 600,
     bodyColor: '#E2452F',
     accentColor: '#FACC15',
@@ -214,7 +216,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   {
     id: 's2',
     name: '夜市霓虹',
-    desc: '青绿车身配霓虹粉，夜市里最靓的仔。',
+    desc: '青绿主色碰撞霓虹亮粉饰条，\n夜幕降临后就是整条街最靓的仔。',
     price: 1200,
     bodyColor: '#2FBF9B',
     accentColor: '#FF4FA3',
@@ -222,7 +224,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   {
     id: 's3',
     name: '赛博紫',
-    desc: '深紫车身配电光蓝，穿行 CBD 像道霓虹。',
+    desc: '深邃暗紫车漆搭配电光青蓝边，\n疾驰在CBD夜色中宛如流动霓虹。',
     price: 2200,
     bodyColor: '#6D4AFF',
     accentColor: '#22D3EE',
@@ -230,7 +232,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   {
     id: 's4',
     name: '新春舞狮',
-    desc: '春节限定：朱红配狮头金，跑出浓浓年味。',
+    desc: '正红车身绘有醒狮鎏金祥云纹，\n新春出车送货跑出浓浓红火年味。',
     price: 0,
     bodyColor: '#D92D20',
     accentColor: '#FDE047',
@@ -239,7 +241,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   {
     id: 's5',
     name: '桂月流金',
-    desc: '中秋限定：桂金配月白，把团圆送到家。',
+    desc: '桂花暖金漆面映衬月白流光边，\n灯笼夜市里把中秋团圆送到家。',
     price: 0,
     bodyColor: '#B45309',
     accentColor: '#FDE68A',
@@ -248,7 +250,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   {
     id: 's6',
     name: '雪夜青',
-    desc: '冬日限定：冰青配雪白，寒风里也亮眼。',
+    desc: '清冽冰青车漆点缀雪白霜花纹，\n冬日寒风里依然清透醒目又耐看。',
     price: 0,
     bodyColor: '#2F6F8F',
     accentColor: '#E0F2FE',
@@ -257,11 +259,20 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
   {
     id: 's7',
     name: '七日同行',
-    desc: '连签 7 天限定：暮色橙配电光蓝涂装。',
+    desc: '暮色暖橙车身交织电光蓝流线，\n见证老街骑手风雨无阻的每一程。',
     price: 0,
     bodyColor: '#F97316',
     accentColor: '#22D3EE',
     streakReward: true,
+  },
+  {
+    id: 's8',
+    name: '国潮金焰',
+    desc: '鎏金烈焰漆面配皇冠流光饰条，\n飞驰街头尽显全国十强王者锋芒。',
+    price: 0,
+    bodyColor: '#D97706',
+    accentColor: '#FEF08A',
+    citySeasonReward: true,
   },
 ];
 
@@ -620,13 +631,15 @@ export interface TowerSkin {
   accentColor: string;
   /** Limited rack paint unlocked by completing this festival. */
   festivalId?: FestivalId;
+  /** Limited rack paint unlocked by finishing in the Top 100 of the City Challenge weekend season settlement. */
+  citySeasonReward?: boolean;
 }
 
 export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't0',
     name: '原木货架',
-    desc: '原木货架配米色绑带，经典稳重底座。',
+    desc: '厚实原木托板搭配米色加固带，\n经典百搭且重心沉稳的基础底座。',
     price: 0,
     platformColor: '#8B5A33',
     topColor: '#F6E6C8',
@@ -635,7 +648,7 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't1',
     name: '朱漆货塔',
-    desc: '朱红漆木搭金边角码，像老铺招牌。',
+    desc: '传统朱红漆木镶嵌黄铜金角码，\n亮眼喜庆宛如百年老字号金招牌。',
     price: 800,
     platformColor: '#9E3F2F',
     topColor: '#FFD8A8',
@@ -644,7 +657,7 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't2',
     name: '霓虹货塔',
-    desc: '深色夜架配青粉灯带，夜市一眼认出。',
+    desc: '深色金属夜架环绕青粉发光带，\n夜间送单老远就能一眼认出你。',
     price: 1500,
     platformColor: '#2C3A4A',
     topColor: '#7DE8D6',
@@ -653,7 +666,7 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't3',
     name: '赛博货塔',
-    desc: '紫黑赛博架配电光蓝边，高架移动霓虹。',
+    desc: '紫黑合金托架配电光蓝警示边，\n高架桥上飞驰如同移动赛博灯塔。',
     price: 2600,
     platformColor: '#3B2A5A',
     topColor: '#B9A7FF',
@@ -662,7 +675,7 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't4',
     name: '年味货塔',
-    desc: '春节限定：红灯笼祥云底座，年味十足。',
+    desc: '朱红灯笼底座镌刻鎏金祥云纹，\n满载新春年货礼盒稳当又喜庆。',
     price: 0,
     platformColor: '#8B1E1E',
     topColor: '#FDE68A',
@@ -672,7 +685,7 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't5',
     name: '月宫货塔',
-    desc: '中秋限定：满月桂枝纹底座，雅致团圆。',
+    desc: '紫金满月底座雕饰折桂暗花纹，\n夜色下护送月饼礼盒雅致又团圆。',
     price: 0,
     platformColor: '#4C1D95',
     topColor: '#FDE68A',
@@ -682,12 +695,22 @@ export const TOWER_SKINS: TowerSkin[] = [
   {
     id: 't6',
     name: '雪松货塔',
-    desc: '冬日限定：积雪松枝底座，冷风里也稳。',
+    desc: '深绿松枝底座覆有薄雪防滑纹，\n凛冽寒风里托举热饮依然稳如钟。',
     price: 0,
     platformColor: '#14532D',
     topColor: '#D1FAE5',
     accentColor: '#A7F3D0',
     festivalId: 'winter_warm',
+  },
+  {
+    id: 't7',
+    name: '巅峰金冠塔',
+    desc: '黑金碳纤底盘镶嵌皇冠鎏金角，\n十强专属冠军级轻量化承重货塔。',
+    price: 0,
+    platformColor: '#78350F',
+    topColor: '#FDE047',
+    accentColor: '#F59E0B',
+    citySeasonReward: true,
   },
 ];
 
@@ -699,13 +722,102 @@ export interface AccessoryUpgrade {
   hornCooldown: number;
   price: number;
   desc: string;
+  /** Rare tower accessory unlocked by finishing in the Top 10 of the City Challenge weekend season settlement. */
+  citySeasonReward?: boolean;
 }
 
 export const ACCESSORY_UPGRADES: AccessoryUpgrade[] = [
-  { id: 'a0', name: '基础帆布袋', freshBonusSec: 0, fragileExtraDurability: 0, hornCooldown: 1.2, price: 0, desc: '标准帆布袋配置，鸣笛冷却 1.2 秒。' },
-  { id: 'a1', name: '冰袋保温层', freshBonusSec: 6, fragileExtraDurability: 0, hornCooldown: 1.2 , price: 350, desc: '生鲜奶茶保鲜倒计时额外 +6 秒。' },
-  { id: 'a2', name: '气泡防撞垫', freshBonusSec: 6, fragileExtraDurability: 1, hornCooldown: 1.0 , price: 900, desc: '生鲜 +6 秒，易碎耐久 +1，鸣笛 1.0 秒。' },
-  { id: 'a3', name: '单王全能套装', freshBonusSec: 10, fragileExtraDurability: 1, hornCooldown: 0.8 , price: 1800, desc: '生鲜 +10 秒，易碎 +1，鸣笛仅 0.8 秒。' },
+  { id: 'a0', name: '基础帆布袋', freshBonusSec: 0, fragileExtraDurability: 0, hornCooldown: 1.2, price: 0, desc: '标准耐磨帆布配送袋基础配置，\n车载喇叭鸣笛冷却时间为1.2秒。' },
+  { id: 'a1', name: '冰袋保温层', freshBonusSec: 6, fragileExtraDurability: 0, hornCooldown: 1.2 , price: 350, desc: '内嵌加厚蓄冷冰袋锁住冷链温度，\n生鲜与冰饮保鲜倒计时额外+6秒。' },
+  { id: 'a2', name: '气泡防撞垫', freshBonusSec: 6, fragileExtraDurability: 1, hornCooldown: 1.0 , price: 900, desc: '生鲜保鲜+6秒且易碎品耐久+1，\n改装清脆喇叭令鸣笛冷却缩至1秒。' },
+  { id: 'a3', name: '单王全能套装', freshBonusSec: 10, fragileExtraDurability: 1, hornCooldown: 0.8 , price: 1800, desc: '生鲜保鲜+10秒且易碎品耐久+1，\n高频气动喇叭鸣笛冷却仅需0.8秒。' },
+  {
+    id: 'a4',
+    name: '巅峰陀螺稳塔仪',
+    freshBonusSec: 12,
+    fragileExtraDurability: 2,
+    hornCooldown: 0.65,
+    price: 0,
+    citySeasonReward: true,
+    desc: '生鲜保鲜+12秒且易碎品耐久+2，\n极速电音喇叭鸣笛冷却仅0.65秒。',
+  },
+];
+
+export type CitySeasonTierKey = 'top3' | 'top10' | 'top50' | 'participate';
+
+export interface CitySeasonRewardTier {
+  key: CitySeasonTierKey;
+  tierOrder: number;
+  minRank: number;
+  maxRank: number;
+  badgeTitle: string;
+  rankLabel: string;
+  minScore: number;
+  rewardCoins: number;
+  canUnlockRareAccessory?: boolean;
+  canUnlockSeasonCosmetic?: boolean;
+  rewardDesc: string;
+  accentColor: string;
+  bgTint: string;
+}
+
+export const CITY_SEASON_REWARD_TIERS: CitySeasonRewardTier[] = [
+  {
+    key: 'top3',
+    tierOrder: 4,
+    minRank: 1,
+    maxRank: 3,
+    badgeTitle: '三甲至尊',
+    rankLabel: '全国第 1–3 名',
+    minScore: 1680,
+    rewardCoins: 880,
+    canUnlockRareAccessory: true,
+    canUnlockSeasonCosmetic: true,
+    rewardDesc: '每周限解锁1件：按序解锁货塔➔涂装➔压轴稀有配件「巅峰陀螺稳塔仪」+ 880币',
+    accentColor: '#DC2626',
+    bgTint: '#FEE2E2',
+  },
+  {
+    key: 'top10',
+    tierOrder: 3,
+    minRank: 4,
+    maxRank: 10,
+    badgeTitle: '全国十强',
+    rankLabel: '全国第 4–10 名',
+    minScore: 1120,
+    rewardCoins: 560,
+    canUnlockRareAccessory: false,
+    canUnlockSeasonCosmetic: true,
+    rewardDesc: '每周限解锁1件：按序解锁限定货塔➔涂装（累计3周十强可解锁稀有配件）+ 560币',
+    accentColor: '#D97706',
+    bgTint: '#FEF3C7',
+  },
+  {
+    key: 'top50',
+    tierOrder: 2,
+    minRank: 11,
+    maxRank: 50,
+    badgeTitle: '战区精英',
+    rankLabel: '全国第 11–50 名',
+    minScore: 560,
+    rewardCoins: 280,
+    rewardDesc: '赛季冲榜奖金 +280金币（仅全国前10名发放限定涂装与稀有货塔配件）',
+    accentColor: '#0284C7',
+    bgTint: '#E0F2FE',
+  },
+  {
+    key: 'participate',
+    tierOrder: 1,
+    minRank: 51,
+    maxRank: 2400,
+    badgeTitle: '城市赛先锋',
+    rankLabel: '全国第 51+ 名',
+    minScore: 1,
+    rewardCoins: 120,
+    rewardDesc: '赛季参赛津贴 +120金币（每周末结算全国前10名，每周限领1件稀有装扮/配件）',
+    accentColor: '#78553A',
+    bgTint: '#F5EFE4',
+  },
 ];
 
 export type NeighborId =
@@ -2547,12 +2659,55 @@ const LEVEL_FOCUS: LevelFocus[] = [
 
 export function getLevelFocus(level: number): LevelFocus | null {
   if (level < 5) return null;
-  // L5-L12: one distinct decision per level (showcase).
+  // L5-L8: strictly one new core system per level after the 4 tutorial levels
+  if (level === 5) {
+    return {
+      title: '急件与易碎',
+      tip: '急件与易碎放塔顶，后装先送不超时',
+      mix: ['fragile', 'normal', 'fresh'],
+      awkward: 0.42,
+      blocked: 0,
+      urgency: { priority: 0.32, express: 0.08 },
+      weights: { speed_bump: 0.28 },
+    };
+  }
+  if (level === 6) {
+    return {
+      title: '雨路控速',
+      tip: '雨天路滑，过弯慢切稳住货塔重心',
+      mix: ['fresh', 'fragile', 'normal'],
+      awkward: 0.45,
+      blocked: 0,
+      urgency: { priority: 0.25, express: 0.05 },
+      weights: { puddle: 0.3, cone: 0.22 },
+      mechanics: { weather: true },
+    };
+  }
+  if (level === 7) {
+    return {
+      title: '路面突发',
+      tip: '冰鲜放顶先送，留心路上突发捡包与宠物',
+      mix: ['fresh', 'fresh', 'normal', 'long'],
+      awkward: 0.45,
+      blocked: 1,
+      urgency: { priority: 0.32, express: 0.06 },
+      weights: { puddle: 0.22 },
+      mechanics: { suddenEvent: true },
+    };
+  }
+  if (level === 8) {
+    return {
+      title: '油门与喇叭',
+      tip: '长件竖放算高度，善用踏板控速与喇叭清道',
+      mix: ['long', 'long', 'normal', 'fan'],
+      awkward: 0.5,
+      blocked: 1,
+      weights: { slow_cart: 0.26, pedestrian: 0.26, cone: 0.18 },
+      mechanics: { pedals: true, horn: true },
+    };
+  }
+  // L9-L12: showcase combinations
   const EARLY: Record<number, number> = {
-    5: 0, // fragile
-    6: 7, // narrow rack / height
-    7: 1, // fresh time
-    8: 2, // long parcels
     9: 4, // double gate
     10: 3, // heavy / braking
     11: 8, // composite
@@ -2583,7 +2738,7 @@ export function getLevelConfig(level: number): LevelConfig {
   else district = 'starter_zone';
 
   const tier = (lv - 1) % 9; // 0..8 difficulty tier within district
-  const blockedCellCount = lv <= 3 ? 0 : lv <= 9 ? 1 : lv <= 18 ? 2 : 3;
+  const blockedCellCount = lv <= 6 ? 0 : lv <= 9 ? 1 : lv <= 18 ? 2 : 3;
   const awkwardParcelRate = Math.min(0.9, 0.3 + tier * 0.07);
   const priorityOdds = Math.min(0.45, 0.2 + tier * 0.03);
   const expressOdds = Math.min(
@@ -2591,7 +2746,10 @@ export function getLevelConfig(level: number): LevelConfig {
     district === 'cyber_city' || district === 'mountain_station' ? 0.25 : 0.1 + tier * 0.02
   );
 
-  const spacingMult = Math.max(0.78, 1.2 - tier * 0.04);
+  const baseSpacingMult = Math.max(0.78, 1.2 - tier * 0.04);
+  // Lv.5-8 onboarding buffer: +18% station spacing & timer breathing room while learning 1 new mechanic per level
+  const spacingMult =
+    lv >= 5 && lv <= 8 ? Number((baseSpacingMult * 1.18).toFixed(2)) : baseSpacingMult;
   const compositeChance = Math.min(0.65, 0.2 + tier * 0.05);
   const pickupIntervalSec = Math.max(5.8, 9.5 - tier * 0.4);
 
@@ -2618,23 +2776,22 @@ export function getLevelConfig(level: number): LevelConfig {
   const baseMechanics: LevelMechanics = {
     towerPhysics: true,
     strap: true,
-    urgency: lv >= 4,
-    weather: lv >= 5,
-    suddenEvent: lv >= 5,
-    pedals: lv >= 5,
-    horn: lv >= 5,
+    urgency: lv >= 5,
+    weather: lv >= 6,
+    suddenEvent: lv >= 7,
+    pedals: lv >= 8,
+    horn: lv >= 8,
     gateMode: 'pair',
     lifoTower: true,
   };
   const mechanics: LevelMechanics = { ...baseMechanics, ...(focus?.mechanics ?? {}) };
 
-  // Cargo-geometry light terrain checks: keep early Lv.5-6 height-bar free on the 5-tall starter rack,
-  // introduce gentle narrow alleys at Lv.7-8 and height_bar=4 at Lv.9+ (strict限高3格 is reserved for daily/festival challenges).
+  // Cargo-geometry light terrain checks: introduce at Lv.9+ after core mechanics (Lv.5-8) are mastered.
   let terrain: LevelTerrainProfile | undefined;
-  if (lv >= 7) {
+  if (lv >= 9) {
     let kinds: LightTerrainKind[] = ['narrow_alley'];
     const clearanceHeight = 4;
-    if (lv === 7 || lv === 8 || lv === 10) {
+    if (lv === 10) {
       kinds = ['narrow_alley'];
     } else if (lv === 9 || lv === 12) {
       kinds = ['height_bar', 'narrow_alley'];
@@ -2689,7 +2846,7 @@ export function getLevelConfig(level: number): LevelConfig {
     isTutorial: lv <= 3,
     district,
     goalDeliveries,
-    blockedCellCount: focus?.blocked ?? blockedCellCount,
+    blockedCellCount: lv <= 6 ? 0 : (focus?.blocked ?? blockedCellCount),
     shelfMix: focus?.mix,
     awkwardParcelRate: focus?.awkward ?? awkwardParcelRate,
     forcedUrgencyOdds: focus?.urgency ?? { priority: priorityOdds, express: expressOdds },
@@ -2701,7 +2858,7 @@ export function getLevelConfig(level: number): LevelConfig {
       guaranteeFirstPickupSec: 4.5,
     },
     suddenEvent: {
-      enabled: lv >= 5,
+      enabled: lv >= 7,
       firstDelaySec: Math.max(4.0, 6.5 - tier * 0.3),
       intervalSec: Math.max(6.5, 11.0 - tier * 0.5),
       warningSec: Math.max(0.8, 1.1 - tier * 0.03),

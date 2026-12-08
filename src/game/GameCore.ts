@@ -13,6 +13,8 @@ import {
   TowerSkin,
   BOX_UPGRADES,
   CITY_ZONES,
+  CITY_SEASON_REWARD_TIERS,
+  CitySeasonRewardTier,
   CityId,
   CityZoneDef,
   getCityZoneById,
@@ -4714,6 +4716,7 @@ export class GameCore {
     hornPlayed: boolean;
     startRect: { x: number; y: number; w: number; h: number };
     closeRect: { x: number; y: number; w: number; h: number };
+    seasonRect: { x: number; y: number; w: number; h: number };
     tierRects: { tier: 1 | 2 | 3; x: number; y: number; w: number; h: number }[];
   } = {
     active: false,
@@ -4721,10 +4724,28 @@ export class GameCore {
     hornPlayed: false,
     startRect: { x: 0, y: 0, w: 0, h: 0 },
     closeRect: { x: 0, y: 0, w: 0, h: 0 },
+    seasonRect: { x: 0, y: 0, w: 0, h: 0 },
     tierRects: [],
   };
   private cityTrackRollInTimer: number = 0;
   private showCityPickerModal: boolean = false;
+  private showCitySeasonModal: boolean = false;
+  private citySeasonClaimedWeek: string = '';
+  private citySeasonClaimedTierOrder: number = 0;
+  private citySeasonCosmeticClaimedWeek: string = '';
+  private citySeasonTop10Count: number = 0;
+  private citySeasonPopupShownWeek: string = '';
+  private citySeasonModalRects: {
+    closeRect: { x: number; y: number; w: number; h: number };
+    claimRect: { x: number; y: number; w: number; h: number };
+    equipRect: { x: number; y: number; w: number; h: number } | null;
+    challengeRect: { x: number; y: number; w: number; h: number };
+  } = {
+    closeRect: { x: 0, y: 0, w: 0, h: 0 },
+    claimRect: { x: 0, y: 0, w: 0, h: 0 },
+    equipRect: null,
+    challengeRect: { x: 0, y: 0, w: 0, h: 0 },
+  };
   private lastCitySwitchWeek: string = '';
   private pendingCitySwitchId: CityId | null = null;
   private cityConfirmYesRect: { x: number; y: number; w: number; h: number } | null = null;
@@ -4924,6 +4945,8 @@ export class GameCore {
   }
 
   private getActiveGreetingNeighbor(): NeighborProfile | null {
+    // First-minute onboarding noise reduction: delay neighbor greeting banner until Level 1 is cleared
+    if (this.maxUnlockedLevel < 2) return null;
     const greetingId = platform.loadData<string>('greetingNeighbor', '');
     const greetingSeen = platform.loadData<boolean>('greetingSeen', true);
     if (!greetingId || greetingSeen) return null;
@@ -5064,6 +5087,7 @@ export class GameCore {
   }
 
   private hasAnyCodexNotif(): boolean {
+    if (this.maxUnlockedLevel < 2) return false;
     const greetingNb = this.getActiveGreetingNeighbor();
     const greetingUnseen = greetingNb !== null && !this.isNeighborDailyQuestReady(greetingNb);
     return (
@@ -5074,6 +5098,8 @@ export class GameCore {
 
   /** True when Daily Challenge Hub has any pending sign-in, daily challenge, or neighbor Special Request quest. */
   private hasDailyChallengeNotif(): boolean {
+    // Delay sign-in badge until after the player completes Level 1 settlement
+    if (this.maxUnlockedLevel < 2) return false;
     const signInPending = dailySystem.needsSignIn();
     const dailyChallengePending =
       this.maxUnlockedLevel >= 4 && !dailySystem.snapshot.challengeDone;
@@ -5604,6 +5630,17 @@ export class GameCore {
       this.cityLeagueStreak,
       platform.loadData<number>('cityLeagueBestStreak', 0)
     );
+    this.citySeasonClaimedWeek = platform.loadData<string>('citySeasonClaimedWeek', '');
+    this.citySeasonClaimedTierOrder = Math.max(
+      0,
+      platform.loadData<number>('citySeasonClaimedTierOrder', 0)
+    );
+    this.citySeasonCosmeticClaimedWeek = platform.loadData<string>('citySeasonCosmeticClaimedWeek', '');
+    this.citySeasonTop10Count = Math.max(
+      0,
+      platform.loadData<number>('citySeasonTop10Count', 0)
+    );
+    this.citySeasonPopupShownWeek = platform.loadData<string>('citySeasonPopupShownWeek', '');
     this.catHijackCount = platform.loadData('catHijackCount', 1);
     this.tutorialSkipLevels = platform.loadData<number[]>('tutorialSkipLevels', []);
     this.failStreak = platform.loadData('failStreak', 0);
@@ -5712,6 +5749,11 @@ export class GameCore {
     platform.saveData('cityLeagueClears', this.cityLeagueClears);
     platform.saveData('cityLeagueStreak', this.cityLeagueStreak);
     platform.saveData('cityLeagueBestStreak', this.cityLeagueBestStreak);
+    platform.saveData('citySeasonClaimedWeek', this.citySeasonClaimedWeek);
+    platform.saveData('citySeasonClaimedTierOrder', this.citySeasonClaimedTierOrder);
+    platform.saveData('citySeasonCosmeticClaimedWeek', this.citySeasonCosmeticClaimedWeek);
+    platform.saveData('citySeasonTop10Count', this.citySeasonTop10Count);
+    platform.saveData('citySeasonPopupShownWeek', this.citySeasonPopupShownWeek);
     platform.saveData('equippedBadgeNeighborId', this.equippedBadgeNeighborId);
     platform.saveData('catHijackCount', this.catHijackCount);
     platform.saveData('todayDate', this.todayDate);
@@ -5947,8 +5989,352 @@ export class GameCore {
       hornPlayed: false,
       startRect: { x: 0, y: 0, w: 0, h: 0 },
       closeRect: { x: 0, y: 0, w: 0, h: 0 },
+      seasonRect: { x: 0, y: 0, w: 0, h: 0 },
       tierRects: [],
     };
+  }
+
+  /**
+   * Computes the player's current City Challenge Season score, exact national ranking position,
+   * weekend settlement status, and National Top-10 progressive rarity unlock eligibility.
+   * - Only National Top 10 (全国第 1–10 名) can unlock exclusive season cosmetics / rare accessories.
+   * - Restricted to AT MOST 1 exclusive item per weekly settlement, unlocked in strict 3-stage order:
+   *   Stage 1 (第1阶): 限定货塔「巅峰金冠塔」(t7)
+   *   Stage 2 (第2阶): 限定涂装「国潮金焰」(s8)
+   *   Stage 3 (第3阶): 稀有配件「巅峰陀螺稳塔仪」(a4) — requires National Top 3 OR 3 cumulative Top-10 weeks.
+   */
+  public getCitySeasonStanding(now: Date = new Date()): {
+    seasonKey: string;
+    isWeekend: boolean;
+    daysToWeekend: number;
+    settlementStatusText: string;
+    seasonScore: number;
+    nationalRank: number;
+    totalRiders: number;
+    percentile: number;
+    isTop10: boolean;
+    isTop3: boolean;
+    tier: CitySeasonRewardTier;
+    nextTier: CitySeasonRewardTier | null;
+    pointsToTop10: number;
+    pointsToNextTier: number;
+    top10CutoffScore: number;
+    claimedTierOrder: number;
+    cosmeticClaimedThisWeek: boolean;
+    top10WeekCount: number;
+    nextProgressiveItem: {
+      id: 't7' | 's8' | 'a4';
+      kind: 'tower' | 'skin' | 'accessory';
+      stage: 1 | 2 | 3;
+      name: string;
+      needTop3ThisWeek: boolean;
+    } | null;
+    canClaim: boolean;
+    anyCosmeticUnlocked: boolean;
+    allCosmeticsUnlocked: boolean;
+    unlockedCosmeticsEquipped: boolean;
+  } {
+    const seasonKey = this.getWeekKey();
+    const day = now.getDay();
+    const isWeekend = day === 0 || day === 6;
+    const daysToWeekend = isWeekend ? 0 : 6 - day;
+
+    const seasonScore = Math.round(
+      this.cityLeagueBest +
+        this.cityContribution * 2 +
+        this.cityLeagueBestStreak * 150 +
+        this.cityLeagueClears * 60
+    );
+
+    const totalRiders = 2400;
+    const top3Tier = CITY_SEASON_REWARD_TIERS[0];
+    const top10Tier = CITY_SEASON_REWARD_TIERS[1];
+    const top50Tier = CITY_SEASON_REWARD_TIERS[2];
+    const partTier = CITY_SEASON_REWARD_TIERS[3];
+    const top10CutoffScore = top10Tier.minScore;
+
+    let nationalRank: number;
+    const remoteCityPct = leaderboard.challengePercentiles.city;
+    if (seasonScore >= top3Tier.minScore) {
+      nationalRank = Math.max(
+        1,
+        Math.min(3, 3 - Math.floor((seasonScore - top3Tier.minScore) / 220))
+      );
+    } else if (seasonScore >= top10Tier.minScore) {
+      const ratio = (top3Tier.minScore - seasonScore) / (top3Tier.minScore - top10Tier.minScore);
+      nationalRank = Math.max(4, Math.min(10, 4 + Math.floor(ratio * 6)));
+    } else if (seasonScore >= top50Tier.minScore) {
+      const ratio = (top10Tier.minScore - seasonScore) / (top10Tier.minScore - top50Tier.minScore);
+      nationalRank = Math.max(11, Math.min(50, 11 + Math.floor(ratio * 39)));
+    } else if (seasonScore > 0) {
+      const ratio = Math.max(0, Math.min(1, seasonScore / top50Tier.minScore));
+      nationalRank = Math.max(51, Math.round(51 + (1 - ratio) * 920));
+    } else {
+      nationalRank = 1280;
+    }
+
+    if (
+      remoteCityPct &&
+      typeof remoteCityPct.rank === 'number' &&
+      remoteCityPct.rank > 0 &&
+      remoteCityPct.total >= 50
+    ) {
+      nationalRank = Math.min(nationalRank, remoteCityPct.rank);
+    }
+
+    const isTop10 = nationalRank <= 10 && seasonScore >= top10CutoffScore;
+    const isTop3 = nationalRank <= 3 && seasonScore >= top3Tier.minScore;
+    const tier = isTop3
+      ? top3Tier
+      : isTop10
+        ? top10Tier
+        : nationalRank <= 50 && seasonScore >= top50Tier.minScore
+          ? top50Tier
+          : partTier;
+
+    const nextTier =
+      tier.key === 'participate'
+        ? top50Tier
+        : tier.key === 'top50'
+          ? top10Tier
+          : tier.key === 'top10'
+            ? top3Tier
+            : null;
+
+    const pointsToTop10 = Math.max(0, top10CutoffScore - seasonScore);
+    const pointsToNextTier = nextTier ? Math.max(0, nextTier.minScore - seasonScore) : 0;
+    const percentile = Math.max(
+      1,
+      Math.min(99, Math.round(((totalRiders - nationalRank) / totalRiders) * 100))
+    );
+
+    const claimedTierOrder =
+      this.citySeasonClaimedWeek === seasonKey ? this.citySeasonClaimedTierOrder : 0;
+    const cosmeticClaimedThisWeek = this.citySeasonCosmeticClaimedWeek === seasonKey;
+
+    const hasT7 = this.unlockedTowerSkins.includes('t7');
+    const hasS8 = this.unlockedSkins.includes('s8');
+    const hasA4 = this.unlockedAccessories.includes('a4');
+
+    let nextProgressiveItem: {
+      id: 't7' | 's8' | 'a4';
+      kind: 'tower' | 'skin' | 'accessory';
+      stage: 1 | 2 | 3;
+      name: string;
+      needTop3ThisWeek: boolean;
+    } | null = null;
+
+    if (!hasT7) {
+      nextProgressiveItem = {
+        id: 't7',
+        kind: 'tower',
+        stage: 1,
+        name: '限定货塔「巅峰金冠塔」',
+        needTop3ThisWeek: false,
+      };
+    } else if (!hasS8) {
+      nextProgressiveItem = {
+        id: 's8',
+        kind: 'skin',
+        stage: 2,
+        name: '限定涂装「国潮金焰」',
+        needTop3ThisWeek: false,
+      };
+    } else if (!hasA4) {
+      nextProgressiveItem = {
+        id: 'a4',
+        kind: 'accessory',
+        stage: 3,
+        name: '稀有配件「巅峰陀螺稳塔仪」',
+        needTop3ThisWeek: this.citySeasonTop10Count < 2,
+      };
+    }
+
+    const canClaim =
+      seasonScore > 0 &&
+      (isWeekend || isTop10) &&
+      tier.tierOrder > claimedTierOrder;
+
+    const settlementStatusText = isWeekend
+      ? '🔥 周末全国十强决算开放中（仅前10名发限定装 · 每周限解锁1件递进稀有品）'
+      : isTop10
+        ? cosmeticClaimedThisWeek
+          ? `✓ 本周十强限定已解锁1件（累计十强 ${this.citySeasonTop10Count} 周 · 下周十强解锁下一阶稀有品）`
+          : `🎉 已晋级全国前10名！本周可解锁第${nextProgressiveItem?.stage ?? 3}阶十强限定（每周限领1件）`
+        : `⏳ 每逢周末仅结算全国前10名发限定装（每周限解锁1件 · 满 ${top10CutoffScore} 分入围十强）`;
+
+    const anyCosmeticUnlocked = hasT7 || hasS8 || hasA4;
+    const allCosmeticsUnlocked = hasT7 && hasS8 && hasA4;
+    const unlockedCosmeticsEquipped =
+      anyCosmeticUnlocked &&
+      (!hasT7 || this.currentTowerSkinId === 't7') &&
+      (!hasS8 || this.currentSkinId === 's8') &&
+      (!hasA4 || this.currentAccessoryId === 'a4');
+
+    return {
+      seasonKey,
+      isWeekend,
+      daysToWeekend,
+      settlementStatusText,
+      seasonScore,
+      nationalRank,
+      totalRiders,
+      percentile,
+      isTop10,
+      isTop3,
+      tier,
+      nextTier,
+      pointsToTop10,
+      pointsToNextTier,
+      top10CutoffScore,
+      claimedTierOrder,
+      cosmeticClaimedThisWeek,
+      top10WeekCount: this.citySeasonTop10Count,
+      nextProgressiveItem,
+      canClaim,
+      anyCosmeticUnlocked,
+      allCosmeticsUnlocked,
+      unlockedCosmeticsEquipped,
+    };
+  }
+
+  public claimCitySeasonReward(): void {
+    const st = this.getCitySeasonStanding();
+    if (st.seasonScore <= 0) {
+      this.showNotice('先完成 1 局城市挑战赛即可参与全国赛季排名结算！');
+      platform.playSound('tap');
+      return;
+    }
+    if (!st.isWeekend && !st.isTop10) {
+      this.showNotice(
+        `距离全国前10名十强线还差 ${st.pointsToTop10} 赛季积分（仅全国前10名可领限定装，每周限解锁1件）`
+      );
+      platform.playSound('tap');
+      return;
+    }
+    if (st.tier.tierOrder <= st.claimedTierOrder) {
+      this.showNotice('当前赛季段位奖励已领取（限定外观每周限解锁 1 件，下周十强继续进阶）！');
+      platform.playSound('tap');
+      return;
+    }
+
+    const prevTier = CITY_SEASON_REWARD_TIERS.find((t) => t.tierOrder === st.claimedTierOrder);
+    let coinDelta = Math.max(0, st.tier.rewardCoins - (prevTier?.rewardCoins ?? 0));
+
+    let unlockedItemName = '';
+    let stage3PendingTop3 = false;
+
+    // Strict rarity gate: ONLY National Top 10, and AT MOST 1 progressive item per weekly settlement
+    if (st.isTop10 && !st.cosmeticClaimedThisWeek) {
+      const firstTop10ClaimThisWeek = st.claimedTierOrder < 3;
+      if (firstTop10ClaimThisWeek) {
+        this.citySeasonTop10Count++;
+      }
+
+      if (!this.unlockedTowerSkins.includes('t7')) {
+        // Stage 1: Week 1 Top 10 -> Limited Tower Rack
+        this.unlockedTowerSkins.push('t7');
+        this.citySeasonCosmeticClaimedWeek = st.seasonKey;
+        unlockedItemName = '第1阶限定货塔「巅峰金冠塔」';
+      } else if (!this.unlockedSkins.includes('s8')) {
+        // Stage 2: Week 2 Top 10 -> Limited Scooter Paint
+        this.unlockedSkins.push('s8');
+        this.citySeasonCosmeticClaimedWeek = st.seasonKey;
+        unlockedItemName = '第2阶限定涂装「国潮金焰」';
+      } else if (!this.unlockedAccessories.includes('a4')) {
+        // Stage 3: Requires National Top 3 OR 3 cumulative Top-10 weeks
+        if (st.isTop3 || this.citySeasonTop10Count >= 3) {
+          this.unlockedAccessories.push('a4');
+          this.citySeasonCosmeticClaimedWeek = st.seasonKey;
+          unlockedItemName = '第3阶稀有配件「巅峰陀螺稳塔仪」';
+        } else {
+          stage3PendingTop3 = true;
+        }
+      } else {
+        // Veteran Top-10 bonus once all 3 stages are collected across multiple weeks
+        coinDelta += 300;
+        this.strapsRemaining++;
+        this.citySeasonCosmeticClaimedWeek = st.seasonKey;
+        unlockedItemName = '十强满贯荣誉补给(+300币+1绑带)';
+      }
+    }
+
+    if (coinDelta > 0) {
+      this.addEarnedCoins(coinDelta);
+    }
+
+    this.citySeasonClaimedWeek = st.seasonKey;
+    this.citySeasonClaimedTierOrder = st.tier.tierOrder;
+    this.citySeasonPopupShownWeek = `${st.seasonKey}:${st.tier.tierOrder}`;
+    this.saveProgress();
+    platform.playSound('upgrade');
+    platform.vibrateHeavy();
+
+    track('city_season_reward_claim', {
+      seasonKey: st.seasonKey,
+      tier: st.tier.key,
+      nationalRank: st.nationalRank,
+      seasonScore: st.seasonScore,
+      coins: coinDelta,
+      unlockedItemName,
+      top10Count: this.citySeasonTop10Count,
+    });
+
+    if (unlockedItemName) {
+      this.showNotice(
+        `🏆 全国第${st.nationalRank}名十强结算！解锁${unlockedItemName} +${coinDelta}金币（每周限领1件）`
+      );
+    } else if (stage3PendingTop3) {
+      this.showNotice(
+        `🏆 全国第${st.nationalRank}名十强结算 +${coinDelta}金币！再冲进全国前3名（或累计3周十强：当前${this.citySeasonTop10Count}/3周）即可解锁压轴稀有配件「巅峰陀螺稳塔仪」`
+      );
+    } else if (st.isTop10 && st.cosmeticClaimedThisWeek) {
+      this.showNotice(
+        `🏆 晋升全国第${st.nationalRank}名「${st.tier.badgeTitle}」！补领 +${coinDelta}金币（本周十强限定已领1件，下周十强解锁下一阶）`
+      );
+    } else {
+      this.showNotice(
+        `🏆 全国第${st.nationalRank}名（${st.tier.badgeTitle}）周末结算成功！获得 +${coinDelta}金币（冲进全国前10名可解锁限定涂装与稀有配件）`
+      );
+    }
+  }
+
+  public equipCitySeasonSet(): void {
+    const equippedParts: string[] = [];
+    if (this.unlockedTowerSkins.includes('t7')) {
+      this.currentTowerSkinId = 't7';
+      equippedParts.push('巅峰金冠塔');
+    }
+    if (this.unlockedSkins.includes('s8')) {
+      this.currentSkinId = 's8';
+      equippedParts.push('国潮金焰');
+    }
+    if (this.unlockedAccessories.includes('a4')) {
+      this.currentAccessoryId = 'a4';
+      equippedParts.push('巅峰陀螺稳塔仪');
+    }
+    if (equippedParts.length > 0) {
+      this.saveProgress();
+      platform.playSound('upgrade');
+      this.showNotice(`✨ 已一键装配十强限定：${equippedParts.join(' + ')}！`);
+    }
+  }
+
+  private checkCitySeasonAutoPopup(): void {
+    // Delay City Season auto-popup until the player passes Level 9 (unlocks Lv.10 / District 2)
+    if (this.maxUnlockedLevel < 10) return;
+    const st = this.getCitySeasonStanding();
+    if (st.seasonScore <= 0) return;
+    const popupToken = `${st.seasonKey}:${st.tier.tierOrder}`;
+    if (st.canClaim && this.citySeasonPopupShownWeek !== popupToken) {
+      this.citySeasonPopupShownWeek = popupToken;
+      platform.saveData('citySeasonPopupShownWeek', this.citySeasonPopupShownWeek);
+      this.showCitySeasonModal = true;
+    } else if (st.isWeekend && this.citySeasonPopupShownWeek === '') {
+      this.citySeasonPopupShownWeek = popupToken;
+      platform.saveData('citySeasonPopupShownWeek', this.citySeasonPopupShownWeek);
+      this.showCitySeasonModal = true;
+    }
   }
 
   private getPlayerShareName(): string {
@@ -6300,9 +6686,9 @@ export class GameCore {
       w: vm.stageWidth - padX * 2,
       h: coachH,
     };
-    // The static coach strip is gone; the summary ticket moves up into its space.
+    // The static coach strip is gone; the summary ticket moves up into its space and includes the LIFO delivery preview strip.
     const summaryY = coachY;
-    const summaryH = vm.s(38);
+    const summaryH = vm.s(54);
     const summaryRect = {
       x: vm.stageLeft + padX,
       y: summaryY,
@@ -7521,6 +7907,12 @@ export class GameCore {
       w: vm.s(74),
       h: vm.s(20),
     };
+    const citySeasonRect = {
+      x: cityRect.x + cardW - vm.s(176),
+      y: cityRect.y + vm.s(9),
+      w: vm.s(84),
+      h: vm.s(20),
+    };
     const eventCta = {
       x: cardX + vm.s(14),
       y: eventRect.y + cardH - ctaH - vm.s(9),
@@ -7542,6 +7934,7 @@ export class GameCore {
       cityRect,
       cityCta,
       citySwitchRect,
+      citySeasonRect,
       eventRect,
       endlessRect,
       eventCta,
@@ -7597,12 +7990,22 @@ export class GameCore {
     const level = this.currentLevel;
     if (this.state === 'PICKUP') {
       const pLayout = this.getPickupLayout();
-      const firstCard = this.getPickupCardRect(0);
+      const nextUnselectedIdx = Math.max(
+        0,
+        this.pickup.selected.findIndex((sel) => !sel)
+      );
+      const targetCard = this.getPickupCardRect(nextUnselectedIdx);
       const cardTarget = {
-        x: firstCard.x + firstCard.w * 0.5,
-        y: firstCard.y + firstCard.h * 0.5,
-        w: firstCard.w,
-        h: firstCard.h,
+        x: targetCard.x + targetCard.w * 0.5,
+        y: targetCard.y + targetCard.h * 0.5,
+        w: targetCard.w,
+        h: targetCard.h,
+      };
+      const ctaTarget = {
+        x: pLayout.confirmCtaRect.x + pLayout.confirmCtaRect.w * 0.5,
+        y: pLayout.confirmCtaRect.y + pLayout.confirmCtaRect.h * 0.5,
+        w: pLayout.confirmCtaRect.w,
+        h: pLayout.confirmCtaRect.h,
       };
       // Empty road below the cards: a long leader line points back up at the card.
       const freeBubbleY = pLayout.footerY - pLayout.s(104);
@@ -7613,12 +8016,14 @@ export class GameCore {
         return {
           text: '② 点右下「扫码装车」',
           y: pLayout.footerY - pLayout.s(6),
-          target: {
-            x: pLayout.confirmCtaRect.x + pLayout.confirmCtaRect.w * 0.5,
-            y: pLayout.confirmCtaRect.y + pLayout.confirmCtaRect.h * 0.5,
-            w: pLayout.confirmCtaRect.w,
-            h: pLayout.confirmCtaRect.h,
-          },
+          target: ctaTarget,
+        };
+      }
+      if (this.pickup.count >= 2) {
+        return {
+          text: '已选齐 2 件 · 点右下「扫码装车」',
+          y: pLayout.footerY - pLayout.s(6),
+          target: ctaTarget,
         };
       }
       if (level === 2) {
@@ -7634,12 +8039,44 @@ export class GameCore {
     }
     if (this.state === 'PACKING') {
       const pk = this.getPackingLayout();
-      const trayTarget = {
-        x: pk.trayPanelRect.x + pk.trayPanelRect.w * 0.5,
-        y: pk.trayPanelRect.y + pk.trayPanelRect.h * 0.48,
-        w: pk.trayPanelRect.w - pk.s(16),
-        h: pk.s(56),
+      const tl = this.getTowerLayout();
+      // Point-to-point highlight: specific recommended parcel in tray -> specific target slot on rack
+      const recTrayIdx =
+        level === 3 && this.packing.placed.length === 0
+          ? Math.max(
+              0,
+              this.packing.tray.findIndex((p) => p.type === 'fan' || (p.weight ?? 1) >= 1.3)
+            )
+          : 0;
+      const hasTrayItems = this.packing.tray.length > 0;
+      const itemRect = hasTrayItems ? this.getTowerTrayRect(Math.min(recTrayIdx, this.packing.tray.length - 1)) : null;
+      const specificTrayTarget = itemRect
+        ? {
+            x: itemRect.x + itemRect.w * 0.5,
+            y: itemRect.y + itemRect.h * 0.5,
+            w: itemRect.w + pk.s(8),
+            h: itemRect.h + pk.s(12),
+          }
+        : {
+            x: pk.trayPanelRect.x + pk.trayPanelRect.w * 0.5,
+            y: pk.trayPanelRect.y + pk.trayPanelRect.h * 0.48,
+            w: pk.trayPanelRect.w - pk.s(16),
+            h: pk.s(56),
+          };
+      const topUsedCells = this.packing.placed.reduce(
+        (m, it) => Math.max(m, (it.y ?? 0) + it.parcel.h),
+        0
+      );
+      const holdingParcel =
+        (this.isDraggingParcel && this.dragTrayIdx !== null) ||
+        (this.packingTrayTouched && this.packing.selectedTrayIndex !== null);
+      const rackSlotTarget = {
+        x: tl.centerX,
+        y: tl.baseY - (topUsedCells + 0.85) * tl.unit,
+        w: tl.platformW + pk.s(6),
+        h: tl.unit * 1.65,
       };
+      const activePlaceTarget = holdingParcel ? rackSlotTarget : specificTrayTarget;
       const departTarget = {
         x: pk.departRect.x + pk.departRect.w * 0.5,
         y: pk.departRect.y + pk.departRect.h * 0.5,
@@ -7654,7 +8091,11 @@ export class GameCore {
       };
       if (level === 1) {
         if (this.packing.placed.length === 0) {
-          return { text: '① 点包裹放上货架（最上面那件先送）', y: pk.stageTop + pk.s(84), target: trayTarget };
+          return {
+            text: holdingParcel ? '① 松手放到货架底层格' : '① 点选下方包裹放上货架（塔顶先送）',
+            y: pk.stageTop + pk.s(84),
+            target: activePlaceTarget,
+          };
         }
         return { text: '② 点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
       }
@@ -7662,28 +8103,44 @@ export class GameCore {
         if (!this.strapBound && this.strapsRemaining > 0) {
           return { text: '先点右上「绑带」稳住货塔', y: pk.coachY, target: strapTarget };
         }
-        if (this.packing.placed.length === 0) {
-          return { text: '把包裹叠上货架', y: pk.stageTop + pk.s(84), target: trayTarget };
+        if (this.packing.placed.length < 2 && this.packing.tray.length > 0) {
+          return {
+            text: holdingParcel ? '放到货架高亮槽位（顶层那件第1站先送）' : '点选包裹依次叠上货架',
+            y: pk.stageTop + pk.s(84),
+            target: activePlaceTarget,
+          };
         }
         return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
       }
       if (level === 3) {
         if (this.packing.placed.length === 0) {
-          return { text: '先把电扇放底层', y: pk.stageTop + pk.s(84), target: trayTarget };
+          return {
+            text: holdingParcel ? '把重物电扇放在货架最底层' : '① 先点选重物「电扇」沉底',
+            y: pk.stageTop + pk.s(84),
+            target: activePlaceTarget,
+          };
         }
-        if (this.packing.placed.length < 2) {
-          return { text: '再把信件叠在上面', y: pk.stageTop + pk.s(84), target: trayTarget };
+        if (this.packing.placed.length < 2 && this.packing.tray.length > 0) {
+          return {
+            text: holdingParcel ? '把轻信件叠在电扇上方（先送）' : '② 再点选轻件叠到顶层',
+            y: pk.stageTop + pk.s(84),
+            target: activePlaceTarget,
+          };
         }
         return { text: '重的在底、轻的在顶 · 出发', y: pk.btnY - pk.s(38), target: departTarget };
       }
       if (level === 4) {
-        if (this.packing.placed.length === 0) {
-          return { text: '把两单叠稳，路上还有临时单', y: pk.stageTop + pk.s(84), target: trayTarget };
+        if (this.packing.placed.length < 2 && this.packing.tray.length > 0) {
+          return {
+            text: holdingParcel ? '叠稳到货架槽位' : '把两单叠稳，路上还有临时单',
+            y: pk.stageTop + pk.s(84),
+            target: activePlaceTarget,
+          };
         }
         return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
       }
-      if (this.packing.placed.length < 2) {
-        return { text: '把两件都叠稳', y: pk.stageTop + pk.s(84), target: trayTarget };
+      if (this.packing.placed.length < 2 && this.packing.tray.length > 0) {
+        return { text: '把两件都叠稳', y: pk.stageTop + pk.s(84), target: activePlaceTarget };
       }
       return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
     }
@@ -10398,6 +10855,7 @@ export class GameCore {
       this.splashSeen = true;
       platform.saveData('splashSeen', true);
     }
+    this.checkCitySeasonAutoPopup();
   }
 
   /** Keep the native Game Circle overlay on the lobby only, clear of gameplay controls. */
@@ -10410,6 +10868,8 @@ export class GameCore {
     const modalOpen =
       this.showProfile ||
       this.showMedalPanel ||
+      this.showCityPickerModal ||
+      this.showCitySeasonModal ||
       this.showCodexStory ||
       this.showCodexFeedback ||
       this.endlessSharePrompt;
@@ -13855,6 +14315,12 @@ export class GameCore {
       this.currentLevel >= this.maxUnlockedLevel
     ) {
       this.maxUnlockedLevel = this.currentLevel + 1;
+      if (lvl === 1 && dailySystem.needsSignIn()) {
+        this.showNotice('🎁 首单送达！回驿站可点「每日挑战」领取 7 日签到福利');
+      } else if (lvl === 9) {
+        this.showNotice('🏆 通关新手街区！城市赛全国十强榜已开启');
+        this.checkCitySeasonAutoPopup();
+      }
     }
     if (this.isFestivalChallenge && this.levelPassed) {
       const fest = getFestivalById(this.activeFestival);
@@ -13976,6 +14442,9 @@ export class GameCore {
         this.showNotice(
           `🏙️ ${city.name}${cityTierProf.tierName}通关${streakTag}${recordTag}！+${this.runCityLeagueReward}币/贡献+${contribGain}`
         );
+      }
+      if (this.challengeMode === 'city') {
+        this.checkCitySeasonAutoPopup();
       }
     }
     this.lastCoinReward =
@@ -14171,30 +14640,79 @@ export class GameCore {
   private buildSettlementCause(): string | null {
     const b = this.getSettledBreakdown();
     const cause = this.hardBrakeCount > 0 ? '急刹' : this.hardTurnCount > 0 ? '过弯' : '颠簸';
-    const topPlaced = [...this.packing.placed].sort(
-      (a, b2) => (b2.y ?? 0) - (a.y ?? 0) || (b2.x ?? 0) - (a.x ?? 0)
-    )[0];
+    const lifoOrdered = [...this.packing.placed].sort((a, b2) => {
+      const ta = (a.y ?? 0) + a.parcel.h;
+      const tb = (b2.y ?? 0) + b2.parcel.h;
+      if (tb !== ta) return tb - ta;
+      if ((b2.y ?? 0) !== (a.y ?? 0)) return (b2.y ?? 0) - (a.y ?? 0);
+      return (b2.x ?? 0) - (a.x ?? 0);
+    });
+    const topPlaced = lifoOrdered[0];
     const top = topPlaced?.parcel;
+    const bottom = [...this.packing.placed].sort((a, b2) => (a.y ?? 0) - (b2.y ?? 0))[0]?.parcel;
     this.settlementReviewMode = 'warn';
-    if (this.runCollisions >= 3 && b.dynCollisionFine >= b.dynCargoLoss) {
-      return `碰撞${this.runCollisions}次触发动态扣款 -¥${b.dynCollisionFine} · 风险×${b.riskMult.toFixed(2)}`;
+
+    // 1) Top priority: Packing root-cause diagnosis (LIFO buried urgent/fresh/early-stop or top-heavy stacking)
+    const buriedUrgentItem = lifoOrdered.slice(1).find((it, idx) => {
+      const p = it.parcel;
+      const isUrg = p.urgency === 'express' || p.urgency === 'priority' || p.type === 'fresh';
+      const hasSlowerAbove = lifoOrdered
+        .slice(0, idx + 1)
+        .some(
+          (above) =>
+            above.parcel.urgency !== 'express' &&
+            above.parcel.urgency !== 'priority' &&
+            above.parcel.type !== 'fresh'
+        );
+      const hasLaterStopAbove =
+        p.stopOrder !== undefined &&
+        lifoOrdered
+          .slice(0, idx + 1)
+          .some((above) => (above.parcel.stopOrder ?? 99) > (p.stopOrder ?? 99));
+      return (isUrg && hasSlowerAbove) || hasLaterStopAbove;
+    });
+
+    if ((!this.levelPassed || this.runExpired > 0) && buriedUrgentItem) {
+      return `装塔病因：「${buriedUrgentItem.parcel.name}」压在下层致顺路/时效受阻 → 改法：急件与早站件放塔顶先送`;
+    }
+    if (this.towerLostCount > 0) {
+      if (
+        top &&
+        bottom &&
+        ((top.weight ?? 1) > (bottom.weight ?? 1) + 0.25 || top.w * top.h > bottom.w * bottom.h) &&
+        (topPlaced?.y ?? 0) > 0
+      ) {
+        return `装塔病因：重件「${top.name}」放高层导致${cause}甩落 -¥${this.towerLostPenalty} → 改法：重货沉底、轻货放顶`;
+      }
+      if (!this.strapBound && this.strapsRemaining > 0) {
+        return `装塔病因：未系绑带致塔顶「${top?.name ?? '包裹'}」${cause}掉落 -¥${this.towerLostPenalty} → 改法：出发前点右上「绑带」`;
+      }
+      return `塔顶「${top?.name ?? '包裹'}」在${cause}时掉落 -¥${this.towerLostPenalty} → 改法：压低重心或系绑带稳塔`;
     }
     if (b.dynCargoLoss > 0) {
+      const crushedFragile = this.packing.placed.find(
+        (it) =>
+          it.parcel.type === 'fragile' &&
+          this.packing.placed.some((other) => (other.y ?? 0) >= (it.y ?? 0) + it.parcel.h)
+      );
+      if (crushedFragile) {
+        return `装塔病因：易碎「${crushedFragile.parcel.name}」被压在下层震损 -¥${b.dynCargoLoss} → 改法：易碎件务必放塔顶`;
+      }
       if (top && (top.type === 'fragile' || top.type === 'fresh')) {
         return `顶层${top.name}被${cause}震坏 · 动态货损 -¥${b.dynCargoLoss}`;
       }
       return `货物在${cause}时受损 · 动态货损 -¥${b.dynCargoLoss}`;
     }
-    if (this.towerLostCount > 0) {
-      return `塔顶${top?.name ?? '包裹'}在${cause}时掉落 -¥${this.towerLostPenalty}`;
+    if (this.runCollisions >= 3 && b.dynCollisionFine >= b.dynCargoLoss) {
+      return `碰撞${this.runCollisions}次触发动态扣款 -¥${b.dynCollisionFine} · 风险×${b.riskMult.toFixed(2)}`;
     }
     if (this.runAbandonedRouteCount > 0 && !this.levelPassed) {
-      return `出发漏带 ${this.runAbandonedRouteCount} 单基础快递，丢单 -¥${this.runAbandonedRoutePenalty}`;
+      return `装塔病因：漏装 ${this.runAbandonedRouteCount} 单基础快递导致未达标 → 改法：优先装满必送路线单`;
     }
     if (!this.levelPassed && this.tracksRouteGoalOnly()) {
       const goal = this.getActiveLevelConfig().goalDeliveries;
       if (this.runRouteDeliveries < goal) {
-        return `路线订单送达 ${this.runRouteDeliveries}/${goal} 单，还差 ${goal - this.runRouteDeliveries} 单达标`;
+        return `路线订单送达 ${this.runRouteDeliveries}/${goal} 单 · 改法：按①→②站序从塔顶往下叠放`;
       }
     }
     if (!this.levelPassed) {
@@ -14202,10 +14720,10 @@ export class GameCore {
       if (this.runCollisions >= 3) {
         return `碰撞 ${this.runCollisions} 次拖慢节奏，还差 ${Math.max(1, goal - this.getGoalProgressCount())} 单达标`;
       }
-      return `配送耗时偏长，还差 ${Math.max(1, goal - this.getGoalProgressCount())} 单达标`;
+      return `配送耗时偏长，还差 ${Math.max(1, goal - this.getGoalProgressCount())} 单达标 · 建议急件放塔顶先送`;
     }
     if (this.runExpired > 0) {
-      return `${this.runExpired} 单超时，提前加速/避堵可保住奖金`;
+      return `${this.runExpired} 单超时 · 下次将急件/冰鲜放在塔顶第1顺位可优先送达`;
     }
     if (this.runTerrainScrapes > 0) {
       return `擦挂 ${this.runTerrainScrapes} 处地形，提前切旁道/卸顶可零伤`;
@@ -14213,9 +14731,8 @@ export class GameCore {
     if (this.runCollisions >= 2) {
       return `碰撞 ${this.runCollisions} 次，少碰障碍可保住风险乘数`;
     }
-    const bottom = [...this.packing.placed].sort((a, b2) => (a.y ?? 0) - (b2.y ?? 0))[0]?.parcel;
     if (top && bottom && top.w * top.h > bottom.w * bottom.h && (topPlaced?.y ?? 0) > 0) {
-      return `重货偏高，${cause}时货塔更易晃`;
+      return `装塔提醒：重货偏高，${cause}时货塔更易晃 · 下次重货放底层`;
     }
     if (this.runAbandonedRouteCount > 0) {
       return `未带走 ${this.runAbandonedRouteCount} 单基础快递，扣款 -¥${this.runAbandonedRoutePenalty}`;
@@ -14462,6 +14979,10 @@ export class GameCore {
     this.tapFeedbackX = pos.x;
     this.tapFeedbackY = pos.y;
 
+    if (this.showCitySeasonModal) {
+      this.pointerDown = false;
+      return;
+    }
     if (this.strapAdModal.active) {
       this.pointerDown = false;
       return;
@@ -14514,6 +15035,11 @@ export class GameCore {
 
   public handlePointerEnd(pos: PointerEventData): void {
     this.pointerCurrent = pos;
+    if (this.showCitySeasonModal) {
+      this.handleCitySeasonModalTap(pos.x, pos.y);
+      this.pointerDown = false;
+      return;
+    }
     if (this.cityEntryIntro.active) {
       this.handleCityEntryIntroTap(pos.x, pos.y);
       this.pointerDown = false;
@@ -15875,15 +16401,18 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Same-city vs National toggle pill in earnings/tower tabs
+      // Same-city vs National toggle pill in earnings/tower tabs, or Season Top-100 pill in city tab
       if (
-        this.leaderboardViewTab !== 'city' &&
         x >= lb.scopeToggleRect.x - lb.s(2) &&
         x <= lb.scopeToggleRect.x + lb.scopeToggleRect.w + lb.s(2) &&
         y >= lb.scopeToggleRect.y - lb.s(2) &&
         y <= lb.scopeToggleRect.y + lb.scopeToggleRect.h + lb.s(2)
       ) {
-        this.leaderboardSameCityOnly = !this.leaderboardSameCityOnly;
+        if (this.leaderboardViewTab === 'city') {
+          this.showCitySeasonModal = true;
+        } else {
+          this.leaderboardSameCityOnly = !this.leaderboardSameCityOnly;
+        }
         platform.playSound('tap');
         return;
       }
@@ -16145,6 +16674,16 @@ export class GameCore {
         return;
       }
     } else if (tab === 'accessory') {
+      const accDef = ACCESSORY_UPGRADES.find((a) => a.id === id);
+      if (accDef?.citySeasonReward && !this.unlockedAccessories.includes(id)) {
+        const st = this.getCitySeasonStanding();
+        this.showCitySeasonModal = true;
+        platform.playSound('tap');
+        this.showNotice(
+          `🏆 城市赛十强第3阶压轴奖励：需先解锁前2阶并在周末结算获全国前3名（或累计3周十强，当前第 ${st.nationalRank} 名）`
+        );
+        return;
+      }
       if (this.unlockedAccessories.includes(id)) {
         this.currentAccessoryId = id;
         platform.playSound('tap');
@@ -16160,6 +16699,15 @@ export class GameCore {
       }
     } else if (tab === 'skin') {
       const skinDef = SCOOTER_SKINS.find((s) => s.id === id);
+      if (skinDef?.citySeasonReward && !this.unlockedSkins.includes(id)) {
+        const st = this.getCitySeasonStanding();
+        this.showCitySeasonModal = true;
+        platform.playSound('tap');
+        this.showNotice(
+          `🏆 城市赛十强第2阶奖励：每周限领1件，需先解锁「巅峰金冠塔」后再次入围全国前10名（当前第 ${st.nationalRank} 名）`
+        );
+        return;
+      }
       if (skinDef?.streakReward && !this.unlockedSkins.includes(id)) {
         this.showNotice('连续签到 7 天解锁限定涂装');
         return;
@@ -16189,6 +16737,15 @@ export class GameCore {
       }
     } else {
       const towerDef = TOWER_SKINS.find((t) => t.id === id);
+      if (towerDef?.citySeasonReward && !this.unlockedTowerSkins.includes(id)) {
+        const st = this.getCitySeasonStanding();
+        this.showCitySeasonModal = true;
+        platform.playSound('tap');
+        this.showNotice(
+          `🏆 城市赛十强第1阶奖励：周末结算全国前10名首发解锁（每周限领1件 · 当前全国第 ${st.nationalRank} 名）`
+        );
+        return;
+      }
       if (towerDef?.festivalId && !this.unlockedTowerSkins.includes(id)) {
         const festName = getFestivalById(towerDef.festivalId)?.name ?? '节日';
         const p = this.getFestivalUnlockProgress(towerDef.festivalId);
@@ -16338,6 +16895,9 @@ export class GameCore {
     if (this.cityEntryIntro.active) {
       this.renderCityEntryIntro(ctx);
     }
+    if (this.showCitySeasonModal) {
+      this.renderCitySeasonModal(ctx);
+    }
     if (this.strapAdModal.active) {
       this.renderStrapAdModal(ctx);
     }
@@ -16396,7 +16956,14 @@ export class GameCore {
       return;
     }
 
-    // 3. Tap the top-right close/back button -> cancel and stay on current menu
+    // 3. Tap the Season Top-100 reward pill -> open City Season modal
+    if (inRect(this.cityEntryIntro.seasonRect)) {
+      this.showCitySeasonModal = true;
+      platform.playSound('tap');
+      return;
+    }
+
+    // 4. Tap the top-right close/back button -> cancel and stay on current menu
     if (inRect(this.cityEntryIntro.closeRect)) {
       this.cityEntryIntro.active = false;
       platform.playSound('tap');
@@ -16679,7 +17246,7 @@ export class GameCore {
       panelY + vm.s(22)
     );
 
-    const closeW = vm.s(54);
+    const closeW = vm.s(50);
     const closeH = vm.s(22);
     const closeX = cardX + cardW - closeW - vm.s(12);
     const closeY = panelY + vm.s(11);
@@ -16695,6 +17262,37 @@ export class GameCore {
     ctx.font = `bold ${vm.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ResourceManager.drawText(ctx, '返回 ›', closeX + closeW * 0.5, closeY + closeH * 0.52);
+
+    // Season Top-10 pill button next to Return button
+    const seasonSt = this.getCitySeasonStanding();
+    const seasonW = vm.s(82);
+    const seasonH = vm.s(22);
+    const seasonX = closeX - seasonW - vm.s(6);
+    const seasonY = closeY;
+    this.cityEntryIntro.seasonRect = { x: seasonX, y: seasonY, w: seasonW, h: seasonH };
+    ctx.fillStyle = '#FEF3C7';
+    ctx.strokeStyle = '#D97706';
+    ctx.lineWidth = vm.lw(1.4);
+    ctx.beginPath();
+    ctx.roundRect(seasonX, seasonY, seasonW, seasonH, seasonH * 0.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#B45309';
+    ctx.font = `900 ${vm.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ResourceManager.drawText(
+      ctx,
+      seasonSt.seasonScore > 0 ? `🏆全国#${seasonSt.nationalRank}·十强` : '🏆十强赛季奖',
+      seasonX + seasonW * 0.5,
+      seasonY + seasonH * 0.52,
+      seasonW - vm.s(6)
+    );
+    if (seasonSt.canClaim) {
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.arc(seasonX + seasonW - vm.s(3), seasonY + vm.s(3), vm.s(4), 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Current title match basis subtitle
     ctx.textAlign = 'left';
@@ -17143,6 +17741,553 @@ export class GameCore {
       this.cityConfirmYesRect = { x: yesX, y: btnY, w: btnW, h: btnH };
       ResourceManager.drawCandyButton(ctx, noX, btnY, btnW, btnH, '取消', 'cream', cp.font(12, 10), false);
       ResourceManager.drawCandyButton(ctx, yesX, btnY, btnW, btnH, '确认切换', 'gold', cp.font(12, 10), false);
+    }
+
+    ctx.restore();
+  }
+
+  private handleCitySeasonModalTap(x: number, y: number): void {
+    const vm = this.getViewportMetrics();
+    const panelW = Math.min(vm.stageWidth - vm.s(20), vm.s(344));
+    const panelH = vm.s(456);
+    const panelX = vm.cx - panelW * 0.5;
+    const panelY = Math.round((vm.h - panelH) * 0.5);
+    const inRect = (r: { x: number; y: number; w: number; h: number } | null) =>
+      !!r && r.w > 0 && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+
+    if (inRect(this.citySeasonModalRects.closeRect)) {
+      this.showCitySeasonModal = false;
+      platform.playSound('tap');
+      return;
+    }
+
+    if (inRect(this.citySeasonModalRects.equipRect)) {
+      this.equipCitySeasonSet();
+      return;
+    }
+
+    if (inRect(this.citySeasonModalRects.claimRect)) {
+      const st = this.getCitySeasonStanding();
+      if (st.canClaim) {
+        this.claimCitySeasonReward();
+      } else if (st.anyCosmeticUnlocked && !st.unlockedCosmeticsEquipped) {
+        this.equipCitySeasonSet();
+      } else {
+        this.showCitySeasonModal = false;
+        if (!this.cityEntryIntro.active) {
+          this.enterCityChallenge();
+        } else {
+          platform.playSound('tap');
+        }
+      }
+      return;
+    }
+
+    if (inRect(this.citySeasonModalRects.challengeRect)) {
+      this.showCitySeasonModal = false;
+      if (!this.cityEntryIntro.active) {
+        this.enterCityChallenge();
+      } else {
+        platform.playSound('tap');
+      }
+      return;
+    }
+
+    // Tap outside panel closes modal
+    if (x < panelX || x > panelX + panelW || y < panelY || y > panelY + panelH) {
+      this.showCitySeasonModal = false;
+      platform.playSound('tap');
+    }
+  }
+
+  /**
+   * Renders the City Challenge Season Reward & National Top-10 Ranking Modal (城市赛赛季十强结算弹窗):
+   * - Shows the player's nationwide ranking position (`全国第 X 名`), season score breakdown, and Top-10 cutoff progress.
+   * - Enforces & displays the weekly 1-item progressive rarity rule (每周限领1件 · 3阶递进解锁):
+   *   Stage 1: 限定货塔「巅峰金冠塔」(t7) -> Stage 2: 限定涂装「国潮金焰」(s8) -> Stage 3: 稀有配件「巅峰陀螺稳塔仪」(a4).
+   * - Displays the 4 weekend settlement reward tiers and provides interactive claim / one-tap equip / challenge buttons.
+   */
+  private renderCitySeasonModal(ctx: CanvasRenderingContext2D): void {
+    const vm = this.getViewportMetrics();
+    const st = this.getCitySeasonStanding();
+    const homeCity = this.getCurrentCityZone();
+    const homeTitle = this.getCurrentCityTitle();
+
+    const panelW = Math.min(vm.stageWidth - vm.s(20), vm.s(344));
+    const panelH = vm.s(456);
+    const panelX = vm.cx - panelW * 0.5;
+    const panelY = Math.round((vm.h - panelH) * 0.5);
+    const padX = vm.s(14);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(20, 12, 6, 0.76)';
+    ctx.fillRect(0, 0, vm.w, vm.h);
+
+    ResourceManager.drawCreamPanel(ctx, panelX, panelY, panelW, panelH, vm.s(18));
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = vm.lw(2.4);
+    ctx.beginPath();
+    ctx.roundRect(panelX, panelY, panelW, panelH, vm.s(18));
+    ctx.stroke();
+
+    // 1. Header bar & Close button
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${vm.font(15, 12.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(
+      ctx,
+      `🏆 城市赛全国十强榜 · ${st.seasonKey} (每周限1件)`,
+      panelX + padX,
+      panelY + vm.s(21),
+      panelW - vm.s(54)
+    );
+
+    const closeRect = {
+      x: panelX + panelW - vm.s(36),
+      y: panelY + vm.s(7),
+      w: vm.s(28),
+      h: vm.s(28),
+    };
+    this.citySeasonModalRects.closeRect = closeRect;
+    ctx.fillStyle = '#F3E8D2';
+    ctx.strokeStyle = '#A8835A';
+    ctx.lineWidth = vm.lw(1.3);
+    ctx.beginPath();
+    ctx.roundRect(closeRect.x, closeRect.y, closeRect.w, closeRect.h, closeRect.h * 0.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `bold ${vm.font(12, 10)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ResourceManager.drawText(ctx, '✕', closeRect.x + closeRect.w * 0.5, closeRect.y + closeRect.h * 0.53);
+
+    // Weekend settlement rule strip
+    ctx.textAlign = 'left';
+    ctx.fillStyle = st.isWeekend || st.isTop10 ? '#B45309' : '#78553A';
+    ctx.font = `bold ${vm.font(8.6, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      st.settlementStatusText,
+      panelX + padX,
+      panelY + vm.s(40),
+      panelW - padX * 2
+    );
+
+    // 2. Player National Rank Position Banner (全国排名位置卡片)
+    const rankCardX = panelX + padX;
+    const rankCardY = panelY + vm.s(52);
+    const rankCardW = panelW - padX * 2;
+    const rankCardH = vm.s(86);
+    ctx.fillStyle = st.isTop10 ? '#FEF3C7' : '#FFF9EC';
+    ctx.strokeStyle = st.isTop10 ? '#D97706' : '#D6C2A3';
+    ctx.lineWidth = vm.lw(st.isTop10 ? 2.2 : 1.5);
+    ctx.beginPath();
+    ctx.roundRect(rankCardX, rankCardY, rankCardW, rankCardH, vm.s(12));
+    ctx.fill();
+    ctx.stroke();
+
+    // Left National Rank Badge Box
+    const badgeBoxW = vm.s(104);
+    const badgeBoxH = rankCardH - vm.s(14);
+    const badgeBoxX = rankCardX + vm.s(7);
+    const badgeBoxY = rankCardY + vm.s(7);
+    ctx.fillStyle = st.isTop10 ? '#D97706' : homeCity.color;
+    ctx.beginPath();
+    ctx.roundRect(badgeBoxX, badgeBoxY, badgeBoxW, badgeBoxH, vm.s(9));
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 253, 245, 0.88)';
+    ctx.font = `bold ${vm.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ResourceManager.drawText(
+      ctx,
+      `${homeCity.platePrefix}·全国排名位置`,
+      badgeBoxX + badgeBoxW * 0.5,
+      badgeBoxY + vm.s(14),
+      badgeBoxW - vm.s(8)
+    );
+
+    ctx.fillStyle = '#FFFDF5';
+    ctx.font = `900 ${vm.font(17, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const rankDisplay = st.seasonScore > 0 ? `第 ${st.nationalRank} 名` : '待出战入榜';
+    ResourceManager.drawText(
+      ctx,
+      rankDisplay,
+      badgeBoxX + badgeBoxW * 0.5,
+      badgeBoxY + vm.s(37),
+      badgeBoxW - vm.s(8)
+    );
+
+    ctx.fillStyle = '#FEF08A';
+    ctx.font = `900 ${vm.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      st.isTop10 ? `★ ${st.tier.badgeTitle} (十强圈)` : `段位：${st.tier.badgeTitle}`,
+      badgeBoxX + badgeBoxW * 0.5,
+      badgeBoxY + vm.s(58),
+      badgeBoxW - vm.s(8)
+    );
+
+    // Right side breakdown inside National Rank Banner
+    const infoLeft = badgeBoxX + badgeBoxW + vm.s(10);
+    const infoMaxW = rankCardX + rankCardW - infoLeft - vm.s(8);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = INK;
+    ctx.font = `900 ${vm.font(11.2, 9.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `赛季积分：${st.seasonScore} 分 · 超越全国 ${st.percentile}%`,
+      infoLeft,
+      rankCardY + vm.s(19),
+      infoMaxW
+    );
+
+    ctx.fillStyle = '#6B4226';
+    ctx.font = `bold ${vm.font(8.6, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      `最高¥${this.cityLeagueBest} · ${this.cityLeagueBestStreak}连胜 · 十强履历 ${st.top10WeekCount} 周`,
+      infoLeft,
+      rankCardY + vm.s(38),
+      infoMaxW
+    );
+
+    ctx.fillStyle = st.isTop10 ? '#15803D' : '#B45309';
+    ctx.font = `bold ${vm.font(8.6, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const cutoffText = st.isTop10
+      ? st.nextTier
+        ? `✓ 已稳居全国前10名！再得 ${st.pointsToNextTier} 分冲进全国前3名「${st.nextTier.badgeTitle}」`
+        : '✓ 已登顶全国前3名「三甲至尊」最高结算档！'
+      : `距全国第10名十强线 (${st.top10CutoffScore}分) 还差 ${st.pointsToTop10} 分`;
+    ResourceManager.drawText(ctx, cutoffText, infoLeft, rankCardY + vm.s(56), infoMaxW);
+
+    // Progress bar toward Top 10 / next tier
+    const barY = rankCardY + rankCardH - vm.s(12);
+    const targetScore = st.nextTier ? st.nextTier.minScore : st.tier.minScore;
+    const barProg = Math.max(0.06, Math.min(1, st.seasonScore / Math.max(1, targetScore)));
+    ctx.fillStyle = 'rgba(74, 44, 24, 0.14)';
+    ctx.beginPath();
+    ctx.roundRect(infoLeft, barY, infoMaxW, vm.s(5.5), vm.s(3));
+    ctx.fill();
+    ctx.fillStyle = st.isTop10 ? '#16A34A' : '#F59E0B';
+    ctx.beginPath();
+    ctx.roundRect(infoLeft, barY, infoMaxW * barProg, vm.s(5.5), vm.s(3));
+    ctx.fill();
+
+    // 3. Progressive 3-Stage Top-10 Rarity Showcase (每周限解锁1件 · 3阶递进稀有限定奖励)
+    const showY = rankCardY + rankCardH + vm.s(8);
+    const showH = vm.s(74);
+    const colGap = vm.s(6);
+    const colW = (rankCardW - colGap * 2) / 3;
+    const hasT7 = this.unlockedTowerSkins.includes('t7');
+    const hasS8 = this.unlockedSkins.includes('s8');
+    const hasA4 = this.unlockedAccessories.includes('a4');
+
+    const rewardCards: {
+      tag: string;
+      name: string;
+      spec: string;
+      unlocked: boolean;
+      equipped: boolean;
+      isNextTarget: boolean;
+      statusText: string;
+      primaryColor: string;
+      accentColor: string;
+    }[] = [
+      {
+        tag: '第1阶 · 十强货塔',
+        name: '巅峰金冠塔',
+        spec: '黑金碳纤底盘',
+        unlocked: hasT7,
+        equipped: this.currentTowerSkinId === 't7',
+        isNextTarget: !hasT7,
+        statusText:
+          this.currentTowerSkinId === 't7'
+            ? '✓ 已装备中'
+            : hasT7
+              ? '★ 已解锁可装'
+              : st.cosmeticClaimedThisWeek
+                ? '下周前10名领'
+                : '首周前10名发',
+        primaryColor: '#78350F',
+        accentColor: '#FDE047',
+      },
+      {
+        tag: '第2阶 · 十强涂装',
+        name: '国潮金焰',
+        spec: '鎏金烈焰漆面',
+        unlocked: hasS8,
+        equipped: this.currentSkinId === 's8',
+        isNextTarget: hasT7 && !hasS8,
+        statusText:
+          this.currentSkinId === 's8'
+            ? '✓ 已装备中'
+            : hasS8
+              ? '★ 已解锁可装'
+              : !hasT7
+                ? '🔒 需先获第1阶'
+                : st.cosmeticClaimedThisWeek
+                  ? '⏳ 下周前10名领'
+                  : '本周前10名发',
+        primaryColor: '#D97706',
+        accentColor: '#FEF08A',
+      },
+      {
+        tag: '第3阶 · 压轴配件',
+        name: '巅峰陀螺稳塔仪',
+        spec: '保鲜+12s · 易碎+2',
+        unlocked: hasA4,
+        equipped: this.currentAccessoryId === 'a4',
+        isNextTarget: hasT7 && hasS8 && !hasA4,
+        statusText:
+          this.currentAccessoryId === 'a4'
+            ? '✓ 已装备中'
+            : hasA4
+              ? '★ 已解锁可装'
+              : !hasT7 || !hasS8
+                ? '🔒 需先获前2阶'
+                : st.cosmeticClaimedThisWeek
+                  ? '⏳ 下周前三/十强'
+                  : `全国前3或${st.top10WeekCount}/3周十强`,
+        primaryColor: '#0284C7',
+        accentColor: '#38BDF8',
+      },
+    ];
+
+    rewardCards.forEach((rc, idx) => {
+      const cx = rankCardX + idx * (colW + colGap);
+      ctx.fillStyle = rc.unlocked ? '#FEFCE8' : rc.isNextTarget ? '#FFF7ED' : '#FFF9EC';
+      ctx.strokeStyle = rc.unlocked ? '#D97706' : rc.isNextTarget ? '#EA580C' : '#D6C2A3';
+      ctx.lineWidth = vm.lw(rc.unlocked || rc.isNextTarget ? 1.8 : 1.2);
+      ctx.beginPath();
+      ctx.roundRect(cx, showY, colW, showH, vm.s(9));
+      ctx.fill();
+      ctx.stroke();
+
+      // Top mini tag pill
+      ctx.fillStyle = rc.primaryColor;
+      ctx.beginPath();
+      ctx.roundRect(cx + vm.s(5), showY + vm.s(5), colW - vm.s(10), vm.s(14), vm.s(4));
+      ctx.fill();
+      ctx.fillStyle = '#FFFDF5';
+      ctx.font = `900 ${vm.font(7.4, 6.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ResourceManager.drawText(ctx, rc.tag, cx + colW * 0.5, showY + vm.s(12.5), colW - vm.s(14));
+
+      // Color swatch / mini badge + item name
+      const swX = cx + vm.s(7);
+      const swY = showY + vm.s(25);
+      ctx.fillStyle = rc.primaryColor;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = vm.lw(1.2);
+      ctx.beginPath();
+      ctx.roundRect(swX, swY, vm.s(13), vm.s(13), vm.s(3.5));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = rc.accentColor;
+      ctx.fillRect(swX + vm.s(2.5), swY + vm.s(8), vm.s(8), vm.s(3));
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${vm.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        rc.name,
+        swX + vm.s(16),
+        showY + vm.s(32),
+        colW - vm.s(26)
+      );
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `bold ${vm.font(7.8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, rc.spec, cx + colW * 0.5, showY + vm.s(49), colW - vm.s(10));
+
+      ctx.fillStyle = rc.equipped
+        ? '#15803D'
+        : rc.unlocked
+          ? '#B45309'
+          : rc.isNextTarget
+            ? '#C2410C'
+            : '#78553A';
+      ctx.font = `900 ${vm.font(7.6, 6.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, rc.statusText, cx + colW * 0.5, showY + vm.s(64), colW - vm.s(10));
+    });
+
+    // 4. Weekend Settlement Tier List (周末结算4档奖励明细)
+    const listTop = showY + showH + vm.s(8);
+    const rowH = vm.s(36);
+    const rowGap = vm.s(5);
+
+    CITY_SEASON_REWARD_TIERS.forEach((t, idx) => {
+      const ry = listTop + idx * (rowH + rowGap);
+      const isCurrentTier = st.seasonScore > 0 && st.tier.key === t.key;
+      const isClaimed = st.claimedTierOrder >= t.tierOrder;
+
+      ctx.fillStyle = isCurrentTier ? t.bgTint : '#FFF9EC';
+      ctx.strokeStyle = isCurrentTier ? t.accentColor : '#DEC9A8';
+      ctx.lineWidth = vm.lw(isCurrentTier ? 2.1 : 1.1);
+      ctx.beginPath();
+      ctx.roundRect(rankCardX, ry, rankCardW, rowH, vm.s(8));
+      ctx.fill();
+      ctx.stroke();
+
+      // Rank pill on left
+      const pillW = vm.s(82);
+      const pillH = vm.s(16);
+      const pillX = rankCardX + vm.s(7);
+      const pillY = ry + vm.s(4);
+      ctx.fillStyle = t.accentColor;
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, vm.s(4));
+      ctx.fill();
+      ctx.fillStyle = '#FFFDF5';
+      ctx.font = `900 ${vm.font(7.8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ResourceManager.drawText(ctx, t.rankLabel, pillX + pillW * 0.5, pillY + pillH * 0.53, pillW - vm.s(6));
+
+      // Tier title & min score requirement
+      ctx.textAlign = 'left';
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${vm.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const reqScoreText = t.minScore > 1 ? `（积分≥${t.minScore}）` : '（参赛即享）';
+      ResourceManager.drawText(
+        ctx,
+        `「${t.badgeTitle}」${reqScoreText}`,
+        pillX + pillW + vm.s(6),
+        pillY + pillH * 0.53,
+        rankCardW - pillW - vm.s(78)
+      );
+
+      // Right status tag on row
+      ctx.textAlign = 'right';
+      ctx.fillStyle = isClaimed ? '#15803D' : isCurrentTier ? t.accentColor : '#8C6239';
+      ctx.font = `900 ${vm.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const rightTag = isClaimed
+        ? '✓ 本周已领'
+        : isCurrentTier
+          ? '◀ 我的排名档位'
+          : t.maxRank <= 10
+            ? '十强限定(限1件)'
+            : '周末金币津贴';
+      ResourceManager.drawText(ctx, rightTag, rankCardX + rankCardW - vm.s(8), pillY + pillH * 0.53);
+
+      // Reward description line
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#5C3A1E';
+      ctx.font = `bold ${vm.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `奖励：${t.rewardDesc}`,
+        rankCardX + vm.s(8),
+        ry + vm.s(28),
+        rankCardW - vm.s(16)
+      );
+    });
+
+    // 5. Bottom Interactive CTA Buttons
+    const btnY = panelY + panelH - vm.s(46);
+    const btnH = vm.s(36);
+    this.citySeasonModalRects.equipRect = null;
+
+    if (st.canClaim) {
+      const prevTier = CITY_SEASON_REWARD_TIERS.find((t) => t.tierOrder === st.claimedTierOrder);
+      const coinDelta = Math.max(0, st.tier.rewardCoins - (prevTier?.rewardCoins ?? 0));
+      const claimW = Math.round(rankCardW * 0.68);
+      const goW = rankCardW - claimW - vm.s(8);
+      this.citySeasonModalRects.claimRect = { x: rankCardX, y: btnY, w: claimW, h: btnH };
+      this.citySeasonModalRects.challengeRect = {
+        x: rankCardX + claimW + vm.s(8),
+        y: btnY,
+        w: goW,
+        h: btnH,
+      };
+      const canUnlockCosmeticNow =
+        st.isTop10 &&
+        !st.cosmeticClaimedThisWeek &&
+        (!st.nextProgressiveItem ||
+          st.nextProgressiveItem.stage < 3 ||
+          st.isTop3 ||
+          st.top10WeekCount >= 2);
+      const claimLabel = canUnlockCosmeticNow && st.nextProgressiveItem
+        ? `🎁 领十强季奖 (+${coinDelta}币+第${st.nextProgressiveItem.stage}阶限定)`
+        : st.isTop10
+          ? `🎁 领十强晋级奖 (+${coinDelta}金币)`
+          : `🎁 领取周末结算奖 (+${coinDelta}金币)`;
+      ResourceManager.drawCandyButton(
+        ctx,
+        rankCardX,
+        btnY,
+        claimW,
+        btnH,
+        claimLabel,
+        'gold',
+        vm.font(10.8, 9.2),
+        false
+      );
+      ResourceManager.drawCandyButton(
+        ctx,
+        rankCardX + claimW + vm.s(8),
+        btnY,
+        goW,
+        btnH,
+        '去冲榜 ›',
+        'cream',
+        vm.font(11, 9.5),
+        false
+      );
+    } else if (st.anyCosmeticUnlocked && !st.unlockedCosmeticsEquipped) {
+      const equipW = Math.round(rankCardW * 0.64);
+      const goW = rankCardW - equipW - vm.s(8);
+      this.citySeasonModalRects.claimRect = { x: rankCardX, y: btnY, w: equipW, h: btnH };
+      this.citySeasonModalRects.equipRect = this.citySeasonModalRects.claimRect;
+      this.citySeasonModalRects.challengeRect = {
+        x: rankCardX + equipW + vm.s(8),
+        y: btnY,
+        w: goW,
+        h: btnH,
+      };
+      ResourceManager.drawCandyButton(
+        ctx,
+        rankCardX,
+        btnY,
+        equipW,
+        btnH,
+        '✨ 一键装配已解锁十强限定',
+        'gold',
+        vm.font(11.2, 9.5),
+        false
+      );
+      ResourceManager.drawCandyButton(
+        ctx,
+        rankCardX + equipW + vm.s(8),
+        btnY,
+        goW,
+        btnH,
+        '继续冲榜 ›',
+        'cream',
+        vm.font(11, 9.5),
+        false
+      );
+    } else {
+      this.citySeasonModalRects.claimRect = { x: rankCardX, y: btnY, w: rankCardW, h: btnH };
+      this.citySeasonModalRects.challengeRect = { x: 0, y: 0, w: 0, h: 0 };
+      const ctaLabel =
+        st.isTop10 && st.claimedTierOrder >= st.tier.tierOrder
+          ? `✓ 本周十强季奖已领（全国第${st.nationalRank}名·下周十强解锁下一阶）`
+          : `🏙️ 立即出战城市赛 · 冲刺全国前10名（差${st.pointsToTop10}分）`;
+      ResourceManager.drawCandyButton(
+        ctx,
+        rankCardX,
+        btnY,
+        rankCardW,
+        btnH,
+        ctaLabel,
+        'gold',
+        vm.font(11, 9.4),
+        false
+      );
     }
 
     ctx.restore();
@@ -20173,7 +21318,8 @@ export class GameCore {
     const mountCount = stats.mountCount ?? 0;
     const mountTxt = mountCount > 0 ? `+挂${mountCount}` : '';
     const towerTxt = `容积 ${stats.usedVolumeUnits ?? 0}/${stats.rackVolumeUnits ?? 0}格${mountTxt} · `;
-    ResourceManager.drawText(ctx, towerTxt, smr.x + pk.s(10), smr.y + smr.h * 0.34);
+    const row1Y = smr.y + pk.s(11);
+    ResourceManager.drawText(ctx, towerTxt, smr.x + pk.s(10), row1Y);
     const tw = ctx.measureText(towerTxt).width;
     ctx.fillStyle = effectiveBalColor;
     ctx.font = `bold ${pk.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
@@ -20187,13 +21333,13 @@ export class GameCore {
       ctx,
       statusReadout,
       smr.x + pk.s(10) + tw,
-      smr.y + smr.h * 0.34,
+      row1Y,
       smr.w * 0.44
     );
     ctx.fillStyle = '#15803D';
     ctx.textAlign = 'right';
     ctx.font = `bold ${pk.font(11, 9.5)}px sans-serif`;
-    ResourceManager.drawText(ctx, `预估 ¥${stats.totalEstimate}`, smr.x + smr.w - pk.s(10), smr.y + smr.h * 0.34);
+    ResourceManager.drawText(ctx, `预估 ¥${stats.totalEstimate}`, smr.x + smr.w - pk.s(10), row1Y);
 
     // Summary Balance Instrument ("平衡仪")
     ctx.textAlign = 'left';
@@ -20202,7 +21348,7 @@ export class GameCore {
     ctx.font = `bold ${pk.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     const meterLabel = '平衡仪';
     const meterLabelX = smr.x + pk.s(10);
-    const barY = smr.y + smr.h * 0.67;
+    const barY = smr.y + pk.s(21);
     const barH = pk.s(7);
     ResourceManager.drawText(ctx, meterLabel, meterLabelX, barY + barH * 0.5);
     const meterLabelW = ctx.measureText(meterLabel).width + pk.s(5);
@@ -20380,6 +21526,82 @@ export class GameCore {
         barY + barH * 0.5,
         smr.w - barW - pk.s(26)
       );
+    }
+
+    // Row 3 of Summary Ticket: LIFO Delivery Order Preview Strip (出车派送顺序预演条 + 急件压底实时预警)
+    {
+      const seqX = smr.x + pk.s(8);
+      const seqY = smr.y + pk.s(33);
+      const seqW = smr.w - pk.s(16);
+      const seqH = pk.s(17);
+      const lifoPreview = [...this.packing.placed].sort((a, b2) => {
+        const ta = (a.y ?? 0) + a.parcel.h;
+        const tb = (b2.y ?? 0) + b2.parcel.h;
+        if (tb !== ta) return tb - ta;
+        if ((b2.y ?? 0) !== (a.y ?? 0)) return (b2.y ?? 0) - (a.y ?? 0);
+        return (b2.x ?? 0) - (a.x ?? 0);
+      });
+      const hasBuriedUrgent = analysis.buriedUrgentIds.length > 0;
+      const hasBuriedStop = levelCfg.level >= 5 && analysis.buriedStopOrderIds.length > 0;
+      const warnPulse = platform.getReducedMotion() ? 0.9 : 0.65 + 0.35 * Math.sin(this.visualTime * 7);
+
+      ctx.save();
+      ctx.fillStyle = hasBuriedUrgent
+        ? `rgba(254, 226, 226, ${0.85 + 0.15 * warnPulse})`
+        : hasBuriedStop
+          ? 'rgba(254, 243, 199, 0.92)'
+          : 'rgba(239, 246, 255, 0.92)';
+      ctx.strokeStyle = hasBuriedUrgent
+        ? '#DC2626'
+        : hasBuriedStop
+          ? '#D97706'
+          : '#93C5FD';
+      ctx.lineWidth = pk.lw(hasBuriedUrgent ? 1.5 : 1.1);
+      ctx.beginPath();
+      ctx.roundRect(seqX, seqY, seqW, seqH, pk.s(5));
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `bold ${pk.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      if (lifoPreview.length === 0) {
+        ctx.fillStyle = '#1E40AF';
+        ResourceManager.drawText(
+          ctx,
+          '🚚 出车顺序预演：后装先送（最顶上那件第1站先送，急件请放塔顶）',
+          seqX + pk.s(6),
+          seqY + seqH * 0.52,
+          seqW - pk.s(12)
+        );
+      } else {
+        const glyphs = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧'];
+        const chain = lifoPreview
+          .slice(0, 4)
+          .map((it, idx) => {
+            const p = it.parcel;
+            const g = glyphs[idx] ?? `${idx + 1}.`;
+            const isBuried = analysis.buriedUrgentIds.includes(p.id);
+            const urgIcon = p.urgency === 'express' ? '⚡' : p.urgency === 'priority' ? '★' : p.type === 'fresh' ? '❄️' : '';
+            return isBuried ? `${g}${urgIcon}${p.name}[压底!]` : `${g}${urgIcon}${p.name}`;
+          })
+          .join(' ➔ ');
+        const moreSuffix = lifoPreview.length > 4 ? ` …共${lifoPreview.length}件` : '';
+        const prefix = hasBuriedUrgent
+          ? '⚠️ 急件压底易超时：'
+          : hasBuriedStop
+            ? '📦 早站压底提醒：'
+            : '🚚 出车先送顺序：';
+        ctx.fillStyle = hasBuriedUrgent ? '#B91C1C' : hasBuriedStop ? '#B45309' : '#1E3A8A';
+        ResourceManager.drawText(
+          ctx,
+          `${prefix}${chain}${moreSuffix}`,
+          seqX + pk.s(6),
+          seqY + seqH * 0.52,
+          seqW - pk.s(12)
+        );
+      }
+      ctx.restore();
     }
 
     // ---------- LOADING BAY (0.2s micro-shake entrance & tactile click feedback) ----------
@@ -21724,7 +22946,7 @@ export class GameCore {
       ctx.restore();
     }
 
-    // LIFO pilot: number each parcel by its delivery order (top of the tower first).
+    // LIFO pilot: number each parcel by its delivery order (top of the tower first), with explicit "①先送 / 第N送" pill badges.
     if (levelCfg.mechanics.lifoTower && this.packing.placed.length > 0) {
       const ordered = [...this.packing.placed].sort((a, b) => {
         const ta = (a.y ?? 0) + a.parcel.h;
@@ -21735,20 +22957,26 @@ export class GameCore {
       });
       ordered.forEach((item, i) => {
         const r = this.getTowerParcelRect(item);
-        const bx = r.x + pk.s(10);
-        const by = r.y + pk.s(10);
-        ctx.fillStyle = '#1D4ED8';
+        const isBuriedUrg = analysis.buriedUrgentIds.includes(item.parcel.id);
+        const badgeLabel = i === 0 ? '①先送' : isBuriedUrg ? `⚠第${i + 1}送` : `第${i + 1}送`;
+        const pillW = pk.s(i === 0 ? 31 : isBuriedUrg ? 37 : 29);
+        const pillH = pk.s(13.5);
+        const bx = r.x + pk.s(2);
+        const by = r.y + pk.s(2);
+        ctx.save();
+        ctx.fillStyle = isBuriedUrg ? '#DC2626' : i === 0 ? '#15803D' : '#1D4ED8';
         ctx.strokeStyle = '#FFFDF5';
-        ctx.lineWidth = pk.lw(1.4);
+        ctx.lineWidth = pk.lw(1.3);
         ctx.beginPath();
-        ctx.arc(bx, by, pk.s(8), 0, Math.PI * 2);
+        ctx.roundRect(bx, by, pillW, pillH, pk.s(4.5));
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = `900 ${pk.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.font = `900 ${pk.font(7.4, 6.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, String(i + 1), bx, by + pk.s(0.5));
+        ResourceManager.drawText(ctx, badgeLabel, bx + pillW * 0.5, by + pillH * 0.53, pillW - pk.s(3));
+        ctx.restore();
       });
     }
 
@@ -27583,9 +28811,20 @@ export class GameCore {
       festivalId?: FestivalId;
       festivalName?: string;
       streakLocked?: boolean;
+      citySeasonLocked?: boolean;
       rareLocked?: boolean;
       requirementText?: string;
+      unlockConditionText?: string;
     }
+
+    const getShortFestivalLabel = (fid?: FestivalId) =>
+      fid === 'spring_festival'
+        ? '春节'
+        : fid === 'mid_autumn'
+          ? '中秋'
+          : fid === 'winter_warm'
+            ? '冬日'
+            : '节日';
 
     const items: GarageTicketItem[] =
       this.garageTab === 'box'
@@ -27611,6 +28850,9 @@ export class GameCore {
             requirementText: v.requiredFiveHearts
               ? `5心街坊 ${this.getFiveHeartCount()}/${v.requiredFiveHearts}`
               : undefined,
+            unlockConditionText: v.requiredFiveHearts
+              ? `解锁条件：${v.requiredFiveHearts}位街坊达5心(${this.getFiveHeartCount()}/${v.requiredFiveHearts})`
+              : undefined,
             categoryTag: v.vehicleClass === 'truck' ? 'MINI TRUCK' : v.vehicleClass === 'trike' ? 'TRIKE' : 'E-SCOOTER',
             specText: `极速 ×${v.speedMult.toFixed(2)}${v.frontSlots > 0 ? ` · 挂钩 ${v.frontSlots}` : ''}${v.bedCapacity > 0 ? ` · 车斗 ${v.bedCapacity}` : ''}`,
             swatchColor: v.color,
@@ -27622,6 +28864,7 @@ export class GameCore {
         ? SCOOTER_SKINS.map((s) => {
             const unlocked = this.unlockedSkins.includes(s.id);
             const festProg = s.festivalId ? this.getFestivalUnlockProgress(s.festivalId) : null;
+            const shortFest = getShortFestivalLabel(s.festivalId);
             return {
               id: s.id,
               name: s.name,
@@ -27630,22 +28873,39 @@ export class GameCore {
               equipped: this.currentSkinId === s.id,
               unlocked,
               categoryTag: 'PAINT JOB',
-              specText: s.festivalId ? '节日限定' : '纯外观',
+              specText: s.citySeasonReward
+                ? '城市赛十强限定'
+                : s.festivalId
+                  ? '节日限定'
+                  : s.streakReward
+                    ? '签到限定'
+                    : '纯外观',
               swatchColor: s.bodyColor ?? activeVehicle.color,
               swatchAccent: s.accentColor ?? activeVehicle.accentColor,
               festivalId: s.festivalId,
               festivalName: s.festivalId ? getFestivalById(s.festivalId)?.name : undefined,
               streakLocked: !!s.streakReward && !unlocked,
+              citySeasonLocked: !!s.citySeasonReward && !unlocked,
               requirementText:
-                s.festivalId && !unlocked && festProg
-                  ? `通3场或3★(${festProg.clears}/3)`
-                  : undefined,
+                s.citySeasonReward && !unlocked
+                  ? '城市赛全国前10'
+                  : s.festivalId && !unlocked
+                    ? getFestivalById(s.festivalId)?.name ?? '节日活动'
+                    : undefined,
+              unlockConditionText: s.citySeasonReward
+                ? '解锁条件：城市赛全国前10(第2阶)'
+                : s.streakReward
+                  ? '解锁条件：每日挑战累计签到满7天'
+                  : s.festivalId && festProg
+                    ? `解锁条件：${shortFest}活动通3场或3★(${festProg.clears}/3)`
+                    : undefined,
             };
           })
         : this.garageTab === 'tower'
         ? TOWER_SKINS.map((t) => {
             const unlocked = this.unlockedTowerSkins.includes(t.id);
             const festProg = t.festivalId ? this.getFestivalUnlockProgress(t.festivalId) : null;
+            const shortFest = getShortFestivalLabel(t.festivalId);
             return {
               id: t.id,
               name: t.name,
@@ -27654,27 +28914,51 @@ export class GameCore {
               equipped: this.currentTowerSkinId === t.id,
               unlocked,
               categoryTag: 'RACK PAINT',
-              specText: t.festivalId ? '节日限定' : '纯外观',
+              specText: t.citySeasonReward
+                ? '城市赛十强限定'
+                : t.festivalId
+                  ? '节日限定'
+                  : '纯外观',
               swatchColor: t.platformColor,
               swatchAccent: t.topColor,
               festivalId: t.festivalId,
               festivalName: t.festivalId ? getFestivalById(t.festivalId)?.name : undefined,
+              citySeasonLocked: !!t.citySeasonReward && !unlocked,
               requirementText:
-                t.festivalId && !unlocked && festProg
-                  ? `通2场或2★(${festProg.clears}/2)`
+                t.citySeasonReward && !unlocked
+                  ? '城市赛全国前10'
+                  : t.festivalId && !unlocked
+                    ? getFestivalById(t.festivalId)?.name ?? '节日活动'
+                    : undefined,
+              unlockConditionText: t.citySeasonReward
+                ? '解锁条件：城市赛全国前10(第1阶)'
+                : t.festivalId && festProg
+                  ? `解锁条件：${shortFest}活动通2场或2★(${festProg.clears}/2)`
                   : undefined,
             };
           })
-        : ACCESSORY_UPGRADES.map((a) => ({
-            id: a.id,
-            name: a.name,
-            desc: a.desc,
-            price: a.price,
-            equipped: this.currentAccessoryId === a.id,
-            unlocked: this.unlockedAccessories.includes(a.id),
-            categoryTag: 'KIT GEAR',
-            specText: a.freshBonusSec > 0 ? `保鲜+${a.freshBonusSec}s` : `鸣笛${a.hornCooldown.toFixed(1)}s`,
-          }));
+        : ACCESSORY_UPGRADES.map((a) => {
+            const unlocked = this.unlockedAccessories.includes(a.id);
+            return {
+              id: a.id,
+              name: a.name,
+              desc: a.desc,
+              price: a.price,
+              equipped: this.currentAccessoryId === a.id,
+              unlocked,
+              categoryTag: a.citySeasonReward ? 'SEASON GEAR' : 'KIT GEAR',
+              specText: a.citySeasonReward
+                ? `十强限定·保鲜+${a.freshBonusSec}s`
+                : a.freshBonusSec > 0
+                  ? `保鲜+${a.freshBonusSec}s`
+                  : `鸣笛${a.hornCooldown.toFixed(1)}s`,
+              citySeasonLocked: !!a.citySeasonReward && !unlocked,
+              requirementText: a.citySeasonReward && !unlocked ? '城市赛全国前10' : undefined,
+              unlockConditionText: a.citySeasonReward
+                ? '解锁条件：全国前3或累计3周前10'
+                : undefined,
+            };
+          });
 
     const pageCount = Math.max(1, Math.ceil(items.length / 4));
     this.garagePage = Math.max(0, Math.min(this.garagePage, pageCount - 1));
@@ -27688,8 +28972,9 @@ export class GameCore {
       const affordable = this.coins >= item.price;
       const festivalLocked = !!item.festivalId && !item.unlocked;
       const streakLocked = !!item.streakLocked;
+      const citySeasonLocked = !!item.citySeasonLocked;
       const rareLocked = !!item.rareLocked;
-      const specialLocked = festivalLocked || streakLocked || rareLocked;
+      const specialLocked = festivalLocked || streakLocked || citySeasonLocked || rareLocked;
       const headerCol = item.equipped
         ? '#16A34A'
         : item.unlocked
@@ -27730,10 +29015,11 @@ export class GameCore {
       ctx.stroke();
       ctx.restore();
 
+      const hasUnlockLine = !!item.unlockConditionText;
       let titleX = cardX + gl.s(12);
       if (item.vehicleClass && item.swatchColor) {
         const vx = cardX + gl.s(12);
-        const vy = iy + gl.s(29);
+        const vy = iy + gl.s(hasUnlockLine ? 25 : 29);
         const vw = gl.s(28);
         const vh = gl.s(18);
         ctx.save();
@@ -27803,55 +29089,81 @@ export class GameCore {
         ctx.restore();
         titleX = cardX + gl.s(46);
       } else if (item.swatchColor) {
+        const swTop = iy + gl.s(hasUnlockLine ? 26 : 30);
         ctx.fillStyle = item.swatchColor;
         ctx.strokeStyle = INK;
         ctx.lineWidth = gl.lw(1.8);
         ctx.beginPath();
-        ctx.roundRect(cardX + gl.s(12), iy + gl.s(30), gl.s(16), gl.s(16), gl.s(4));
+        ctx.roundRect(cardX + gl.s(12), swTop, gl.s(16), gl.s(16), gl.s(4));
         ctx.fill();
         ctx.stroke();
         if (item.swatchAccent) {
           ctx.fillStyle = item.swatchAccent;
-          ctx.fillRect(cardX + gl.s(15), iy + gl.s(40), gl.s(10), gl.s(4));
+          ctx.fillRect(cardX + gl.s(15), swTop + gl.s(10), gl.s(10), gl.s(4));
         }
         titleX = cardX + gl.s(34);
       }
 
       ctx.fillStyle = INK;
-      ctx.font = `bold ${gl.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${gl.font(14.5, 11.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
-      ResourceManager.drawText(ctx, item.name, titleX, iy + gl.s(38), stubX - titleX - gl.s(8));
+      ResourceManager.drawText(
+        ctx,
+        item.name,
+        titleX,
+        iy + gl.s(hasUnlockLine ? 34 : 38),
+        stubX - titleX - gl.s(8)
+      );
+
+      // Description lines (controlled to 2 equal-sized lines, never compressed) + optional 3rd line for unlock condition
+      const descFont = `${gl.font(10.5, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = descFont;
+      const maxDescW = Math.max(gl.s(80), stubX - cardX - gl.s(18));
+      let line1 = '';
+      let line2 = '';
+      if (item.desc.includes('\n')) {
+        const parts = item.desc.split('\n');
+        line1 = (parts[0] ?? '').trim();
+        line2 = (parts[1] ?? '').trim();
+      } else {
+        let splitAt = item.desc.length;
+        if (ctx.measureText(item.desc).width > maxDescW) {
+          let acc = '';
+          for (let ci = 0; ci < item.desc.length; ci++) {
+            const ch = item.desc[ci];
+            if (ctx.measureText(acc + ch).width > maxDescW) {
+              splitAt = ci;
+              break;
+            }
+            acc += ch;
+          }
+          while (
+            splitAt > 1 &&
+            /[0-9A-Za-z.%×+]/.test(item.desc[splitAt - 1]) &&
+            /[0-9A-Za-z.%×+]/.test(item.desc[splitAt])
+          ) {
+            splitAt--;
+          }
+          if (splitAt > 2 && /[，。、！？」）】]/.test(item.desc[splitAt])) {
+            splitAt--;
+          }
+        }
+        line1 = item.desc.slice(0, splitAt).trim();
+        line2 = item.desc.slice(splitAt).trim();
+      }
 
       ctx.fillStyle = '#6B4F35';
-      ctx.font = `${gl.font(11, 9.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      const maxDescW = Math.max(gl.s(80), stubX - cardX - gl.s(20));
-      let splitAt = item.desc.length;
-      if (ctx.measureText(item.desc).width > maxDescW) {
-        let acc = '';
-        for (let ci = 0; ci < item.desc.length; ci++) {
-          const ch = item.desc[ci];
-          if (ctx.measureText(acc + ch).width > maxDescW) {
-            splitAt = ci;
-            break;
-          }
-          acc += ch;
-        }
-        // Avoid splitting inside ASCII numbers/words (e.g. "1.5") or starting line 2 with punctuation
-        while (
-          splitAt > 1 &&
-          (/[0-9A-Za-z.%×+]/.test(item.desc[splitAt - 1]) && /[0-9A-Za-z.%×+]/.test(item.desc[splitAt]))
-        ) {
-          splitAt--;
-        }
-        if (splitAt > 2 && /[，。、！？」）】]/.test(item.desc[splitAt])) {
-          splitAt--;
-        }
+      ctx.font = descFont;
+      const line1Y = iy + gl.s(hasUnlockLine ? 51.5 : 59);
+      const line2Y = iy + gl.s(hasUnlockLine ? 67 : 76);
+      ResourceManager.drawText(ctx, line1, cardX + gl.s(12), line1Y);
+      if (line2 && cardH > gl.s(64)) {
+        ResourceManager.drawText(ctx, line2, cardX + gl.s(12), line2Y);
       }
-      const line1 = item.desc.slice(0, splitAt).trim();
-      const line2 = item.desc.slice(splitAt).trim();
-      ResourceManager.drawText(ctx, line1, cardX + gl.s(12), iy + gl.s(60), maxDescW);
-      if (line2 && cardH > gl.s(78)) {
-        ResourceManager.drawText(ctx, line2, cardX + gl.s(12), iy + gl.s(76), maxDescW);
+      if (item.unlockConditionText && cardH > gl.s(82)) {
+        ctx.fillStyle = item.unlocked ? '#15803D' : '#B45309';
+        ctx.font = descFont;
+        ResourceManager.drawText(ctx, item.unlockConditionText, cardX + gl.s(12), iy + gl.s(83));
       }
 
       const stampX = stubX + gl.s(6);
@@ -27888,6 +29200,8 @@ export class GameCore {
         ? '✓ 已装备'
         : item.unlocked
         ? '切换装备'
+        : citySeasonLocked
+        ? '十强限定'
         : rareLocked
         ? '未达成'
         : streakLocked
@@ -27899,12 +29213,14 @@ export class GameCore {
         ? 'ACTIVE'
         : item.unlocked
         ? 'EQUIP'
+        : citySeasonLocked
+        ? '城市赛全国前10'
         : rareLocked
         ? item.requirementText ?? '未达成'
         : streakLocked
         ? '连续签到 7 天'
         : festivalLocked
-        ? item.requirementText ?? `完成${item.festivalName ?? '节日'}`
+        ? item.requirementText ?? `${item.festivalName ?? '节日活动'}`
         : affordable
         ? '点击改装'
         : '金币不足';
@@ -28785,20 +30101,50 @@ export class GameCore {
         st.x + st.w * 0.5,
         st.y + st.h * 0.52
       );
+    } else {
+      // In City League tab, scopeToggleRect opens the City Season National Ranking & Top-100 Reward Modal
+      const st = lb.scopeToggleRect;
+      const seasonSt = this.getCitySeasonStanding();
+      ctx.fillStyle = '#FEF3C7';
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = lb.lw(1.4);
+      ctx.beginPath();
+      ctx.roundRect(st.x, st.y, st.w, st.h, st.h * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#B45309';
+      ctx.font = `900 ${lb.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        '🏆十强季奖',
+        st.x + st.w * 0.5,
+        st.y + st.h * 0.52
+      );
+      if (seasonSt.canClaim) {
+        ctx.fillStyle = '#EF4444';
+        ctx.beginPath();
+        ctx.arc(st.x + st.w - lb.s(2), st.y + lb.s(2), lb.s(3.8), 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     if (this.leaderboardViewTab === 'city') {
+      const seasonSt = this.getCitySeasonStanding();
       // City League summary header inside percentileRect
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = homeCity.color;
-      ctx.font = `900 ${lb.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `900 ${lb.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const nationalTag =
+        seasonSt.seasonScore > 0 ? ` · 全国第${seasonSt.nationalRank}名` : '';
       ResourceManager.drawText(
         ctx,
-        `${homeCity.platePrefix}·${homeCity.name} · 称号「${homeTitle.title}」`,
+        `${homeCity.platePrefix}·${homeCity.name} ·「${homeTitle.title}」${nationalTag}`,
         pctRect.x + lb.s(12),
         pctRect.y + lb.s(16),
-        pctRect.w - lb.s(82)
+        pctRect.w - lb.s(138)
       );
       ctx.fillStyle = '#78553A';
       ctx.font = `bold ${lb.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
@@ -29962,6 +31308,34 @@ export class GameCore {
     ctx.textBaseline = 'middle';
     ResourceManager.drawText(ctx, `📍${cityZone.platePrefix}·切换`, cs.x + cs.w * 0.5, cs.y + cs.h * 0.52);
 
+    // Season Top-10 National Rank pill button next to switch city pill
+    const sr = fl.citySeasonRect;
+    const seasonSt = this.getCitySeasonStanding();
+    ctx.fillStyle = '#FEF3C7';
+    ctx.strokeStyle = '#D97706';
+    ctx.lineWidth = fl.lw(1.35);
+    ctx.beginPath();
+    ctx.roundRect(sr.x, sr.y, sr.w, sr.h, sr.h * 0.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#B45309';
+    ctx.font = `900 ${fl.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(
+      ctx,
+      seasonSt.seasonScore > 0 ? `🏆全国#${seasonSt.nationalRank}·十强` : '🏆十强赛季奖',
+      sr.x + sr.w * 0.5,
+      sr.y + sr.h * 0.52,
+      sr.w - fl.s(6)
+    );
+    if (seasonSt.canClaim) {
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath();
+      ctx.arc(sr.x + sr.w - fl.s(2.5), sr.y + fl.s(2.5), fl.s(3.8), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     const cityTierProf = this.getCityChallengeTierProfile();
     ctx.fillStyle = INK;
     ctx.font = `900 ${fl.font(15, 12)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
@@ -29986,8 +31360,8 @@ export class GameCore {
     ctx.font = `bold ${fl.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     const streakInfo =
       this.cityLeagueBestStreak > 0
-        ? `连胜${this.cityLeagueStreak}/${this.cityLeagueBestStreak}场 · 最高¥${this.cityLeagueBest}`
-        : `通关+${cityTierProf.rewardCoins}币/+${cityTierProf.rewardContrib}贡献`;
+        ? `连胜${this.cityLeagueStreak}/${this.cityLeagueBestStreak}场 · 全国第${seasonSt.nationalRank}名`
+        : `周末前10名领限定装(每周限1件) · 通关+${cityTierProf.rewardCoins}币`;
     ResourceManager.drawText(
       ctx,
       `称号「${cityTitle.title}」· ${streakInfo}`,
@@ -30099,7 +31473,7 @@ export class GameCore {
     ctx.textAlign = 'center';
     ResourceManager.drawText(
       ctx,
-      '城市赛贡献可晋升战区称号 · 活动每3天轮换',
+      '城市赛每逢周末结算全国前100名 · 发放限定涂装与稀有货塔配件',
       fl.cx,
       fl.noteY,
       fl.stageWidth - fl.s(36)
@@ -30119,6 +31493,16 @@ export class GameCore {
       y <= fl.backRect.y + fl.backRect.h
     ) {
       this.state = 'LOBBY';
+      platform.playSound('tap');
+      return;
+    }
+    if (
+      x >= fl.citySeasonRect.x - fl.s(2) &&
+      x <= fl.citySeasonRect.x + fl.citySeasonRect.w + fl.s(2) &&
+      y >= fl.citySeasonRect.y - fl.s(2) &&
+      y <= fl.citySeasonRect.y + fl.citySeasonRect.h + fl.s(2)
+    ) {
+      this.showCitySeasonModal = true;
       platform.playSound('tap');
       return;
     }

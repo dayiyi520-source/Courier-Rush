@@ -77,19 +77,25 @@ export class PickupSystem {
     contract?: RouteContractId
   ): void {
     const lv = levelCfg?.level ?? 1;
-    this.minSelect = lv === 1 ? 1 : 2;
+    this.minSelect = lv <= 4 ? (lv === 3 ? 3 : Math.min(2, levelCfg?.goalDeliveries ?? 2)) : 2;
     this.unlimitedSelect = lv >= 5;
 
+    const routeShelfFloor =
+      lv >= 5 ? Math.min(8, Math.max(6, (levelCfg?.goalDeliveries ?? 2) + 1)) : 6;
+    const routeShelfTier =
+      lv === 5
+        ? Math.min(8, Math.max(6, 6 + (capacityBonus >= 2 ? 1 : 0) + (rank.level >= 2 ? 1 : 0)))
+        : Math.min(8, Math.max(routeShelfFloor, 6 + Math.min(2, Math.floor(Math.max(0, capacityBonus) / 2) + (rank.level >= 2 ? 1 : 0))));
     const desiredShelf =
       lv <= 4
-        ? Math.max(3, (levelCfg?.goalDeliveries ?? 2) + 1)
-        : Math.max(rank.shelfCount, 8 + Math.min(6, Math.max(0, capacityBonus)));
+        ? lv >= 3
+          ? 4
+          : Math.max(3, (levelCfg?.goalDeliveries ?? 2) + 1)
+        : Math.max(routeShelfFloor, Math.min(8, routeShelfTier));
     const targetShelfCount =
-      levelCfg?.level === 1
-        ? levelCfg.shelfMix?.length ?? 3
-        : levelCfg?.shelfMix
-          ? Math.max(levelCfg.shelfMix.length, Math.min(14, desiredShelf))
-          : Math.max(6, Math.min(14, desiredShelf));
+      lv <= 4
+        ? levelCfg?.shelfMix?.length ?? desiredShelf
+        : Math.max(6, Math.min(8, desiredShelf));
 
     const awkwardPool: ParcelType[] = ['fragile', 'fresh', 'long', 'fragile', 'fresh', 'fan'];
     const calmPool: ParcelType[] = ['normal', 'fresh', 'fragile', 'normal', 'long', 'fresh'];
@@ -118,12 +124,11 @@ export class PickupSystem {
       }
     }
 
-    // Teaching shelves stay at "needed + 1" so the lesson is a choice, not a wall of cards.
+    // Teaching shelves: L1-L2 show 3 parcels (pick 2); L3 shows 4 (pick 3); L4 shows 4 (pick 2~3).
     if (lv <= 4) {
-      const tutMax = Math.max(1, Math.min(levelCfg?.goalDeliveries ?? 2, lv === 1 ? 1 : 2));
+      const tutMax = lv === 3 || lv === 4 ? 3 : Math.max(1, Math.min(levelCfg?.goalDeliveries ?? 2, 2));
       this.maxSelect = tutMax;
-      // L3 is a pure placement lesson: exactly the fan + the file.
-      const cap = lv === 3 ? tutMax : tutMax + 1;
+      const cap = lv >= 3 ? 4 : 3;
       types = types.slice(0, Math.min(types.length, cap));
     } else {
       // Lv.5+ lifts hard item-count caps: players evaluate rack volume + mounts + CoM stability.
@@ -183,12 +188,10 @@ export class PickupSystem {
       }
     }
 
-    // Fisher-Yates shuffle so the shelf never reads the same twice (keep L3 fixed as 电扇 + 信件).
-    if (lv !== 3) {
-      for (let i = types.length - 1; i > 0; i--) {
-        const j = Math.floor(rng() * (i + 1));
-        [types[i], types[j]] = [types[j], types[i]];
-      }
+    // Fisher-Yates shuffle so the shelf never reads the same twice.
+    for (let i = types.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [types[i], types[j]] = [types[j], types[i]];
     }
 
     // Roll urgencies combining Rider Rank perks, Route Contract bias, and Level difficulty overrides
@@ -220,6 +223,21 @@ export class PickupSystem {
       const allowExpress = !levelCfg || (lvExpress ?? rank.expressChance) > 0;
       urgencies[idx] = allowExpress && rank.expressChance >= 0.14 && rng() < 0.5 ? 'express' : 'priority';
     }
+    // Level 2 tutorial guard: cap urgent (express + priority) parcels to at most 1 so picking 2 parcels creates clear contrast
+    if (lv === 2) {
+      const urgentIndices: number[] = [];
+      for (let i = 0; i < urgencies.length; i++) {
+        if (urgencies[i] !== 'normal') urgentIndices.push(i);
+      }
+      if (urgentIndices.length > 1) {
+        const expressIndices = urgentIndices.filter((i) => urgencies[i] === 'express');
+        const pool = expressIndices.length > 0 ? expressIndices : urgentIndices;
+        const keepIdx = pool[Math.floor(rng() * pool.length)];
+        for (const i of urgentIndices) {
+          if (i !== keepIdx) urgencies[i] = 'normal';
+        }
+      }
+    }
     if (lv >= 5 && contract === 'express_rush' && allowUrgency) {
       const urgentCount = urgencies.filter((u) => u !== 'normal').length;
       if (urgentCount < 2) {
@@ -248,12 +266,19 @@ export class PickupSystem {
     // Decide how many Lv.5+ shelf slots are extra-income ("外单增收") parcels from other people
     // alongside the predetermined main-route base orders ("主线基础快递").
     const goalNeeded = Math.max(2, levelCfg?.goalDeliveries ?? 3);
-    const minRouteCards = Math.max(goalNeeded + 2, Math.min(allDestinations.length, 4));
-    const maxBonusCap = lv >= 5 && contract === 'gold_detour' ? 4 : 3;
+    const minRouteCards = Math.min(
+      Math.max(1, types.length - 1),
+      Math.max(goalNeeded + 1, Math.min(allDestinations.length, 4))
+    );
+    const maxBonusCap = lv >= 5 && contract === 'gold_detour' ? 3 : 2;
     const extraDetourSlot = lv >= 5 && contract === 'gold_detour' ? 1 : 0;
     const bonusSlotCount =
-      this.unlimitedSelect && types.length >= minRouteCards + 2
-        ? Math.min(maxBonusCap, Math.max(2, types.length - minRouteCards) + extraDetourSlot)
+      this.unlimitedSelect && types.length > minRouteCards
+        ? Math.min(
+            Math.max(0, types.length - goalNeeded),
+            maxBonusCap,
+            Math.max(1, types.length - minRouteCards) + extraDetourSlot
+          )
         : 0;
     const bonusIndices = new Set<number>();
     if (bonusSlotCount > 0) {
@@ -275,12 +300,7 @@ export class PickupSystem {
 
     this.candidates = types.map((type, idx) => {
       const tpl = PARCEL_TEMPLATES[type];
-      const variant =
-        lv === 3
-          ? type === 'fan'
-            ? { id: 'fan', name: '电扇', emoji: '🌀', accent: '#94A3B8' }
-            : { id: 'letter', name: '信件', emoji: '✉️', accent: '#F59E0B' }
-          : pickParcelVariant(type, rng);
+      const variant = pickParcelVariant(type, rng);
       const urgency = urgencies[idx];
       const uProf = URGENCY_PROFILES[urgency];
       const isBonus = bonusIndices.has(idx);

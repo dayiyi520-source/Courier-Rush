@@ -4353,8 +4353,9 @@ interface TutorialHint {
   bubbleY?: number;
 }
 
-/** A neighbor enters the codex after two successful deliveries. */
+/** A neighbor enters the codex after two successful deliveries from Level 5 onward. */
 const CODEX_UNLOCK_DELIVERIES = 2;
+const CODEX_UNLOCK_LEVEL = 5;
 
 export class GameCore {
   public stateManager: StateManager = new StateManager('LOBBY');
@@ -4578,6 +4579,10 @@ export class GameCore {
   private runDeliveredUrgentOrFresh: number = 0;
   private runDeliveredHeavyOrBulky: number = 0;
   private runDeliveredHighValue: number = 0;
+  private runPickedParcelNames: string[] = [];
+  private runLeftParcelNames: string[] = [];
+  private runFirstDeliveredName: string | null = null;
+  private runFirstDeliveredIsHeavy: boolean = false;
   private runFreightEarned: number = 0;
   private runTipEarned: number = 0;
   private runComboBonus: number = 0;
@@ -4840,6 +4845,18 @@ export class GameCore {
   private tutorialSkipLevels: number[] = [];
   private tutorialTracked: Set<string> = new Set();
   private tutorialSkipHit: { x: number; y: number; w: number; h: number } | null = null;
+  private lv5ContractHintSeen: boolean = false;
+  private lv5ContractHintDismissRect: { x: number; y: number; w: number; h: number } | null = null;
+  private lv5CollisionGuideSeen: boolean = false;
+  private lv5CrashRescueGuide: {
+    active: boolean;
+    parcelName: string;
+    tapCount: number;
+    timeLoss: number;
+    fine: number;
+    cooldownBlock: number;
+    pulseTime: number;
+  } | null = null;
 
   // Active delivery orders mapped to packed cargo
   public activeDeliveryOrders: DeliveryOrder[] = [];
@@ -4961,8 +4978,8 @@ export class GameCore {
   }
 
   private getActiveGreetingNeighbor(): NeighborProfile | null {
-    // First-minute onboarding noise reduction: delay neighbor greeting banner until Level 1 is cleared
-    if (this.maxUnlockedLevel < 2) return null;
+    // Keep Lv.1-4 tutorials clutter-free: neighbor codex & greetings begin at Lv.5
+    if (this.maxUnlockedLevel < CODEX_UNLOCK_LEVEL) return null;
     const greetingId = platform.loadData<string>('greetingNeighbor', '');
     const greetingSeen = platform.loadData<boolean>('greetingSeen', true);
     if (!greetingId || greetingSeen) return null;
@@ -5103,7 +5120,7 @@ export class GameCore {
   }
 
   private hasAnyCodexNotif(): boolean {
-    if (this.maxUnlockedLevel < 2) return false;
+    if (this.maxUnlockedLevel < CODEX_UNLOCK_LEVEL) return false;
     const greetingNb = this.getActiveGreetingNeighbor();
     const greetingUnseen = greetingNb !== null && !this.isNeighborDailyQuestReady(greetingNb);
     return (
@@ -5114,11 +5131,11 @@ export class GameCore {
 
   /** True when Daily Challenge Hub has any pending sign-in, daily challenge, or neighbor Special Request quest. */
   private hasDailyChallengeNotif(): boolean {
-    // Delay sign-in badge until after the player completes Level 1 settlement
-    if (this.maxUnlockedLevel < 2) return false;
+    // Keep Lv.1-4 tutorials clutter-free: reveal daily challenge & sign-in badge from Lv.5 onward
+    if (this.maxUnlockedLevel < CODEX_UNLOCK_LEVEL) return false;
     const signInPending = dailySystem.needsSignIn();
     const dailyChallengePending =
-      this.maxUnlockedLevel >= 4 && !dailySystem.snapshot.challengeDone;
+      this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL && !dailySystem.snapshot.challengeDone;
     const specialQuestPending = this.neighbors.some((n) => this.isNeighborDailyQuestReady(n));
     return signInPending || dailyChallengePending || specialQuestPending;
   }
@@ -5660,6 +5677,8 @@ export class GameCore {
     this.citySeasonPopupShownWeek = platform.loadData<string>('citySeasonPopupShownWeek', '');
     this.catHijackCount = platform.loadData('catHijackCount', 1);
     this.tutorialSkipLevels = platform.loadData<number[]>('tutorialSkipLevels', []);
+    this.lv5ContractHintSeen = platform.loadData<boolean>('lv5ContractHintSeen', false);
+    this.lv5CollisionGuideSeen = platform.loadData<boolean>('lv5CollisionGuideSeen', false);
     this.failStreak = platform.loadData('failStreak', 0);
     this.failStreakLevel = platform.loadData('failStreakLevel', this.currentLevel);
     if (this.failStreakLevel !== this.currentLevel) {
@@ -5712,8 +5731,10 @@ export class GameCore {
       this.neighbors = INITIAL_NEIGHBORS.map((def) => {
         const found = savedNeighbors.find((sn) => sn && sn.id === def.id);
         const savedCount = found && typeof found.deliveries === 'number' ? found.deliveries : 0;
-        // Repair older saves polluted by the unrestricted destination pool.
-        const available = this.maxUnlockedLevel >= (NEIGHBOR_UNLOCK_LEVEL[def.id] ?? 1);
+        // Repair older saves polluted before Lv.5 neighbor codex unlock or unrestricted destination pool.
+        const available =
+          this.maxUnlockedLevel >=
+          Math.max(CODEX_UNLOCK_LEVEL, NEIGHBOR_UNLOCK_LEVEL[def.id] ?? CODEX_UNLOCK_LEVEL);
         const fifth = FIFTH_CHAPTERS[def.id];
         return {
           ...def,
@@ -5784,6 +5805,8 @@ export class GameCore {
     platform.saveData('todayRuns', this.todayRuns);
     platform.saveData('neighbors', this.neighbors);
     platform.saveData('tutorialSkipLevels', this.tutorialSkipLevels);
+    platform.saveData('lv5ContractHintSeen', this.lv5ContractHintSeen);
+    platform.saveData('lv5CollisionGuideSeen', this.lv5CollisionGuideSeen);
     platform.saveData('failStreak', this.failStreak);
     platform.saveData('failStreakLevel', this.failStreakLevel);
     platform.saveData('strapDailyDate', this.strapDailyDate || todayKey());
@@ -5799,7 +5822,7 @@ export class GameCore {
   private getRunBox() {
     const lv = this.getActiveLevelConfig().level;
     if (lv <= 4) {
-      const rows = lv <= 2 ? 3 : lv === 3 ? 4 : 5;
+      const rows = lv <= 2 ? 4 : 5;
       return {
         id: 'tutorial_box',
         name: '教学货架',
@@ -7444,12 +7467,12 @@ export class GameCore {
     };
   }
 
-  /** Story card shown on the receipt: the last neighbour the player actually delivered to. */
   private getLastNeighborCard(): { name: string; chapterTitle: string; line: string } | null {
+    if (this.getActiveLevelConfig().level < CODEX_UNLOCK_LEVEL) return null;
     const id = this.lastDeliveredNeighborId;
     if (!id) return null;
     const nb = this.neighbors.find((n) => n.id === id);
-    if (!nb) return null;
+    if (!nb || !this.isNeighborUnlocked(nb)) return null;
     let chapter = nb.storyChapters[0];
     for (const ch of nb.storyChapters) {
       if (this.isChapterUnlocked(nb, ch)) chapter = ch;
@@ -7459,7 +7482,7 @@ export class GameCore {
 
   private getSummaryLayout() {
     const vm = this.getViewportMetrics();
-    const adEnabled = !this.adBonusClaimed;
+    const adEnabled = !this.adBonusClaimed && this.getActiveLevelConfig().level >= 4;
     const rw = Math.min(vm.stageWidth - vm.s(28), vm.s(315));
     const btnH = vm.s(42);
     const actionH = vm.s(50);
@@ -7477,11 +7500,17 @@ export class GameCore {
     const thanksCard = this.getRunThanksCard();
     const neighborCard = thanksCard ? null : this.getLastNeighborCard();
     const neighborH = thanksCard || neighborCard ? vm.s(54) : 0;
+    const isLv5Standard =
+      this.getActiveLevelConfig().level === 5 &&
+      !this.challengeMode &&
+      !this.isFestivalChallenge &&
+      !this.activeSpecialQuestNeighborId;
+    const lv5RouteCardH = isLv5Standard && this.settlementReviewMode === 'warn' ? vm.s(42) : 0;
     const causeH = this.settlementCause ? vm.s(44) : 0;
     const rankH = vm.s(44);
     const badgeSpace = showBadge ? vm.s(this.newlyUnlockedNames.length > 1 ? 46 : 36) : 0;
     const rh = Math.min(
-      vm.s(176 + rows.length * 23 + 46) + rankH + neighborH + causeH + badgeSpace,
+      vm.s(176 + rows.length * 23 + 46) + rankH + neighborH + lv5RouteCardH + causeH + badgeSpace,
       maxRh
     );
     const rx = vm.cx - rw * 0.5;
@@ -7989,7 +8018,7 @@ export class GameCore {
   private tutorialActive(): boolean {
     return (
       getRemoteConfig().tutorialEnabled &&
-      this.currentLevel <= 3 &&
+      this.currentLevel <= 4 &&
       this.maxUnlockedLevel <= this.currentLevel &&
       !this.tutorialSkipLevels.includes(this.currentLevel)
     );
@@ -8053,43 +8082,51 @@ export class GameCore {
       const freeBubbleY = pLayout.footerY - pLayout.s(104);
       if (level === 1) {
         if (this.pickup.count === 0) {
-          return { text: '① 点选 1 件包裹', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
+          return { text: '① 货架3件只能带2件 · 点选第1件', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
+        }
+        if (this.pickup.count === 1) {
+          return { text: '② 再选第2件（必须舍掉1件）', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
         }
         return {
-          text: '② 点右下「扫码装车」',
+          text: '③ 已选齐2件 · 点右下「扫码装车」',
           y: pLayout.footerY - pLayout.s(6),
           target: ctaTarget,
         };
       }
+      if (level === 3) {
+        if (this.pickup.count >= 3) {
+          return {
+            text: '已挑齐3件 · 点右下「扫码装车」',
+            y: pLayout.footerY - pLayout.s(6),
+            target: ctaTarget,
+          };
+        }
+        return {
+          text: `挑满 3 件（已选${this.pickup.count}/3）· 叠3件体验头重脚轻`,
+          y: freeBubbleY,
+          bubbleY: freeBubbleY,
+          target: cardTarget,
+        };
+      }
       if (this.pickup.count >= 2) {
         return {
-          text: '已选齐 2 件 · 点右下「扫码装车」',
+          text: level === 4 ? '已选好 · 点右下「扫码装车」' : '已挑齐2件 · 点右下「扫码装车」',
           y: pLayout.footerY - pLayout.s(6),
           target: ctaTarget,
         };
       }
       if (level === 2) {
-        return { text: '挑 2 件 · 最上面那件先送', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
-      }
-      if (level === 3) {
-        return { text: '电扇重、信件轻 · 两件都选上', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
+        return { text: '挑 2 件 · 后叠到塔顶的那件会第1个送', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
       }
       if (level === 4) {
-        return { text: '挑 2 件 · 双门 2 选 1 + 送达 1 个临时单', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
+        return { text: '挑 2~3 件 · 塔顶两件路上会变左右双门', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
       }
       return { text: '挑 2 件不同目的地，路上要选门', y: freeBubbleY, bubbleY: freeBubbleY, target: cardTarget };
     }
     if (this.state === 'PACKING') {
       const pk = this.getPackingLayout();
       const tl = this.getTowerLayout();
-      // Point-to-point highlight: specific recommended parcel in tray -> specific target slot on rack
-      const recTrayIdx =
-        level === 3 && this.packing.placed.length === 0
-          ? Math.max(
-              0,
-              this.packing.tray.findIndex((p) => p.type === 'fan' || (p.weight ?? 1) >= 1.3)
-            )
-          : 0;
+      const recTrayIdx = 0;
       const hasTrayItems = this.packing.tray.length > 0;
       const itemRect = hasTrayItems ? this.getTowerTrayRect(Math.min(recTrayIdx, this.packing.tray.length - 1)) : null;
       const specificTrayTarget = itemRect
@@ -8125,61 +8162,104 @@ export class GameCore {
         w: pk.departRect.w,
         h: pk.departRect.h,
       };
-      const strapTarget = {
-        x: pk.strapRect.x + pk.strapRect.w * 0.5,
-        y: pk.strapRect.y + pk.strapRect.h * 0.5,
-        w: pk.strapRect.w,
-        h: pk.strapRect.h,
-      };
+      const lifoTop = [...this.packing.placed].sort((a, b2) => {
+        const ta = (a.y ?? 0) + a.parcel.h;
+        const tb = (b2.y ?? 0) + b2.parcel.h;
+        if (tb !== ta) return tb - ta;
+        if ((b2.y ?? 0) !== (a.y ?? 0)) return (b2.y ?? 0) - (a.y ?? 0);
+        return (b2.x ?? 0) - (a.x ?? 0);
+      })[0];
       if (level === 1) {
         if (this.packing.placed.length === 0) {
           return {
-            text: holdingParcel ? '① 松手放到货架底层格' : '① 点选下方包裹放上货架（塔顶先送）',
+            text: holdingParcel ? '① 松手放到货架上' : '① 点下方包裹放上货架',
             y: pk.stageTop + pk.s(84),
             target: activePlaceTarget,
           };
-        }
-        return { text: '② 点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
-      }
-      if (level === 2) {
-        if (!this.strapBound && this.strapsRemaining > 0) {
-          return { text: '先点右上「绑带」稳住货塔', y: pk.coachY, target: strapTarget };
         }
         if (this.packing.placed.length < 2 && this.packing.tray.length > 0) {
           return {
-            text: holdingParcel ? '放到货架高亮槽位（顶层那件第1站先送）' : '点选包裹依次叠上货架',
+            text: holdingParcel ? '② 把第2件也叠到货架上' : '② 再把第2件包裹放上货架',
             y: pk.stageTop + pk.s(84),
             target: activePlaceTarget,
           };
         }
-        return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
+        return { text: '③ 两件已装好 · 点「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
+      }
+      if (level === 2) {
+        if (this.packing.placed.length === 0) {
+          return {
+            text: holdingParcel ? '① 放底部（第2站才送）' : '① 先放1件打底（第2站再送）',
+            y: pk.stageTop + pk.s(84),
+            target: activePlaceTarget,
+          };
+        }
+        if (this.packing.placed.length < 2 && this.packing.tray.length > 0) {
+          return {
+            text: holdingParcel ? '② 叠到最上方（塔顶=第1站先送）' : '② 再叠1件到顶层（第1站先送）',
+            y: pk.stageTop + pk.s(84),
+            target: activePlaceTarget,
+          };
+        }
+        return {
+          text: `塔顶「${lifoTop?.parcel.name ?? '包裹'}」将第1站先送 · 点出发`,
+          y: pk.btnY - pk.s(38),
+          target: departTarget,
+        };
       }
       if (level === 3) {
         if (this.packing.placed.length === 0) {
           return {
-            text: holdingParcel ? '把重物电扇放在货架最底层' : '① 先点选重物「电扇」沉底',
+            text: holdingParcel ? '① 放底部（最后送）' : '① 先放第1件上货架',
             y: pk.stageTop + pk.s(84),
             target: activePlaceTarget,
           };
         }
-        if (this.packing.placed.length < 2 && this.packing.tray.length > 0) {
+        if (this.packing.placed.length < 3 && this.packing.tray.length > 0) {
+          const idxNum = this.packing.placed.length + 1;
           return {
-            text: holdingParcel ? '把轻信件叠在电扇上方（先送）' : '② 再点选轻件叠到顶层',
+            text:
+              idxNum === 3
+                ? holdingParcel
+                  ? '③ 叠第3件！感受重心变化'
+                  : '③ 再叠第3件，试配重稳底还是先卸'
+                : holdingParcel
+                  ? '② 放上第2件包裹'
+                  : '② 再叠第2件包裹',
             y: pk.stageTop + pk.s(84),
             target: activePlaceTarget,
           };
         }
-        return { text: '重的在底、轻的在顶 · 出发', y: pk.btnY - pk.s(38), target: departTarget };
+        return {
+          text: `已装好 3 件（塔顶「${lifoTop?.parcel.name ?? '包裹'}」先送）· 出发`,
+          y: pk.btnY - pk.s(38),
+          target: departTarget,
+        };
       }
       if (level === 4) {
         if (this.packing.placed.length < 2 && this.packing.tray.length > 0) {
           return {
-            text: holdingParcel ? '叠稳到货架槽位' : '把两单叠稳，路上还有临时单',
+            text: holdingParcel ? '叠稳到货架（塔顶两件变双门）' : '把想先出现的两件叠到塔顶',
             y: pk.stageTop + pk.s(84),
             target: activePlaceTarget,
           };
         }
-        return { text: '点下方「出发派送」', y: pk.btnY - pk.s(38), target: departTarget };
+        const rigPhys = this.packing.getRigPhysicsBalance(this.getVehicleChassisMass(), undefined, this.strapBound);
+        const analysis = this.packing.getTowerStrategyAnalysis();
+        if (this.isPackingShakyForStrap(rigPhys, analysis)) {
+          return {
+            text: '货塔晃了！第4关首开「绑带」，点右上稳塔',
+            y: pk.btnY - pk.s(38),
+            bubbleY: pk.btnY - pk.s(38),
+          };
+        }
+        return {
+          text: this.strapBound
+            ? '✓ 绑带已稳住双门高塔！点「出发派送」'
+            : '塔顶两件将同时出左右双门 · 点出发',
+          y: pk.btnY - pk.s(38),
+          target: departTarget,
+        };
       }
       if (this.packing.placed.length < 2 && this.packing.tray.length > 0) {
         return { text: '把两件都叠稳', y: pk.stageTop + pk.s(84), target: activePlaceTarget };
@@ -8197,24 +8277,31 @@ export class GameCore {
       };
       const goal = this.getActiveLevelConfig().goalDeliveries;
       if (level === 1) {
-        if (!this.tutorialSwiped) return { text: '① 向右滑到中间门面', y: hintY, target: driveTarget };
+        if (!this.tutorialSwiped) return { text: '① 左右滑动切换车道', y: hintY, target: driveTarget };
         return this.runDeliveries < goal
-          ? { text: '② 塔顶那件先送，驶入绿色门面', y: hintY, target: driveTarget }
+          ? { text: '② 驶入绿色门面，送达 2 单', y: hintY, target: driveTarget }
           : null;
       }
       if (level === 2) {
         return this.runDeliveries < goal
-          ? { text: '转弯慢一点，送达 2 单', y: hintY, target: driveTarget }
+          ? {
+              text:
+                this.runDeliveries === 0
+                  ? '塔顶那件最先出绿门 · 过弯慢一点'
+                  : '已送第1单！驶入下一绿门完成配送',
+              y: hintY,
+              target: driveTarget,
+            }
           : null;
       }
       if (level === 3) {
         return this.runDeliveries < goal
-          ? { text: '过弯慢一点，别让货塔甩', y: hintY, target: driveTarget }
+          ? { text: `过弯稳住货塔 · 按塔序送达 3 单 (${this.runDeliveries}/3)`, y: hintY, target: driveTarget }
           : null;
       }
       if (level === 4) {
-        return this.runDeliveries < goal || this.runRoadPickups < 1
-          ? { text: '双门 2 选 1 · 先送急的；把临时单送到', y: hintY, target: driveTarget }
+        return this.runDeliveries < goal
+          ? { text: '双门 2 选 1 · 看清门面标签先送急件或高价单', y: hintY, target: driveTarget }
           : null;
       }
       return this.runDeliveries < goal
@@ -8253,10 +8340,12 @@ export class GameCore {
       tone?: 'tip' | 'blocked' | 'success';
       target?: { x: number; y: number; w: number; h: number };
       showSkip?: boolean;
+      skipLabel?: string;
+      suppressSkipHit?: boolean;
       fixedY?: number;
       alpha?: number;
     }
-  ): void {
+  ): { x: number; y: number; w: number; h: number } {
     const vm = this.getViewportMetrics();
     const tone = data.tone ?? 'tip';
     const palette = {
@@ -8370,15 +8459,18 @@ export class GameCore {
       ctx.fillStyle = palette.ink;
       ctx.textAlign = 'right';
       ctx.font = `bold ${vm.font(9, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, '跳过 ›', bx + bw - vm.s(10), by + bh * 0.5);
-      this.tutorialSkipHit = {
-        x: bx + bw - vm.s(52),
-        y: by + vm.s(4),
-        w: vm.s(48),
-        h: bh - vm.s(8),
-      };
+      ResourceManager.drawText(ctx, data.skipLabel ?? '跳过 ›', bx + bw - vm.s(10), by + bh * 0.5);
+      if (!data.suppressSkipHit) {
+        this.tutorialSkipHit = {
+          x: bx + bw - vm.s(52),
+          y: by + vm.s(4),
+          w: vm.s(48),
+          h: bh - vm.s(8),
+        };
+      }
     }
     ctx.restore();
+    return { x: bx, y: by, w: bw, h: bh };
   }
 
   private renderTutorialHint(ctx: CanvasRenderingContext2D, hint: TutorialHint): void {
@@ -8475,6 +8567,9 @@ export class GameCore {
       track('focus_intro', { level: levelCfg.level, tip: levelCfg.focusTip });
     }
     this.runDestinationPool = this.getDestinationPool(levelCfg);
+    if (levelCfg.level === 5 && this.selectedContract === 'gold_detour') {
+      this.selectedContract = 'express_rush';
+    }
     const activeContract =
       levelCfg.level >= 5 && !levelCfg.tutorialSteps && !this.activeSpecialQuestNeighborId
         ? this.selectedContract
@@ -8517,12 +8612,21 @@ export class GameCore {
     if (chosen.length < this.pickup.minSelect) {
       const pLayout = this.getPickupLayout();
       this.showGuide(
-        this.pickup.minSelect >= 2 ? '至少带 2 件再出发（顺路单也算）' : '还没拿件呢，先挑几件包裹',
+        this.pickup.minSelect >= 3
+          ? `需带满 ${this.pickup.minSelect} 件再出发（叠高体验头重脚轻）`
+          : this.pickup.minSelect >= 2
+            ? '至少带 2 件再出发（顺路单也算）'
+            : '还没拿件呢，先挑几件包裹',
         { icon: '🛒', tone: 'blocked', target: pLayout.confirmCtaRect }
       );
       platform.playSound('timeout');
       return;
     }
+    const chosenIdSet = new Set(chosen.map((p) => p.id));
+    this.runPickedParcelNames = chosen.map((p) => p.name);
+    this.runLeftParcelNames = this.pickup.candidates
+      .filter((c) => !chosenIdSet.has(c.id))
+      .map((c) => c.name);
     // Option A: packing is a side-view tower, not a 2D grid.
     this.packing.loadTower(chosen, box.towerWidth, box.towerHeight);
     this.packingPopups = [];
@@ -8591,13 +8695,15 @@ export class GameCore {
 
   /** True when the stacked cargo in Packing is visibly shaking/unstable and needs a bungee strap. */
   private isPackingShakyForStrap(rigPhys: RigPhysicsBalance, analysis: TowerStrategyAnalysis): boolean {
+    const lvCfg = this.getActiveLevelConfig();
     return (
-      this.getActiveLevelConfig().mechanics.strap &&
+      lvCfg.mechanics.strap &&
       !this.strapBound &&
       rigPhys.cargoMass > 0.001 &&
       (rigPhys.handlingTier === 'uncontrollable' ||
         rigPhys.handlingTier === 'unstable' ||
-        analysis.topHeavy)
+        analysis.topHeavy ||
+        (lvCfg.level === 4 && this.packing.placed.length >= 3 && this.packing.getTowerHeight() >= 4))
     );
   }
 
@@ -8951,20 +9057,26 @@ export class GameCore {
       });
       return;
     }
-    if (this.tutorialActive()) {
-      const lv = this.getActiveLevelConfig().level;
-      if (lv === 2 && !this.strapBound && this.strapsRemaining > 0) {
-        this.showNotice('第2关先点右上「绑带」稳住货塔');
-        return;
-      }
-      if (lv === 3 && this.packing.placed.length < 2) {
-        this.showNotice('第3关要把两件都叠上货架');
-        return;
-      }
+    const levelCfg = this.getActiveLevelConfig();
+    if (
+      !this.challengeMode &&
+      !this.isFestivalChallenge &&
+      !this.activeSpecialQuestNeighborId &&
+      levelCfg.level <= 4 &&
+      this.packing.placed.length + this.packing.mounts.length < levelCfg.goalDeliveries
+    ) {
+      this.showGuide(
+        `第${levelCfg.level}关需送达 ${levelCfg.goalDeliveries} 单，请把挑好的 ${levelCfg.goalDeliveries} 件都装上货架再出发`,
+        {
+          icon: '📦',
+          tone: 'blocked',
+          target: this.getPackingLayout().trayPanelRect,
+        }
+      );
+      return;
     }
 
     this.syncPhaseWithLevel();
-    const levelCfg = this.getActiveLevelConfig();
     const district = this.getActiveDistrict();
     const cfg = PHASE_CONFIGS[this.phase];
     const acc = this.getCurrentAccessory();
@@ -9069,6 +9181,8 @@ export class GameCore {
     this.lastDeliveredRecipientKey = null;
     this.runRouteCombos = 0;
     this.runEarlyHeavyUnload = false;
+    this.runFirstDeliveredName = null;
+    this.runFirstDeliveredIsHeavy = false;
     this.runContractBonus = 0;
     this.runContractMet = false;
     this.runDeliveredUrgentOrFresh = 0;
@@ -9134,6 +9248,7 @@ export class GameCore {
     this.towerOverPrev = false;
     this.towerBurstCooldown = 0;
     this.towerDrop = null;
+    this.lv5CrashRescueGuide = null;
     this.towerLostCount = 0;
     this.towerLostPenalty = 0;
     this.towerCatchCount = 0;
@@ -11122,6 +11237,13 @@ export class GameCore {
     if (this.feedbackFlash.timer > 0) {
       this.feedbackFlash.timer = Math.max(0, this.feedbackFlash.timer - dt);
     }
+    if (this.lv5CrashRescueGuide?.active) {
+      this.lv5CrashRescueGuide.cooldownBlock = Math.max(0, this.lv5CrashRescueGuide.cooldownBlock - dt);
+      this.lv5CrashRescueGuide.pulseTime += dt;
+      this.driving.speed = Math.max(0, this.driving.speed - dt * 160);
+      this.particleSystem.update(dt);
+      return;
+    }
     if (this.hitStop > 0) {
       this.hitStop = Math.max(0, this.hitStop - dt);
       simDt *= 0.55;
@@ -11574,16 +11696,35 @@ export class GameCore {
       this.doorstep.timer -= dt;
       if (this.doorstep.timer <= 0) {
         this.doorstep = null;
-        const levelCfg = this.getActiveLevelConfig();
+        const allDone =
+          this.activeDeliveryOrders.length > 0 &&
+          this.activeDeliveryOrders.every((o) => o.delivered);
         if (
-          ((levelCfg.isTutorial || this.isFestivalChallenge) ||
+          (allDone && !this.challengeMode) ||
+          (((levelCfg.isTutorial || this.isFestivalChallenge) ||
             (this.challengeMode === 'daily' && this.runDeliveries >= levelCfg.goalDeliveries)) &&
-          this.runDeliveries >= levelCfg.goalDeliveries
+            this.runDeliveries >= levelCfg.goalDeliveries)
         ) {
           this.finishDriving();
           return;
         }
       }
+    }
+
+    const hasUndeliveredOrder = this.activeDeliveryOrders.some((o) => !o.delivered);
+    if (
+      !hasUndeliveredOrder &&
+      !this.challengeMode &&
+      !this.doorstep &&
+      !this.towerDrop &&
+      !this.pendingPickup.active &&
+      !this.reviveOfferActive &&
+      (this.activeDeliveryOrders.length > 0 ||
+        levelCfg.traffic.pickupIntervalSec <= 0 ||
+        this.drivingTime > 9000)
+    ) {
+      this.finishDriving();
+      return;
     }
 
     // Run AABB bounding-box collision detection between player vehicle and spawned road entities
@@ -11595,7 +11736,7 @@ export class GameCore {
     levelCfg: LevelConfig,
     district: DistrictThemeConfig
   ): { badge: string; text: string; compact: string } | null {
-    if (levelCfg.isTutorial && levelCfg.level <= 3) return null;
+    if (levelCfg.isTutorial || levelCfg.level <= 4) return null;
     const t = levelCfg.terrain;
     if (t && t.kinds.length > 0) {
       const hasH = t.kinds.includes('height_bar');
@@ -12798,7 +12939,11 @@ export class GameCore {
     if (fine > 0) {
       this.runTimeoutPenalty += fine;
     }
-    if (order.orderRole !== 'bonus' && !order.isTemp) {
+    if (
+      order.orderRole !== 'bonus' &&
+      !order.isTemp &&
+      this.getActiveLevelConfig().level >= CODEX_UNLOCK_LEVEL
+    ) {
       const nb = this.neighbors.find((n) => n.id === order.customerId);
       if (nb) {
         nb.satisfaction = Math.max(0, (nb.satisfaction ?? 50) - 8);
@@ -13343,6 +13488,12 @@ export class GameCore {
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     this.runDeliveries++;
+    if (this.runDeliveries === 1) {
+      this.runFirstDeliveredName = parcelName;
+      const pTmplFirst = targetOrder ? PARCEL_TEMPLATES[targetOrder.parcelType] : undefined;
+      this.runFirstDeliveredIsHeavy =
+        targetOrder?.parcelType === 'fan' || (pTmplFirst?.weight ?? 1) >= 1.6;
+    }
     const isBonusOrder = targetOrder?.orderRole === 'bonus';
     if (isBonusOrder) {
       this.runBonusDeliveries++;
@@ -13534,19 +13685,22 @@ export class GameCore {
     let satStoryTitle: string | undefined;
     let questJustCompleted = false;
 
-    if (nb) {
+    const curLv = this.getActiveLevelConfig().level;
+    const neighborSystemOpen = curLv >= CODEX_UNLOCK_LEVEL;
+    if (nb && neighborSystemOpen) {
       const prev = nb.deliveries;
       nb.deliveries++;
-      // Respect the district gate too: a locked neighbour must not celebrate early.
+      // Respect both the Lv.5 neighbor codex gate and district unlock level.
+      const unlockLv = Math.max(CODEX_UNLOCK_LEVEL, NEIGHBOR_UNLOCK_LEVEL[nb.id] ?? CODEX_UNLOCK_LEVEL);
       if (
         prev < CODEX_UNLOCK_DELIVERIES &&
         nb.deliveries >= CODEX_UNLOCK_DELIVERIES &&
-        this.maxUnlockedLevel >= (NEIGHBOR_UNLOCK_LEVEL[nb.id] ?? 1)
+        this.maxUnlockedLevel >= unlockLv
       ) {
         this.newlyUnlockedNames.push(nb.name);
       }
 
-      // Neighbor Satisfaction & Route-Preference Streak engine (base route orders only)
+      // Neighbor Satisfaction & Route-Preference Streak engine (Lv.5+ base route orders only)
       const prefCfg = NEIGHBOR_PREFERENCE_CONFIGS[nb.id];
       if (!isBonusOrder && prefCfg && targetOrder) {
         const isDamaged = !!(
@@ -13734,7 +13888,7 @@ export class GameCore {
         this.saveProgress();
       }
     }
-    if (nb) this.lastDeliveredNeighborId = nb.id;
+    if (nb && neighborSystemOpen) this.lastDeliveredNeighborId = nb.id;
     const onboardSec = Math.round((Date.now() - this.sessionStartMs) / 1000);
     if (!this.trackedFirstDelivery) {
       this.trackedFirstDelivery = true;
@@ -13768,7 +13922,7 @@ export class GameCore {
       questJustCompleted ? '#FACC15' : isBonusOrder ? '#34D399' : '#4ADE80',
       1.1
     );
-    if (targetOrder?.isSpecial) {
+    if (neighborSystemOpen && targetOrder?.isSpecial) {
       this.driving.spawnText('♥ 心头好送达！熟悉度 +1', this.driving.renderLaneX, playerY - 86 * ws, '#FCA5A5', 1.05);
     }
 
@@ -14190,11 +14344,44 @@ export class GameCore {
     }
 
     this.drivingTime = Math.max(0, this.drivingTime - penalty * timeScale);
+    let hitFine = 0;
     if (!cargoProtected) {
-      const hitFine =
-        effectiveTier === 'heavy' ? 50 : effectiveTier === 'medium' ? 30 : 15;
+      hitFine = effectiveTier === 'heavy' ? 50 : effectiveTier === 'medium' ? 30 : 15;
       this.runCollisionPenalty += hitFine;
       this.applyCargoDamage(effectiveTier);
+    }
+    const isLv5StandardCrash =
+      levelCfg.level === 5 &&
+      !this.lv5CollisionGuideSeen &&
+      !this.challengeMode &&
+      !this.isFestivalChallenge &&
+      !this.activeSpecialQuestNeighborId &&
+      !this.lv5CrashRescueGuide &&
+      this.remainingParcels.length > 0 &&
+      (!cargoProtected || strapDefense === 'snapped');
+    if (isLv5StandardCrash) {
+      this.lv5CollisionGuideSeen = true;
+      platform.saveData('lv5CollisionGuideSeen', true);
+      if (!this.towerDrop) {
+        this.triggerTowerDrop();
+      }
+      if (this.towerDrop) {
+        this.towerDrop.timer = TOWER_PHYSICS.slipDuration;
+      }
+      const slipParcelName =
+        this.towerDrop?.items[this.towerDrop.items.length - 1]?.parcel.name ??
+        this.remainingParcels[this.remainingParcels.length - 1]?.name ??
+        '塔顶包裹';
+      this.lv5CrashRescueGuide = {
+        active: true,
+        parcelName: slipParcelName,
+        tapCount: 0,
+        timeLoss: penalty * timeScale,
+        fine: hitFine,
+        cooldownBlock: 0.25,
+        pulseTime: 0,
+      };
+      platform.playSound('alert');
     }
     this.maybeShowCollisionTutorialHint();
     if (tier === 'light') {
@@ -14393,9 +14580,6 @@ export class GameCore {
       : 0;
 
     this.runProfitGrade = this.computeProfitGrade();
-    if (levelCfg.level === 4 && this.levelPassed) {
-      this.showNotice('货架可扩容：去车库升级货架');
-    }
     const isChallenge = this.challengeMode !== null;
     const isSpecialQuestMission = this.activeSpecialQuestNeighborId !== null;
     if (isSpecialQuestMission) {
@@ -14446,8 +14630,12 @@ export class GameCore {
       this.currentLevel >= this.maxUnlockedLevel
     ) {
       this.maxUnlockedLevel = this.currentLevel + 1;
-      if (lvl === 1 && dailySystem.needsSignIn()) {
-        this.showNotice('🎁 首单送达！回驿站可点「每日挑战」领取 7 日签到福利');
+      if (lvl === 4) {
+        if (dailySystem.needsSignIn()) {
+          this.showNotice('🎁 第4关解锁「每日挑战」7日签到！下关起开启路线契约');
+        } else {
+          this.showNotice('🔓 第5关即将开启「路线契约」，回老街也可升级货架！');
+        }
       } else if (lvl === 9) {
         this.showNotice('🏆 通关新手街区！城市赛全国十强榜已开启');
         this.checkCitySeasonAutoPopup();
@@ -14586,6 +14774,17 @@ export class GameCore {
           ? 5
           : 0;
     this.addEarnedCoins(this.lastCoinReward);
+    if (
+      !this.isFestivalChallenge &&
+      !isChallenge &&
+      !isSpecialQuestMission &&
+      this.levelPassed &&
+      (lvl === 2 || lvl === 3) &&
+      this.coins >= 300 &&
+      this.currentBoxId === 'b0'
+    ) {
+      this.showNotice('💡 金币够换「加高货架(¥300)」！回老街点车库升级');
+    }
     this.totalDeliveries += this.runDeliveries;
     if (totalRun > this.bestReward) {
       this.bestReward = totalRun;
@@ -14836,6 +15035,66 @@ export class GameCore {
       }
       return `货物在${cause}时受损 · 动态货损 -¥${b.dynCargoLoss}`;
     }
+    const levelCfg = this.getActiveLevelConfig();
+    const isStandardMain =
+      !this.challengeMode && !this.isFestivalChallenge && !this.activeSpecialQuestNeighborId;
+
+    // Lv.1-3 teaching highlights take top priority on any passed run with intact cargo.
+    if (
+      isStandardMain &&
+      levelCfg.level <= 3 &&
+      this.levelPassed &&
+      this.towerLostCount === 0 &&
+      b.dynCargoLoss === 0 &&
+      this.runExpired === 0
+    ) {
+      this.settlementReviewMode = 'win';
+      if (levelCfg.level === 1) {
+        const pickedStr = this.runPickedParcelNames.slice(0, 2).join('+');
+        const leftStr = this.runLeftParcelNames[0] ?? '余下1件';
+        return pickedStr
+          ? `你选带「${pickedStr}」舍弃「${leftStr}」→ 稳赚 ¥${this.getRunTotal()}`
+          : `取舍完成：带走最合适的 2 单稳赚 ¥${this.getRunTotal()}`;
+      }
+      if (levelCfg.level === 2) {
+        const firstStr = this.runFirstDeliveredName ?? '塔顶包裹';
+        return `你把「${firstStr}」排塔顶第1个送出 → 稳稳送达 ${this.runDeliveries} 单`;
+      }
+      const firstStr = this.runFirstDeliveredName ?? '首件';
+      if (this.strapBound) {
+        return `绑带稳住3件高塔！先送「${firstStr}」→ 赚 ¥${this.getRunTotal()}`;
+      }
+      if (this.runFirstDeliveredIsHeavy) {
+        return `先卸重货「${firstStr}」后半程轻车稳行 → 赚 ¥${this.getRunTotal()}`;
+      }
+      return `先送塔顶「${firstStr}」抢先交单 · 带重货稳过弯 → 赚 ¥${this.getRunTotal()}`;
+    }
+
+    // Lv.5 settlement prioritizes echoing the player's Route Contract choice ahead of secondary review warnings.
+    if (
+      isStandardMain &&
+      levelCfg.level === 5 &&
+      this.levelPassed &&
+      this.towerLostCount === 0 &&
+      b.dynCargoLoss === 0
+    ) {
+      this.settlementReviewMode = 'win';
+      const cDef = ROUTE_CONTRACTS[this.selectedContract];
+      if (this.selectedContract === 'express_rush') {
+        return this.runContractMet
+          ? `选「${cDef.shortLabel}」全单准时送达！契约赏金 +¥${this.runContractBonus}`
+          : `已跑「${cDef.shortLabel}」通关！下趟急件/冰鲜放塔顶第1层可拿满契约 +¥80`;
+      }
+      if (this.selectedContract === 'heavy_haul') {
+        return this.runContractMet
+          ? `选「${cDef.shortLabel}」重/大件无损护送！契约赏金 +¥${this.runContractBonus}`
+          : `已跑「${cDef.shortLabel}」通关！下趟带电扇/易碎且无损可拿满契约 +¥80`;
+      }
+      return this.runContractMet
+        ? `选「${cDef.shortLabel}」契约达成！赏金 +¥${this.runContractBonus}`
+        : `已跑「${cDef.shortLabel}」通关！可搭高价外单拿满契约`;
+    }
+
     if (this.runCollisions >= 3 && b.dynCollisionFine >= b.dynCargoLoss) {
       return `碰撞${this.runCollisions}次触发动态扣款 -¥${b.dynCollisionFine} · 风险×${b.riskMult.toFixed(2)}`;
     }
@@ -14864,14 +15123,10 @@ export class GameCore {
     if (this.runCollisions >= 2) {
       return `碰撞 ${this.runCollisions} 次，少碰障碍可保住风险乘数`;
     }
-    if (top && bottom && top.w * top.h > bottom.w * bottom.h && (topPlaced?.y ?? 0) > 0) {
-      return `装塔提醒：重货偏高，${cause}时货塔更易晃 · 下次重货放底层`;
-    }
     if (this.runAbandonedRouteCount > 0) {
       return `未带走 ${this.runAbandonedRouteCount} 单基础快递，扣款 -¥${this.runAbandonedRoutePenalty}`;
     }
 
-    const levelCfg = this.getActiveLevelConfig();
     const hasRouteContract =
       levelCfg.level >= 5 && !levelCfg.tutorialSteps && !this.activeSpecialQuestNeighborId;
     if (hasRouteContract && !this.runContractMet) {
@@ -14887,6 +15142,11 @@ export class GameCore {
 
     // Passed cleanly: spotlight the player's Select -> Pack -> Deliver highlights
     this.settlementReviewMode = 'win';
+    if (isStandardMain && levelCfg.level === 4) {
+      const firstStr = this.runFirstDeliveredName ?? '塔顶首单';
+      return `塔顶排位决定双门：先送「${firstStr}」→ 稳赚 ¥${this.getRunTotal()}`;
+    }
+
     const highlights: string[] = [];
     if (this.runContractMet) highlights.push(`${ROUTE_CONTRACTS[this.selectedContract].shortLabel}+¥${this.runContractBonus}`);
     if (this.runRouteCombos > 0) highlights.push(`顺路连送×${this.runRouteCombos}`);
@@ -14901,6 +15161,34 @@ export class GameCore {
     if (this.runTerrainPasses > 0 && this.runHighSpeedNarrowPasses === 0) highlights.push(`捷径×${this.runTerrainPasses}`);
     if (this.bestCleanStreak >= 2) highlights.push(`揭顶×${this.bestCleanStreak}`);
     if (this.runCollisions === 0) highlights.push('零撞顺达');
+
+    // Deprioritize top-heavy reminder behind teaching & run highlights (and never scold intentional early-heavy / strapped runs).
+    if (
+      highlights.length === 0 &&
+      !this.runEarlyHeavyUnload &&
+      !this.strapBound &&
+      top &&
+      bottom &&
+      top.w * top.h > bottom.w * bottom.h &&
+      (topPlaced?.y ?? 0) > 0
+    ) {
+      this.settlementReviewMode = 'warn';
+      return `装塔提醒：重货偏高，${cause}时货塔更易晃 · 下次重货放底层`;
+    }
+
+    if (isStandardMain && levelCfg.level >= 6 && levelCfg.level <= 9) {
+      const nextTryHint =
+        this.selectedContract !== 'gold_detour' && this.runBonusDeliveries === 0
+          ? '下局试：淘金线带外单'
+          : this.runRouteCombos === 0
+            ? '下局试：同站连叠顺路暴击'
+            : !this.runEarlyHeavyUnload
+              ? '下局试：电扇放顶先卸轻车'
+              : '下局试：急送线抢零超时';
+      const base = highlights.length > 0 ? highlights.slice(0, 2).join(' · ') : `全程顺达 ${this.runDeliveries} 单`;
+      return `${base} · ${nextTryHint}`;
+    }
+
     if (highlights.length === 0) {
       return this.strapBound ? '绑带稳塔 · 全程顺达送完' : `全程顺达送达 ${this.runDeliveries} 单`;
     }
@@ -14919,6 +15207,7 @@ export class GameCore {
 
   /** +1 familiarity for a special order, only after a successful mainline run; 2/day per neighbour. */
   private addFamiliarity(id: NeighborProfile['id']): void {
+    if (this.getActiveLevelConfig().level < CODEX_UNLOCK_LEVEL) return;
     const nb = this.neighbors.find((n) => n.id === id);
     if (!nb) return;
     const today = todayKey();
@@ -15312,6 +15601,12 @@ export class GameCore {
         }
         return;
       }
+      if (this.lv5CrashRescueGuide?.active) {
+        if (key === ' ' || key === 'Enter') {
+          this.handleLv5CrashRescueTap();
+        }
+        return;
+      }
       if (this.reviveOfferActive) {
         if (key === 'Enter' || key === ' ') {
           this.showRepairAd(true);
@@ -15431,6 +15726,11 @@ export class GameCore {
     // Lv.5+ Route Contract switcher pills at top of shelf
     for (const cr of this.pickupContractRects) {
       if (x >= cr.x && x <= cr.x + cr.w && y >= cr.y && y <= cr.y + cr.h) {
+        if (this.getActiveLevelConfig().level === 5 && !this.lv5ContractHintSeen) {
+          this.lv5ContractHintSeen = true;
+          this.lv5ContractHintDismissRect = null;
+          platform.saveData('lv5ContractHintSeen', true);
+        }
         if (this.selectedContract !== cr.id) {
           this.selectedContract = cr.id;
           this.pickupPage = 0;
@@ -15439,6 +15739,17 @@ export class GameCore {
           this.showNotice(`已切换「${cDef.label}」· ${cDef.goalDesc}`);
           track('route_contract_select', { level: this.getActiveLevelConfig().level, contract: cr.id });
         }
+        platform.playSound('tap');
+        return;
+      }
+    }
+    // Lv.5 Route Contract coach bubble dismiss hit-test
+    if (this.lv5ContractHintDismissRect) {
+      const hr = this.lv5ContractHintDismissRect;
+      if (x >= hr.x && x <= hr.x + hr.w && y >= hr.y && y <= hr.y + hr.h) {
+        this.lv5ContractHintSeen = true;
+        this.lv5ContractHintDismissRect = null;
+        platform.saveData('lv5ContractHintSeen', true);
         platform.playSound('tap');
         return;
       }
@@ -15479,7 +15790,9 @@ export class GameCore {
       y <= pl.confirmCtaRect.y + pl.confirmCtaRect.h + pl.s(4)
     ) {
       if (this.pickup.count < this.pickup.minSelect) {
-        if (this.pickup.minSelect >= 2) {
+        if (this.pickup.minSelect >= 3) {
+          this.showNotice(`第3关需带满 ${this.pickup.minSelect} 件再出发`);
+        } else if (this.pickup.minSelect >= 2) {
           this.showNotice('至少带 2 件再出发（顺路单也算）');
         } else {
           this.showNotice('还没拿件呢，先挑几件包裹');
@@ -15666,21 +15979,28 @@ export class GameCore {
       }
     }
 
-    // Top-right strap button ("绑带"): interactive when straps available, currently bound, or tower is shaking (IAA trigger)
-    if (isClick && this.getActiveLevelConfig().mechanics.strap) {
+    // Top-right strap button ("绑带"): locked on Lv.1-3, first unlocked at Lv.4
+    if (
+      isClick &&
+      x >= pk.strapRect.x - pk.s(2) &&
+      x <= pk.strapRect.x + pk.strapRect.w + pk.s(2) &&
+      y >= pk.strapRect.y - pk.s(2) &&
+      y <= pk.strapRect.y + pk.strapRect.h + pk.s(2)
+    ) {
+      const lvCfg = this.getActiveLevelConfig();
       const clickRig = this.packing.getRigPhysicsBalance(this.getVehicleChassisMass(), undefined, this.strapBound);
       const clickAnalysis = this.packing.getTowerStrategyAnalysis();
+      const shaky = this.isPackingShakyForStrap(clickRig, clickAnalysis);
+      if (!lvCfg.mechanics.strap) {
+        this.showNotice('前 3 关暂未开放绑带，第 4 关首次解锁「防摔绑带」');
+        platform.playSound('tap');
+        return;
+      }
       const canClickTopStrap =
         this.strapBound ||
         this.strapsRemaining > 0 ||
-        this.isPackingShakyForStrap(clickRig, clickAnalysis);
-      if (
-        canClickTopStrap &&
-        x >= pk.strapRect.x - pk.s(2) &&
-        x <= pk.strapRect.x + pk.strapRect.w + pk.s(2) &&
-        y >= pk.strapRect.y - pk.s(2) &&
-        y <= pk.strapRect.y + pk.strapRect.h + pk.s(2)
-      ) {
+        shaky;
+      if (canClickTopStrap) {
         this.toggleStrap();
         return;
       }
@@ -15921,8 +16241,44 @@ export class GameCore {
     return this.packing.rotateTowerSelection();
   }
 
+  private handleLv5CrashRescueTap(): boolean {
+    const guide = this.lv5CrashRescueGuide;
+    if (!guide || !guide.active) return false;
+    if (guide.cooldownBlock > 0) return true;
+    guide.tapCount++;
+    if (guide.tapCount < 2) {
+      platform.playSound('pickup');
+      platform.playSound('tape');
+      platform.vibrateShort();
+      this.flashFeedback('250, 204, 21', 0.16);
+      return true;
+    }
+    this.lv5CrashRescueGuide = null;
+    this.crashTimer = 0;
+    this.crashInvulnTimer = Math.max(this.crashInvulnTimer, 1.8);
+    this.driving.speed = Math.max(this.driving.speed, 105);
+    while (this.towerDrop && !this.towerDrop.caught && this.towerDrop.items.length > 0) {
+      this.towerDrop.timer = TOWER_PHYSICS.slipDuration;
+      this.catchFallingParcel();
+    }
+    const ws = viewportAdapter.worldScale;
+    this.driving.spawnText(
+      '✨ 神之一手！双击稳稳救回货物',
+      this.driving.renderLaneX,
+      this.driving.getPlayerScreenY() - 108 * ws,
+      '#4ADE80',
+      1.32
+    );
+    return true;
+  }
+
   private handleDrivingStart(x: number, y: number): void {
     if (this.adShowing) return;
+    if (this.lv5CrashRescueGuide?.active) {
+      this.handleLv5CrashRescueTap();
+      this.swipeHandled = true;
+      return;
+    }
     const dl = this.getDrivingControlsLayout();
     const hitStrapCircle =
       this.departCountdown <= 0 &&
@@ -15985,6 +16341,7 @@ export class GameCore {
 
   private handleDrivingTap(x: number, y: number): void {
     if (this.adShowing) return;
+    if (this.lv5CrashRescueGuide?.active) return;
     if (this.checkTutorialSkip(x, y)) return;
     const dl = this.getDrivingControlsLayout();
     // Emergency accident rescue revive modal (check before pause/drive controls)
@@ -20032,6 +20389,7 @@ export class GameCore {
 
   private renderPickup(ctx: CanvasRenderingContext2D): void {
     this.tutorialSkipHit = null;
+    this.lv5ContractHintDismissRect = null;
     const pl = this.getPickupLayout();
     const bg = ResourceManager.getStreetBackdrop(this.phase);
     if (bg) this.drawFullBleedBackdrop(ctx, bg);
@@ -20072,12 +20430,21 @@ export class GameCore {
     this.pickupContractRects = [];
     const showContractBar =
       levelCfg.level >= 5 && !levelCfg.tutorialSteps && !this.activeSpecialQuestNeighborId;
-    if (!pickupTip) {
+    const showLv5ContractBubble =
+      !pickupTip &&
+      showContractBar &&
+      levelCfg.level === 5 &&
+      !this.challengeMode &&
+      !this.isFestivalChallenge &&
+      !this.lv5ContractHintSeen;
+    if (!pickupTip || showContractBar) {
       const tr = pl.tipRect;
       if (showContractBar) {
+        const visibleContracts: RouteContractId[] =
+          levelCfg.level === 5 ? ['express_rush', 'heavy_haul'] : ROUTE_CONTRACT_ORDER;
         const gap = pl.s(6);
-        const pillW = (tr.w - gap * 2) / 3;
-        ROUTE_CONTRACT_ORDER.forEach((cId, idx) => {
+        const pillW = (tr.w - gap * Math.max(0, visibleContracts.length - 1)) / Math.max(1, visibleContracts.length);
+        visibleContracts.forEach((cId, idx) => {
           const cDef = ROUTE_CONTRACTS[cId];
           const px = tr.x + idx * (pillW + gap);
           const py = tr.y;
@@ -20203,6 +20570,24 @@ export class GameCore {
     // Tutorial bubble must sit above the cards, not underneath them.
     if (pickupTip) {
       this.renderTutorialHint(ctx, pickupTip);
+    } else if (showLv5ContractBubble) {
+      const contractTarget = {
+        x: pl.tipRect.x + pl.tipRect.w * 0.5,
+        y: pl.tipRect.y + pl.tipRect.h * 0.5,
+        w: pl.tipRect.w,
+        h: pl.tipRect.h,
+      };
+      this.renderTutorialTarget(ctx, contractTarget);
+      this.lv5ContractHintDismissRect = this.renderCoachCallout(ctx, {
+        text: '点上方切换「路线契约」再挑货',
+        icon: '🧭',
+        tone: 'tip',
+        target: contractTarget,
+        showSkip: true,
+        skipLabel: '知道了',
+        suppressSkipHit: true,
+        fixedY: pl.tipRect.y + pl.tipRect.h + pl.s(16),
+      });
     }
 
     const picked = this.pickup.getSelected();
@@ -20283,9 +20668,13 @@ export class GameCore {
             ? fuzzyAnchor.text
             : showContractBar
               ? `${contractDef.goalDesc} (+¥${contractDef.bonusCoins}) · 装塔顺序自订`
-              : levelCfg.level <= 3
-                ? '先挑包裹，再去装车台叠稳出发'
-                : '重件垫底稳塔，急件放顶层第1站先送';
+              : levelCfg.level === 1
+                ? '货架装不下全部，选最值得带的 2 件'
+                : levelCfg.level === 2
+                  ? '叠在塔顶的那件会第1站先送，顺序由你定'
+                  : levelCfg.level === 3
+                    ? '选 3 件叠上货架 · 叠太高头重脚轻用绑带稳塔'
+                    : '塔顶顺序即送货路线 · 重货与急件可自由取舍';
 
       const isGoodBar = !showFocus && activePreview?.tone === 'good';
       const isWarnBar = !showFocus && (activePreview?.tone === 'warn' || (!!fuzzyAnchor && !activePreview));
@@ -20469,8 +20858,13 @@ export class GameCore {
 
     const padTop = r.y + vm.s(ultraCompact ? 6 : compact ? 7 : 10);
     const isBonusCard = parcel.orderRole === 'bonus';
+    const neighborFeatureActive = this.getActiveLevelConfig().level >= CODEX_UNLOCK_LEVEL;
     const destForPref = !isBonusCard ? this.neighbors.find((n) => n.id === parcel.destId) : undefined;
-    const isPrefMatch = !!(destForPref && isParcelPreferredForNeighbor(destForPref.id, parcel.type));
+    const isPrefMatch = !!(
+      neighborFeatureActive &&
+      destForPref &&
+      isParcelPreferredForNeighbor(destForPref.id, parcel.type)
+    );
     // Tower order IS the route—do not display fake system-enforced stop numbers (①②③) when lifoTower is active.
     const showStopBadge =
       !this.getActiveLevelConfig().mechanics.lifoTower &&
@@ -20479,7 +20873,9 @@ export class GameCore {
       !!parcel.stopOrder;
     const stopBadgeW = showStopBadge ? vm.s(ultraCompact ? 18 : 22) : 0;
     const hasChip =
-      (urgency !== 'normal' || !!parcel.isSpecial || isQuestCard || isPrefMatch) && r.h >= vm.s(52);
+      (urgency !== 'normal' ||
+        (neighborFeatureActive && (!!parcel.isSpecial || isQuestCard || isPrefMatch))) &&
+      r.h >= vm.s(52);
     const chipH = Math.max(vm.s(11.5), Math.min(vm.s(16), r.h * 0.175));
     const chipW = Math.min(textMaxW, vm.s(ultraCompact ? 42 : compact ? 48 : 54));
 
@@ -20971,7 +21367,7 @@ export class GameCore {
         this.spawnPackingPopup('⏰ 急件被压底层！放顶层防超时', px, py, '#DC2626', 1.85);
       } else if (!this.getActiveLevelConfig().mechanics.lifoTower && afterAnalysis.buriedStopOrderIds.length > prevAnalysis.buriedStopOrderIds.length) {
         this.spawnPackingPopup('📦 早站被压底！送货掏底会晃塔', px, py, '#D97706', 1.75);
-      } else if (afterAnalysis.topHeavy && !prevAnalysis.topHeavy) {
+      } else if (this.getActiveLevelConfig().level >= 3 && afterAnalysis.topHeavy && !prevAnalysis.topHeavy) {
         this.spawnPackingPopup('⚠️ 头重脚轻！重件放底更稳', px, py, '#D97706', 1.7);
       } else if (afterAnalysis.sameStopBundlePairs > prevAnalysis.sameStopBundlePairs) {
         this.spawnPackingPopup('🔗 同站联单！打包防晃·小费加赏', px, py, '#7C3AED', 1.8);
@@ -21447,16 +21843,22 @@ export class GameCore {
     const showStrapGuide = this.isPackingShakyForStrap(rigPhys, analysis);
 
     ResourceManager.drawBackButton(ctx, pk.backRect.x, pk.backRect.y, pk.backRect.w);
-    if (levelCfg.mechanics.strap && (this.strapBound || this.strapsRemaining > 0 || showStrapGuide)) {
-      const strapLabel = this.strapBound
-        ? `绑带稳塔×${this.strapsRemaining}`
-        : showStrapGuide
-          ? this.strapsRemaining > 0
-            ? `绑带稳塔×${this.strapsRemaining}`
-            : '▶ 领绑带稳塔'
-          : `防摔绑带×${this.strapsRemaining}`;
+    const strapLockedEarly = !levelCfg.mechanics.strap;
+    const showStrapButton =
+      strapLockedEarly ||
+      (levelCfg.mechanics.strap && (this.strapBound || this.strapsRemaining > 0 || showStrapGuide));
+    if (showStrapButton) {
+      const strapLabel = strapLockedEarly
+        ? '🔒 4关绑带'
+        : this.strapBound
+          ? `绑带稳塔×${this.strapsRemaining}`
+          : showStrapGuide
+            ? this.strapsRemaining > 0
+              ? `绑带稳塔×${this.strapsRemaining}`
+              : '▶ 领绑带稳塔'
+            : `防摔绑带×${this.strapsRemaining}`;
       const sr = pk.strapRect;
-      if (showStrapGuide) {
+      if (showStrapGuide && !strapLockedEarly) {
         const glow = platform.getReducedMotion() ? 0.75 : 0.45 + 0.55 * Math.sin(this.visualTime * 6.5);
         ctx.save();
         ctx.strokeStyle = `rgba(250, 204, 21, ${0.45 + 0.5 * glow})`;
@@ -21473,7 +21875,7 @@ export class GameCore {
         sr.w,
         sr.h,
         strapLabel,
-        this.strapBound ? 'green' : showStrapGuide ? 'gold' : 'cream',
+        strapLockedEarly ? 'gray' : this.strapBound ? 'green' : showStrapGuide ? 'gold' : 'cream',
         pk.font(10.2, 8.2),
         false
       );
@@ -24982,10 +25384,7 @@ export class GameCore {
         const tw = Math.min(dl.stageWidth - dl.s(36), dl.s(327));
         const th = dl.s(26);
         ctx.save();
-        const tutText =
-          levelCfg.level === 3 && this.runRoadPickups > 0
-            ? `✅ 已成功揽收临时单！共送达 ${this.runDeliveries}/${levelCfg.goalDeliveries} 单通关`
-            : levelCfg.tutorialSteps.driving;
+        const tutText = levelCfg.tutorialSteps.driving;
         spriteManager.drawCelPanel(ctx, dl.cx - tw * 0.5, ty, tw, th, dl.s(12), '#ECFDF5', '#4ADE80', dl.lw(2));
         ctx.fillStyle = '#166534';
         ctx.font = `bold ${dl.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
@@ -25271,8 +25670,8 @@ export class GameCore {
       ctx.restore();
     }
 
-    // Big high-visibility "扑救!" catch rescue CTA when parcel(s) are slipping
-    if (this.towerDrop && this.departCountdown <= 0) {
+    // Big high-visibility "扑救!" catch rescue CTA when parcel(s) are slipping (hidden during Lv.5 paused guide modal)
+    if (this.towerDrop && this.departCountdown <= 0 && !this.lv5CrashRescueGuide?.active) {
       const catchRem = this.towerDrop.timer - (TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow);
       const topSlipItem = this.towerDrop.items[this.towerDrop.items.length - 1];
       if (catchRem > 0 && topSlipItem) {
@@ -25750,6 +26149,107 @@ export class GameCore {
       );
     }
 
+    // Lv.5 First-Collision Paused Consequence + Double-Tap "神之一手" Rescue Guide Modal
+    if (this.lv5CrashRescueGuide?.active) {
+      const guide = this.lv5CrashRescueGuide;
+      ctx.fillStyle = 'rgba(20, 12, 8, 0.72)';
+      ctx.fillRect(0, 0, dl.w, dl.h);
+
+      const mw = Math.min(dl.stageWidth - dl.s(26), dl.s(306));
+      const mh = dl.s(236);
+      const mx = dl.cx - mw * 0.5;
+      const my = Math.max(dl.topPad + dl.s(54), Math.round(dl.h * 0.24));
+      spriteManager.drawCelPanel(ctx, mx, my, mw, mh, dl.s(18), '#FFFDF5', '#DC2626', dl.lw(3));
+
+      // Crimson alert banner header
+      const hdrH = dl.s(40);
+      spriteManager.drawCelPanel(ctx, mx + dl.s(10), my + dl.s(10), mw - dl.s(20), hdrH, dl.s(12), '#FEE2E2', '#EF4444', dl.lw(2));
+      ctx.fillStyle = '#B91C1C';
+      ctx.font = `900 ${dl.font(14.5, 11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '💥 首次撞车警报 · 已为你暂停！', dl.cx, my + dl.s(10) + hdrH * 0.5, mw - dl.s(32));
+
+      // Clear consequences explanation
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#7C2D12';
+      ctx.font = `bold ${dl.font(10.8, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '撞车后果：', mx + dl.s(18), my + dl.s(66), mw - dl.s(36));
+
+      ctx.fillStyle = '#991B1B';
+      ctx.font = `bold ${dl.font(10.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `• 耗时扣除 -${guide.timeLoss.toFixed(1)}s（易致急件/生鲜超时）`,
+        mx + dl.s(20),
+        my + dl.s(86),
+        mw - dl.s(40)
+      );
+      ResourceManager.drawText(
+        ctx,
+        guide.fine > 0
+          ? `• 撞障扣款 -¥${guide.fine}（风险乘数下降，连撞加倍扣）`
+          : '• 车身剧烈摇晃，连撞将折损风险乘数与货损赔款',
+        mx + dl.s(20),
+        my + dl.s(105),
+        mw - dl.s(40)
+      );
+      ResourceManager.drawText(
+        ctx,
+        `• 塔顶「${guide.parcelName}」松脱甩飞，落地即赔 -¥${TOWER_PHYSICS.lostParcelFine}！`,
+        mx + dl.s(20),
+        my + dl.s(124),
+        mw - dl.s(40)
+      );
+
+      // Double-tap "神之一手" CTA guide panel
+      const pulse = platform.getReducedMotion() ? 1 : 0.96 + 0.04 * Math.sin(guide.pulseTime * 9);
+      const ctaW = mw - dl.s(24);
+      const ctaH = dl.s(74);
+      const ctaX = dl.cx - ctaW * 0.5;
+      const ctaY = my + dl.s(144);
+      ctx.save();
+      ctx.translate(dl.cx, ctaY + ctaH * 0.5);
+      ctx.scale(pulse, pulse);
+      ctx.translate(-dl.cx, -(ctaY + ctaH * 0.5));
+      spriteManager.drawCelPanel(ctx, ctaX, ctaY, ctaW, ctaH, dl.s(14), '#FEF08A', '#D97706', dl.lw(2.5));
+      ctx.fillStyle = '#92400E';
+      ctx.textAlign = 'center';
+      ctx.font = `900 ${dl.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const actionLine =
+        guide.tapCount === 0
+          ? '⚡ 立即双击屏幕（连点 2 下）'
+          : '⚡ 再点 1 下完成「神之一手」！';
+      ResourceManager.drawText(ctx, actionLine, dl.cx, ctaY + dl.s(20), ctaW - dl.s(16));
+      ctx.fillStyle = '#B45309';
+      ctx.font = `bold ${dl.font(11, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        `发动「神之一手」稳稳接回货物 (${guide.tapCount}/2)`,
+        dl.cx,
+        ctaY + dl.s(42),
+        ctaW - dl.s(16)
+      );
+
+      // Two-step tap orbs
+      const orbY = ctaY + dl.s(60);
+      for (let i = 0; i < 2; i++) {
+        const orbX = dl.cx + (i === 0 ? -dl.s(18) : dl.s(18));
+        const done = guide.tapCount > i;
+        ctx.fillStyle = done ? '#16A34A' : '#FFFDF5';
+        ctx.strokeStyle = done ? '#14532D' : '#B45309';
+        ctx.lineWidth = dl.lw(2);
+        ctx.beginPath();
+        ctx.arc(orbX, orbY, dl.s(9), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = done ? '#FFFFFF' : '#B45309';
+        ctx.font = `900 ${dl.font(8.5, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, done ? '✓' : `${i + 1}`, orbX, orbY + 0.5);
+      }
+      ctx.restore();
+    }
+
     // Three-level feedback language: delivery = soft green, drop/crash = red, catch = green.
     if (this.feedbackFlash.timer > 0) {
       const a = (this.feedbackFlash.timer / this.feedbackFlash.max) * 0.24;
@@ -25882,7 +26382,7 @@ export class GameCore {
     ctx.textBaseline = 'middle';
     const dispatchTitle =
       levelCfg.level === 4
-        ? '🗺 双门 2 选 1 · 送达 1 个临时单'
+        ? '🗺 塔顶两件变双门 · 路上 2 选 1'
         : `🗺 ${levelCfg.name} · 目标送达 ≥ ${levelCfg.goalDeliveries} 单`;
     ResourceManager.drawText(ctx, dispatchTitle, dl.cx, py + dl.s(17), pw - dl.s(24));
 
@@ -26024,9 +26524,7 @@ export class GameCore {
     ctx.font = `bold ${dl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ResourceManager.drawText(ctx, 
-      levelCfg.level === 3
-        ? '📦 本关注意黄色【顺路揽件】!'
-        : `🛡 ${district.name} (${district.badgeText})`,
+      `🛡 ${district.name} (${district.badgeText})`,
       px + dl.s(14),
       py + ph - dl.s(13),
       pw * 0.56
@@ -27820,9 +28318,37 @@ export class GameCore {
     ctx.fill();
     ctx.restore();
 
-    // Lower stack is measured below the courier rank card: cause -> neighbour -> rows.
+    // Lower stack is measured below the courier rank card: Lv.5 Route Choice -> cause/review -> neighbour -> rows.
     let lowerTop = rankY + rankH + sm.s(10);
-    // Strategy / cause review card: showcases win highlights or pinpoint warning.
+    const isLv5Main =
+      levelCfg.level === 5 &&
+      !this.challengeMode &&
+      !this.isFestivalChallenge &&
+      !this.activeSpecialQuestNeighborId;
+
+    // On Lv.5, when a warning/review (`本趟复盘`) is active, always place Route Selection Echo FIRST and demote `复盘` below it.
+    if (isLv5Main && this.settlementReviewMode === 'warn') {
+      const cDef = ROUTE_CONTRACTS[this.selectedContract];
+      const rcX = rx + sm.s(18);
+      const rcW = rw - sm.s(36);
+      const rcY = lowerTop;
+      const rcH = sm.s(36);
+      spriteManager.drawCelPanel(ctx, rcX, rcY, rcW, rcH, sm.s(9), cDef.bgColor, cDef.borderColor, sm.lw(1.4));
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = cDef.color;
+      ctx.font = `900 ${Math.max(8, Math.min(sm.font(9.5, 8), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, `路线抉择 · ${cDef.label}`, rcX + sm.s(10), rcY + sm.s(11), rcW - sm.s(20));
+      ctx.fillStyle = '#4A2C18';
+      ctx.font = `bold ${Math.max(8, Math.min(sm.font(10, 8), 10 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const routeEchoLine = this.runContractMet
+        ? `✓ 已按「${cDef.shortLabel}」履约 +¥${this.runContractBonus}`
+        : `目标：${cDef.goalDesc}`;
+      ResourceManager.drawText(ctx, routeEchoLine, rcX + sm.s(10), rcY + sm.s(25), rcW - sm.s(20));
+      lowerTop = rcY + rcH + sm.s(6);
+    }
+
+    // Strategy / cause review card: showcases win highlights / Lv.5 route echo or pinpoint warning (secondary on Lv.5).
     if (this.settlementCause) {
       const ccX = rx + sm.s(18);
       const ccW = rw - sm.s(36);
@@ -27843,7 +28369,7 @@ export class GameCore {
       ctx.font = `900 ${Math.max(8, Math.min(sm.font(9.5, 8), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        isWinReview ? '本趟高光' : '本趟复盘',
+        isWinReview ? (isLv5Main ? '路线高光 · 抉择回响' : '本趟高光') : '本趟复盘',
         ccX + sm.s(12),
         ccY + sm.s(11)
       );
@@ -29524,8 +30050,12 @@ export class GameCore {
   }
 
   private isNeighborUnlocked(neighbor: NeighborProfile): boolean {
+    const unlockLv = Math.max(
+      CODEX_UNLOCK_LEVEL,
+      NEIGHBOR_UNLOCK_LEVEL[neighbor.id] ?? CODEX_UNLOCK_LEVEL
+    );
     return (
-      this.maxUnlockedLevel >= (NEIGHBOR_UNLOCK_LEVEL[neighbor.id] ?? 1) &&
+      this.maxUnlockedLevel >= unlockLv &&
       neighbor.deliveries >= CODEX_UNLOCK_DELIVERIES
     );
   }
@@ -29710,13 +30240,21 @@ export class GameCore {
           cl.cardW - cl.s(20)
         );
       } else {
+        const cardUnlockLv = Math.max(
+          CODEX_UNLOCK_LEVEL,
+          NEIGHBOR_UNLOCK_LEVEL[n.id] ?? CODEX_UNLOCK_LEVEL
+        );
+        const lockLabel =
+          this.maxUnlockedLevel < cardUnlockLv
+            ? `🔒 第 ${cardUnlockLv} 关开启解锁`
+            : `🔒 送达 ${n.deliveries}/${CODEX_UNLOCK_DELIVERIES} 单解锁 · 偏好 ${prefCfg?.prefLabel ?? n.favParcel}`;
         ctx.fillStyle = '#64748B';
         ctx.font = `bold ${cl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ResourceManager.drawText(
           ctx,
-          `🔒 送达 ${n.deliveries}/${CODEX_UNLOCK_DELIVERIES} 单解锁 · 偏好 ${prefCfg?.prefLabel ?? n.favParcel}`,
+          lockLabel,
           cx + cl.cardW * 0.5,
           cy + cl.cardH - cl.s(18),
           cl.cardW - cl.s(20)
@@ -29742,12 +30280,31 @@ export class GameCore {
       ResourceManager.drawText(ctx, `${sideLabel} · ${nb.landmarkLabel}`, bx + bw - cl.s(14), by + cl.s(20), bw * 0.38);
 
       if (!this.isNeighborUnlocked(nb)) {
+        const nbUnlockLv = Math.max(
+          CODEX_UNLOCK_LEVEL,
+          NEIGHBOR_UNLOCK_LEVEL[nb.id] ?? CODEX_UNLOCK_LEVEL
+        );
+        const lockedByLevel = this.maxUnlockedLevel < nbUnlockLv;
         ctx.textAlign = 'center';
         ctx.fillStyle = '#64748B';
         ctx.font = `bold ${cl.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, `🔒 再送 ${CODEX_UNLOCK_DELIVERIES - nb.deliveries} 单解锁街坊档案`, cl.cx, by + bh * 0.52);
+        ResourceManager.drawText(
+          ctx,
+          lockedByLevel
+            ? `🔒 第 ${nbUnlockLv} 关开启街坊档案`
+            : `🔒 再送 ${Math.max(1, CODEX_UNLOCK_DELIVERIES - nb.deliveries)} 单解锁街坊档案`,
+          cl.cx,
+          by + bh * 0.52
+        );
         ctx.font = `${cl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, '解锁后可查看熟悉度、满意度、特别需求与街坊故事', cl.cx, by + bh * 0.78);
+        ResourceManager.drawText(
+          ctx,
+          lockedByLevel
+            ? '前 4 关专注熟悉选货与装塔，第 5 关起解锁心头好与偏好'
+            : '解锁后可查看熟悉度、满意度、特别需求与街坊故事',
+          cl.cx,
+          by + bh * 0.78
+        );
         if (this.showMedalPanel) this.renderMedalCabinetModal(ctx, this.getLobbyLayout());
         return;
       }

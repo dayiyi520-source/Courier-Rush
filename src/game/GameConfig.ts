@@ -2328,13 +2328,13 @@ export interface LevelConfig {
 const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
   1: {
     level: 1,
-    name: '第 1 关 · 驿站首单',
-    subtitle: '挑货装箱 · 拿第一桶金',
+    name: '第 1 关 · 装不下舍谁',
+    subtitle: '3件货只装得下2件 · 学会取舍',
     isTutorial: true,
     district: 'starter_zone',
-    goalDeliveries: 1,
+    goalDeliveries: 2,
     blockedCellCount: 0,
-    shelfMix: ['normal', 'normal', 'fresh'],
+    shelfMix: ['fragile', 'normal', 'fan'],
     awkwardParcelRate: 0,
     forcedUrgencyOdds: { priority: 0, express: 0 },
     mechanics: {
@@ -2345,17 +2345,17 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       suddenEvent: false,
       pedals: false,
       horn: false,
-      gateMode: 'center',
+      gateMode: 'single',
       lifoTower: true,
     },
     traffic: {
-      spacingMult: 1.55,
+      spacingMult: 1.5,
       compositeChance: 0,
       weights: {
         pedestrian: 0.3,
         dog: 0.12,
-        speed_bump: 0.44,
-        puddle: 0.14,
+        speed_bump: 0.42,
+        puddle: 0.16,
         slow_cart: 0,
         cone: 0,
         gull: 0,
@@ -2370,33 +2370,33 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
     },
     suddenEvent: {
       enabled: false,
-      firstDelaySec: 8.5,
-      intervalSec: 17.5,
+      firstDelaySec: 9.0,
+      intervalSec: 18.0,
       warningSec: 1.35,
       baseReward: 40,
       allowedKinds: ['dropped_box', 'darting_pet'],
     },
     tutorialSteps: {
-      pickup: '第1关：点选 1 件包裹 → 点「扫码装车」',
-      packing: '第1关：点包裹，再点货架位置叠上去 → 出发派送',
-      driving: '第1关：左右滑动切一次道，驶入中间绿色门面送达',
+      pickup: '第1关：只能带 2 件！从 3 件里选 2 件，舍掉 1 件',
+      packing: '第1关：把 2 件包裹叠上货架 → 出发派送',
+      driving: '第1关：左右滑切换车道，驶入绿色门面送达 2 单',
     },
   },
   2: {
     level: 2,
-    name: '第 2 关 · 选货与顺路',
-    subtitle: '特性取舍 · 先送最上面',
+    name: '第 2 关 · 塔顶=第一站',
+    subtitle: '谁在塔顶谁先送 · 装塔顺序即路线',
     isTutorial: true,
     district: 'starter_zone',
     goalDeliveries: 2,
     blockedCellCount: 0,
-    shelfMix: ['normal', 'fresh', 'fragile', 'long'],
+    shelfMix: ['fresh', 'normal', 'fragile'],
     awkwardParcelRate: 0.15,
-    forcedUrgencyOdds: { priority: 0, express: 0 },
+    forcedUrgencyOdds: { priority: 0.45, express: 0.15 },
     mechanics: {
       towerPhysics: true,
-      strap: true,
-      urgency: false,
+      strap: false,
+      urgency: true,
       weather: false,
       suddenEvent: false,
       pedals: false,
@@ -2405,15 +2405,15 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       lifoTower: true,
     },
     traffic: {
-      spacingMult: 1.3,
-      compositeChance: 0.1,
+      spacingMult: 1.32,
+      compositeChance: 0.08,
       weights: {
-        pedestrian: 0.26,
-        dog: 0.2,
-        speed_bump: 0.22,
+        pedestrian: 0.28,
+        dog: 0.18,
+        speed_bump: 0.24,
         puddle: 0.16,
         slow_cart: 0,
-        cone: 0.16,
+        cone: 0.14,
         gull: 0,
         fish_cart: 0,
         luggage_cart: 0,
@@ -2426,33 +2426,33 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
     },
     suddenEvent: {
       enabled: false,
-      firstDelaySec: 7.5,
-      intervalSec: 14.0,
-      warningSec: 1.2,
+      firstDelaySec: 8.0,
+      intervalSec: 15.0,
+      warningSec: 1.25,
       baseReward: 45,
-      allowedKinds: ['dropped_box', 'darting_pet', 'temp_control'],
+      allowedKinds: ['dropped_box', 'darting_pet'],
     },
     tutorialSteps: {
-      pickup: '第2关：这次货塔会晃！先挑 2 件，最上面那件先送',
-      packing: '第2关：点右上「绑带」稳住货塔，再叠一件 → 出发',
-      driving: '第2关：货塔会晃，转弯慢一点，送达 2 单通关',
+      pickup: '第2关：挑 2 件！叠在最上面的会第1个送',
+      packing: '第2关：先放底件后送，再叠塔顶那件第1站先送',
+      driving: '第2关：按你叠的塔顶顺序送达 2 单，过弯别太急',
     },
   },
   3: {
     level: 3,
-    name: '第 3 关 · 头重脚轻',
-    subtitle: '重的放低 · 稳住货塔',
+    name: '第 3 关 · 3件叠高稳重心',
+    subtitle: '3件叠高易晃 · 重件放底稳塔 vs 放顶先卸',
     isTutorial: true,
-    district: 'old_street',
-    goalDeliveries: 2,
+    district: 'starter_zone',
+    goalDeliveries: 3,
     blockedCellCount: 0,
-    shelfMix: ['fan', 'normal'],
+    shelfMix: ['fan', 'fragile', 'fresh', 'normal'],
     awkwardParcelRate: 0,
-    forcedUrgencyOdds: { priority: 0, express: 0 },
+    forcedUrgencyOdds: { priority: 0.45, express: 0.2 },
     mechanics: {
       towerPhysics: true,
-      strap: true,
-      urgency: false,
+      strap: false,
+      urgency: true,
       weather: false,
       suddenEvent: false,
       pedals: false,
@@ -2461,15 +2461,15 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       lifoTower: true,
     },
     traffic: {
-      spacingMult: 1.35,
-      compositeChance: 0.08,
+      spacingMult: 1.32,
+      compositeChance: 0.1,
       weights: {
-        pedestrian: 0.24,
+        pedestrian: 0.26,
         dog: 0.16,
-        speed_bump: 0.24,
-        puddle: 0.18,
+        speed_bump: 0.26,
+        puddle: 0.16,
         slow_cart: 0,
-        cone: 0.18,
+        cone: 0.16,
         gull: 0,
         fish_cart: 0,
         luggage_cart: 0,
@@ -2489,28 +2489,28 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       allowedKinds: ['dropped_box', 'darting_pet'],
     },
     tutorialSteps: {
-      pickup: '第3关：电扇重、信件轻——重的放底层',
-      packing: '第3关：先把电扇放底层，再把信件叠上面',
-      driving: '第3关：过弯慢一点，别让货塔甩',
+      pickup: '第3关：从 4 件里挑 3 件！叠 3 件更容易头重脚轻',
+      packing: '第3关：把 3 件叠上货架，重件放底最稳，或放顶先卸轻车',
+      driving: '第3关：感受 3 层货塔重心，过弯慢切道送达 3 单',
     },
   },
   4: {
     level: 4,
-    name: '第 4 关 · 路边临时单',
-    subtitle: '双门 2 选 1 · 路上揽收',
+    name: '第 4 关 · 双门与防摔绑带',
+    subtitle: '塔顶两件变左右双门 · 首开「防摔绑带」稳塔',
     isTutorial: true,
-    district: 'old_street',
+    district: 'starter_zone',
     goalDeliveries: 2,
-    requireRoadPickup: true,
-    requiredRoadPickups: 1,
+    requireRoadPickup: false,
+    requiredRoadPickups: 0,
     blockedCellCount: 0,
-    shelfMix: ['normal', 'fresh', 'fragile', 'normal'],
+    shelfMix: ['fresh', 'fragile', 'normal', 'fan'],
     awkwardParcelRate: 0.2,
-    forcedUrgencyOdds: { priority: 0, express: 0 },
+    forcedUrgencyOdds: { priority: 0.4, express: 0.15 },
     mechanics: {
       towerPhysics: true,
       strap: true,
-      urgency: false,
+      urgency: true,
       weather: false,
       suddenEvent: false,
       pedals: false,
@@ -2519,15 +2519,15 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       lifoTower: true,
     },
     traffic: {
-      spacingMult: 1.2,
-      compositeChance: 0.18,
+      spacingMult: 1.24,
+      compositeChance: 0.15,
       weights: {
-        pedestrian: 0.26,
-        dog: 0.2,
-        speed_bump: 0.16,
+        pedestrian: 0.28,
+        dog: 0.18,
+        speed_bump: 0.2,
         puddle: 0.14,
-        slow_cart: 0.1,
-        cone: 0.14,
+        slow_cart: 0.08,
+        cone: 0.12,
         gull: 0,
         fish_cart: 0,
         luggage_cart: 0,
@@ -2535,21 +2535,21 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
         dock_worker: 0,
         station_crowd: 0,
       },
-      pickupIntervalSec: 8.5,
-      guaranteeFirstPickupSec: 3.4,
+      pickupIntervalSec: 0,
+      guaranteeFirstPickupSec: 0,
     },
     suddenEvent: {
       enabled: false,
-      firstDelaySec: 6.8,
-      intervalSec: 12.2,
-      warningSec: 1.12,
+      firstDelaySec: 7.5,
+      intervalSec: 13.5,
+      warningSec: 1.15,
       baseReward: 50,
-      allowedKinds: ['dropped_box', 'darting_pet', 'temp_control'],
+      allowedKinds: ['dropped_box', 'darting_pet'],
     },
     tutorialSteps: {
-      pickup: '第4关：挑 2 件；双门 2 选 1，路上还要接 1 个临时单',
-      packing: '第4关：把两单叠稳 → 出发',
-      driving: '第4关：左右门先送急的；路上接 1 个临时单',
+      pickup: '第4关：挑 2~3 件！这关双门 2 选 1，并首开「防摔绑带」',
+      packing: '第4关：塔顶两件出双门！货塔偏晃时点右上「绑带」稳塔',
+      driving: '第4关：看清左右双门先送急件！危急时可点左下「绑带」救急',
     },
   },
 };
@@ -2565,7 +2565,7 @@ interface LevelFocus {
   mechanics?: Partial<LevelMechanics>;
 }
 
-/** Every 5 levels after the four teaching levels introduces one new packing idea. */
+/** Every 3-5 levels after the starter district introduces fresh combinations or environment twists. */
 const LEVEL_FOCUS: LevelFocus[] = [
   {
     title: '易碎优先',
@@ -2573,22 +2573,21 @@ const LEVEL_FOCUS: LevelFocus[] = [
     mix: ['fragile', 'normal', 'fresh'],
     awkward: 0.5,
     blocked: 1,
-    // L5-L9 are about fragile packing, not an urgency flood.
-    urgency: { priority: 0.18, express: 0.04 },
+    urgency: { priority: 0.28, express: 0.1 },
     weights: { speed_bump: 0.3 },
   },
   {
     title: '冰鲜时效',
-    tip: '冰鲜先送，别绕路',
+    tip: '冰鲜先送，风扇贴靠可锁鲜',
     mix: ['fresh', 'fresh', 'normal', 'long'],
     awkward: 0.45,
     blocked: 2,
-    urgency: { priority: 0.35, express: 0.05 },
+    urgency: { priority: 0.35, express: 0.1 },
     weights: { puddle: 0.22 },
   },
   {
     title: '长件占位',
-    tip: '长件竖放，先算高度',
+    tip: '长件竖放或侧挂，留出稳底空间',
     mix: ['long', 'long', 'normal', 'fan'],
     awkward: 0.55,
     blocked: 2,
@@ -2596,7 +2595,7 @@ const LEVEL_FOCUS: LevelFocus[] = [
   },
   {
     title: '重心与急刹',
-    tip: '重的放低，急刹才稳',
+    tip: '重货沉底稳塔，或放塔顶先卸轻车',
     mix: ['fan', 'long', 'fragile', 'normal'],
     awkward: 0.5,
     blocked: 2,
@@ -2604,7 +2603,7 @@ const LEVEL_FOCUS: LevelFocus[] = [
   },
   {
     title: '双门抉择',
-    tip: '两扇门，先送急的',
+    tip: '两扇门同时到，按塔序与收益果断切道',
     mix: ['normal', 'fragile', 'fresh'],
     awkward: 0.45,
     blocked: 2,
@@ -2613,7 +2612,7 @@ const LEVEL_FOCUS: LevelFocus[] = [
   },
   {
     title: '雨路控速',
-    tip: '路滑，过弯减速',
+    tip: '雨天路滑，过弯放慢点稳住重心',
     mix: ['fresh', 'fragile', 'normal'],
     awkward: 0.5,
     blocked: 2,
@@ -2622,7 +2621,7 @@ const LEVEL_FOCUS: LevelFocus[] = [
   },
   {
     title: '车流穿插',
-    tip: '车流里别贪快',
+    tip: '慢车与行人变多，预留切道空间',
     mix: ['normal', 'long', 'fresh'],
     awkward: 0.5,
     blocked: 2,
@@ -2630,7 +2629,7 @@ const LEVEL_FOCUS: LevelFocus[] = [
   },
   {
     title: '空间巧叠',
-    tip: '巧用半格叠放与车头挂钩',
+    tip: '巧用半格叠放与挂钩，多带一单赚翻',
     mix: ['long', 'fan', 'fragile', 'normal'],
     awkward: 0.48,
     blocked: 2,
@@ -2638,7 +2637,7 @@ const LEVEL_FOCUS: LevelFocus[] = [
   },
   {
     title: '复合街区',
-    tip: '货多路杂，先保急单',
+    tip: '货多路杂，先保急件与高价外单',
     mix: ['fragile', 'fresh', 'long', 'fan'],
     awkward: 0.6,
     blocked: 3,
@@ -2647,7 +2646,7 @@ const LEVEL_FOCUS: LevelFocus[] = [
   },
   {
     title: '终极综合',
-    tip: '最后一程，全都要算',
+    tip: '高密度全要素路段，看准契约再出发',
     mix: ['fragile', 'fresh', 'long', 'fan'],
     awkward: 0.65,
     blocked: 3,
@@ -2659,63 +2658,100 @@ const LEVEL_FOCUS: LevelFocus[] = [
 
 export function getLevelFocus(level: number): LevelFocus | null {
   if (level < 5) return null;
-  // L5-L8: strictly one new core system per level after the 4 tutorial levels
+  // L5: Route Contract graduation test (2 contrasting contracts, zero extra road clutter)
   if (level === 5) {
     return {
-      title: '急件与易碎',
-      tip: '急件与易碎放塔顶，后装先送不超时',
-      mix: ['fragile', 'normal', 'fresh'],
-      awkward: 0.42,
+      title: '路线契约',
+      tip: '先选急送或重载契约，再按“塔顶先送”自主叠货',
+      mix: ['fragile', 'fresh', 'fan', 'normal'],
+      awkward: 0.35,
       blocked: 0,
-      urgency: { priority: 0.32, express: 0.08 },
-      weights: { speed_bump: 0.28 },
+      urgency: { priority: 0.3, express: 0.12 },
+      weights: { speed_bump: 0.26 },
     };
   }
+  // L6-L9: Pure application levels (zero new road/HUD systems; unlock 3rd Gold Detour contract at L6)
   if (level === 6) {
     return {
-      title: '雨路控速',
-      tip: '雨天路滑，过弯慢切稳住货塔重心',
-      mix: ['fresh', 'fragile', 'normal'],
-      awkward: 0.45,
+      title: '淘金外单',
+      tip: '解锁第3条淘金线！自由搭外单与同位街坊顺路连送',
+      mix: ['fresh', 'fragile', 'normal', 'long'],
+      awkward: 0.4,
       blocked: 0,
-      urgency: { priority: 0.25, express: 0.05 },
-      weights: { puddle: 0.3, cone: 0.22 },
-      mechanics: { weather: true },
+      urgency: { priority: 0.3, express: 0.12 },
+      weights: { puddle: 0.2, cone: 0.2 },
     };
   }
   if (level === 7) {
     return {
-      title: '路面突发',
-      tip: '冰鲜放顶先送，留心路上突发捡包与宠物',
-      mix: ['fresh', 'fresh', 'normal', 'long'],
+      title: '冰鲜混装',
+      tip: '无新机制！试着用风扇贴生鲜保鲜，或同色贴靠攒氮气',
+      mix: ['fresh', 'fan', 'normal', 'long'],
       awkward: 0.45,
       blocked: 1,
-      urgency: { priority: 0.32, express: 0.06 },
-      weights: { puddle: 0.22 },
-      mechanics: { suddenEvent: true },
+      urgency: { priority: 0.32, express: 0.12 },
+      weights: { puddle: 0.22, speed_bump: 0.24 },
     };
   }
   if (level === 8) {
     return {
-      title: '油门与喇叭',
-      tip: '长件竖放算高度，善用踏板控速与喇叭清道',
-      mix: ['long', 'long', 'normal', 'fan'],
+      title: '重锚稳塔',
+      tip: '无新机制！重货放底求稳还是放顶先卸，跑出你的流派',
+      mix: ['long', 'fan', 'fragile', 'normal'],
       awkward: 0.5,
       blocked: 1,
-      weights: { slow_cart: 0.26, pedestrian: 0.26, cone: 0.18 },
+      urgency: { priority: 0.3, express: 0.14 },
+      weights: { slow_cart: 0.2, pedestrian: 0.26, cone: 0.18 },
+    };
+  }
+  if (level === 9) {
+    return {
+      title: '驿站大考',
+      tip: '新手街区收官！综合运用选货、叠塔与路线契约通关',
+      mix: ['fragile', 'fresh', 'long', 'fan'],
+      awkward: 0.52,
+      blocked: 1,
+      urgency: { priority: 0.38, express: 0.16 },
+      weights: { speed_bump: 0.24, puddle: 0.18 },
+    };
+  }
+  // L10-L12 (Old Street District 2): introduce weather -> sudden events -> pedals & horn one at a time
+  if (level === 10) {
+    return {
+      title: '雨路控速',
+      tip: '清风老街开启雨天变化！路滑减速稳住货塔重心',
+      mix: ['fresh', 'fragile', 'normal', 'long'],
+      awkward: 0.48,
+      blocked: 1,
+      urgency: { priority: 0.32, express: 0.12 },
+      weights: { puddle: 0.3, cone: 0.22 },
+      mechanics: { weather: true },
+    };
+  }
+  if (level === 11) {
+    return {
+      title: '路面突发',
+      tip: '注意路上突发捡包与横穿萌宠，及时切道赚外快',
+      mix: ['fresh', 'normal', 'long', 'fragile'],
+      awkward: 0.5,
+      blocked: 2,
+      urgency: { priority: 0.34, express: 0.14 },
+      weights: { puddle: 0.22 },
+      mechanics: { suddenEvent: true },
+    };
+  }
+  if (level === 12) {
+    return {
+      title: '油门与喇叭',
+      tip: '解锁油门刹车与喇叭！慢车堵路按喇叭清道',
+      mix: ['long', 'fan', 'normal', 'fragile'],
+      awkward: 0.52,
+      blocked: 2,
+      weights: { slow_cart: 0.28, pedestrian: 0.26, cone: 0.18 },
       mechanics: { pedals: true, horn: true },
     };
   }
-  // L9-L12: showcase combinations
-  const EARLY: Record<number, number> = {
-    9: 4, // double gate
-    10: 3, // heavy / braking
-    11: 8, // composite
-    12: 9, // finale of the showcase
-  };
-  if (level <= 12) return LEVEL_FOCUS[EARLY[level]];
-  // After the showcase: one 3-level band per focus, so a mechanic is never
-  // repeated for five levels in a row.
+  // L13+: showcase combinations & terrain geometry
   const band = Math.floor((level - 13) / 3);
   return LEVEL_FOCUS[(8 + band) % LEVEL_FOCUS.length];
 }
@@ -2747,9 +2783,9 @@ export function getLevelConfig(level: number): LevelConfig {
   );
 
   const baseSpacingMult = Math.max(0.78, 1.2 - tier * 0.04);
-  // Lv.5-8 onboarding buffer: +18% station spacing & timer breathing room while learning 1 new mechanic per level
+  // Lv.5-9 breathing room so players enjoy applying the core loop without cramped gate spam
   const spacingMult =
-    lv >= 5 && lv <= 8 ? Number((baseSpacingMult * 1.18).toFixed(2)) : baseSpacingMult;
+    lv >= 5 && lv <= 9 ? Number((baseSpacingMult * 1.15).toFixed(2)) : baseSpacingMult;
   const compositeChance = Math.min(0.65, 0.2 + tier * 0.05);
   const pickupIntervalSec = Math.max(5.8, 9.5 - tier * 0.4);
 
@@ -2767,7 +2803,7 @@ export function getLevelConfig(level: number): LevelConfig {
       : { pedestrian: 0.3, dog: 0.15, speed_bump: 0.25, puddle: 0.15, slow_cart: 0.05, cone: 0.1, gull: 0, fish_cart: 0, luggage_cart: 0, train: 0, dock_worker: 0, station_crowd: 0 };
 
   const goalDeliveries =
-    lv <= 6 ? 2 : lv <= 11 ? 3 : lv <= 16 ? 4 : lv <= 21 ? 5 : 6;
+    lv <= 5 ? 2 : lv <= 11 ? 3 : lv <= 16 ? 4 : lv <= 21 ? 5 : 6;
   const districtNames = DISTRICT_THEMES[district].name;
   const focus = getLevelFocus(lv);
   const weights = focus?.weights
@@ -2777,26 +2813,26 @@ export function getLevelConfig(level: number): LevelConfig {
     towerPhysics: true,
     strap: true,
     urgency: lv >= 5,
-    weather: lv >= 6,
-    suddenEvent: lv >= 7,
-    pedals: lv >= 8,
-    horn: lv >= 8,
+    weather: lv >= 10,
+    suddenEvent: lv >= 11,
+    pedals: lv >= 12,
+    horn: lv >= 12,
     gateMode: 'pair',
     lifoTower: true,
   };
   const mechanics: LevelMechanics = { ...baseMechanics, ...(focus?.mechanics ?? {}) };
 
-  // Cargo-geometry light terrain checks: introduce at Lv.9+ after core mechanics (Lv.5-8) are mastered.
+  // Cargo-geometry light terrain checks: introduce in District 2 mid-late (Lv.13+) after core & road systems are familiar.
   let terrain: LevelTerrainProfile | undefined;
-  if (lv >= 9) {
+  if (lv >= 13) {
     let kinds: LightTerrainKind[] = ['narrow_alley'];
     const clearanceHeight = 4;
-    if (lv === 10) {
+    if (lv === 13) {
       kinds = ['narrow_alley'];
-    } else if (lv === 9 || lv === 12) {
-      kinds = ['height_bar', 'narrow_alley'];
-    } else if (lv === 11) {
+    } else if (lv === 14) {
       kinds = ['height_bar'];
+    } else if (lv === 15) {
+      kinds = ['height_bar', 'narrow_alley'];
     } else if (district === 'old_street') {
       kinds = tier % 3 === 2 ? ['height_bar', 'narrow_alley'] : ['narrow_alley'];
     } else if (district === 'cbd_night') {
@@ -2831,19 +2867,13 @@ export function getLevelConfig(level: number): LevelConfig {
 
   return {
     level: lv,
-    name:
-      lv === 4
-        ? '第 4 关 · 头重脚轻'
-        : focus
-          ? `第 ${lv} 关 · ${focus.title}`
-          : `第 ${lv} 关 · ${districtNames}挑战`,
-    subtitle:
-      lv === 4
-        ? '装车重心 · 急刹会晃'
-        : focus
-          ? `${DISTRICT_THEMES[district].badgeText} · 目标 ${goalDeliveries} 单 · ${focus.tip}`
-          : `${DISTRICT_THEMES[district].badgeText} · 目标 ${goalDeliveries} 单`,
-    isTutorial: lv <= 3,
+    name: focus
+      ? `第 ${lv} 关 · ${focus.title}`
+      : `第 ${lv} 关 · ${districtNames}挑战`,
+    subtitle: focus
+      ? `${DISTRICT_THEMES[district].badgeText} · 目标 ${goalDeliveries} 单 · ${focus.tip}`
+      : `${DISTRICT_THEMES[district].badgeText} · 目标 ${goalDeliveries} 单`,
+    isTutorial: lv <= 4,
     district,
     goalDeliveries,
     blockedCellCount: lv <= 6 ? 0 : (focus?.blocked ?? blockedCellCount),
@@ -2858,7 +2888,7 @@ export function getLevelConfig(level: number): LevelConfig {
       guaranteeFirstPickupSec: 4.5,
     },
     suddenEvent: {
-      enabled: lv >= 7,
+      enabled: lv >= 11,
       firstDelaySec: Math.max(4.0, 6.5 - tier * 0.3),
       intervalSec: Math.max(6.5, 11.0 - tier * 0.5),
       warningSec: Math.max(0.8, 1.1 - tier * 0.03),

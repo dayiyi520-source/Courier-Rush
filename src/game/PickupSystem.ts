@@ -438,9 +438,9 @@ export class PickupSystem {
     if (picked.length === 0) {
       status = 'empty';
       statusLabel = '请挑选包裹';
-    } else if (loadRatio > 1.05) {
+    } else if (loadRatio > 1.0) {
       status = 'overload';
-      statusLabel = '超容预警';
+      statusLabel = '超容请减件';
     } else if (loadRatio >= 0.82) {
       status = 'tight';
       statusLabel = '高塔紧凑';

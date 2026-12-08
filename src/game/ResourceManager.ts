@@ -5041,6 +5041,8 @@ export class ResourceManager {
     '🚪': 'door', '✨': 'sparkle', '🎉': 'sparkle', '💥': 'sparkle', '♥': 'heart',
     '🛡': 'shield', '🪢': 'hook', '💪': 'shield', '🎂': 'cake', '🧋': 'cup',
     '🏮': 'lantern', '🎓': 'star', '🐱': 'cat', '🐶': 'dog', '🐾': 'paw',
+    '🔗': 'link', '🚚': 'truck', '🚜': 'truck', '⚖': 'balance', '🚀': 'bolt',
+    '🪶': 'sparkle', '🚧': 'warning', '🧱': 'box',
   };
 
   private static readonly EMOJI_RE =
@@ -5436,6 +5438,37 @@ export class ResourceManager {
         ctx.quadraticCurveTo(0.6, 0.85, 0, 1);
         ctx.quadraticCurveTo(-0.6, 0.85, -0.75, 0.3); ctx.lineTo(-0.85, -0.65);
         ctx.closePath(); fill('#60A5FA');
+        break;
+      case 'link': {
+        ctx.rotate(-Math.PI / 4);
+        const drawRing = (ox: number) => {
+          path();
+          ctx.roundRect(ox - 0.56, -0.34, 1.12, 0.68, 0.34);
+          ctx.strokeStyle = ink;
+          ctx.lineWidth = 0.34;
+          ctx.stroke();
+          ctx.strokeStyle = '#EDE9FE';
+          ctx.lineWidth = 0.16;
+          ctx.stroke();
+        };
+        drawRing(-0.34);
+        drawRing(0.34);
+        break;
+      }
+      case 'truck':
+        path(); ctx.roundRect(-0.95, -0.58, 1.2, 0.96, 0.14); fill('#FFFDF5');
+        path(); ctx.roundRect(0.2, -0.32, 0.72, 0.7, 0.14); fill(gold);
+        ctx.fillStyle = blue; ctx.fillRect(0.36, -0.2, 0.4, 0.26);
+        path(); ctx.arc(-0.48, 0.52, 0.26, 0, Math.PI * 2); fill('#2B2B2B');
+        path(); ctx.arc(0.54, 0.52, 0.26, 0, Math.PI * 2); fill('#2B2B2B');
+        break;
+      case 'balance':
+        path(); ctx.moveTo(0, -0.75); ctx.lineTo(0, 0.75);
+        ctx.moveTo(-0.48, 0.75); ctx.lineTo(0.48, 0.75);
+        ctx.moveTo(-0.82, -0.45); ctx.lineTo(0.82, -0.45);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.18; ctx.stroke();
+        path(); ctx.arc(-0.72, 0.08, 0.28, 0, Math.PI); fill(gold);
+        path(); ctx.arc(0.72, 0.08, 0.28, 0, Math.PI); fill(gold);
         break;
       case 'cake':
         path(); ctx.roundRect(-0.85, 0.05, 1.7, 0.8, 0.1); fill('#F9B6C4');

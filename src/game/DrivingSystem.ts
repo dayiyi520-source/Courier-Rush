@@ -222,6 +222,8 @@ export class DrivingSystem {
   public getGateReady: (() => boolean) | null = null;
   /** L1 centre gate -> L2 one side gate -> L3+ left/right choice. */
   public gateMode: 'center' | 'single' | 'pair' = 'pair';
+  /** Scales gap between delivery gates (< 1 makes early tutorial runs snappier). */
+  public gateGapScale: number = 1.0;
   public leanAngle: number = 0;
   public swayOffset: number = 0;
   private swayVel: number = 0;
@@ -617,7 +619,7 @@ export class DrivingSystem {
   /** Called by GameCore after a delivery: clears the choice banner and gives the doorstep beat air. */
   public notifyDelivered(): void {
     this.gateBanner = null;
-    this.spawnTimer = Math.max(this.spawnTimer, 3.2);
+    this.spawnTimer = Math.max(this.spawnTimer, 3.2 * this.gateGapScale);
   }
 
   /** Customer gave up: remove that door (and its banner side) from the street. */
@@ -903,7 +905,7 @@ export class DrivingSystem {
     // Spawn a route-choice gate pair (two doors, or one when only one order is left).
     this.spawnTimer -= dt * (this.speed / cfg.cruiseSpeed);
     if (this.spawnTimer <= 0) {
-      this.spawnTimer = cfg.spawnInterval * (2.1 + Math.random() * 0.75);
+      this.spawnTimer = cfg.spawnInterval * (2.1 + Math.random() * 0.75) * this.gateGapScale;
       this.spawnGatePair();
     }
 

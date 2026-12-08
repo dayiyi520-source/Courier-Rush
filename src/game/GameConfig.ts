@@ -99,7 +99,7 @@ export interface BoxUpgrade {
 
 export const BOX_UPGRADES: BoxUpgrade[] = [
   { id: 'b0', name: '标准货架 (2宽×5高)', sideSlots: 0, cols: 2, rows: 5, towerWidth: 2, towerHeight: 5, price: 0, desc: '标准两宽五高基础金属货架，\n底盘扎实适合练习重件打底。' },
-  { id: 'b1', name: '加高货架 (2宽×6高)', sideSlots: 0, cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 300, desc: '货塔容积高度上限提升至六格，\n每趟可多叠一件长件或两小件。' },
+  { id: 'b1', name: '加高货架 (2宽×6高)', sideSlots: 0, cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 180, desc: '货塔容积高度上限提升至六格，\n每趟可多叠一件长件或两小件。' },
   { id: 'b2', name: '宽体货架 (3宽×6高)', sideSlots: 1, cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 800, desc: '底盘拓宽至三格并配一处侧挂，\n可外挂吉他长件大幅提升容积。' },
   { id: 'b3', name: '单王巨无霸 (3宽×7高)', sideSlots: 1, cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1800, desc: '三宽七高满配旗舰级载货框架，\n自带侧挂位轻松装下爆单大件。' },
 ];
@@ -128,13 +128,13 @@ export interface VehicleUpgrade {
 }
 
 export const VEHICLE_UPGRADES: VehicleUpgrade[] = [
-  { id: 'v0', name: '老街小黄驴', speedMult: 1.0, color: '#FFE833', accentColor: '#FF6B1A', price: 0, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 1, desc: '亮黄经典款老街主力配送电驴，\n车身轻巧走街串巷最灵动醒目。' },
-  { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356' , price: 350, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 0.95, desc: '轻量化车架令巡航极速提升12%，\n窄巷转向绕障更加丝滑跟手。' },
-  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 900, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.95, windVulnerability: 0.9, desc: '双弹簧液压减震配24%极速加成，\n车头新增1个挂钩可挂奶茶小件。' },
-  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1800, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.92, windVulnerability: 0.85, desc: '大功率电机带来38%极速与抗风，\n配1个车头挂钩抢单快人一步。' },
-  { id: 'v4', name: '老街三轮车', speedMult: 0.9, color: '#8BAE7A', accentColor: '#4F6B43', price: 2400, frontSlots: 0, bedCapacity: 1, vehicleClass: 'trike', turnRadiusMult: 1.25, windVulnerability: 0.7, desc: '后置1个加固车斗专放风扇重件，\n虽转向略慢但迎风抗晃极稳当。' },
-  { id: 'v6', name: '十五街坊·联名款', speedMult: 1.5, color: '#F5C542', accentColor: '#B91C1C', price: 0, frontSlots: 2, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.9, windVulnerability: 0.8, requiredFiveHearts: 15, desc: '极速×1.5配双车头挂钩与抗风架，\n全街坊联名打造传奇旗舰座驾。' },
-  { id: 'v5', name: '微型小货车', speedMult: 0.82, color: '#C9A227', accentColor: '#7A5C12', price: 3600, frontSlots: 0, bedCapacity: 2, vehicleClass: 'truck', turnRadiusMult: 1.45, windVulnerability: 0.6, desc: '后置2个宽敞车斗可装双份大件，\n抗风防晃容错极高适合稳扎稳打。' },
+  { id: 'v0', name: '老街小黄驴', speedMult: 1.0, color: '#FFE833', accentColor: '#FF6B1A', price: 0, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 1, desc: '亮黄经典电驴 · 专精【灵巧穿巷】，\n穿窄巷与极限闪避享25%绩效加赏。' },
+  { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356' , price: 240, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 0.95, desc: '巡航极速+12% · 专精【灵巧穿巷】，\n窄巷飞驰与极限闪避享25%绩效加赏。' },
+  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 900, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.95, windVulnerability: 0.9, desc: '极速+24%配1车头挂钩 ·【灵巧穿巷】，\n外挂奶茶不占塔高，闪避穿巷加赏。' },
+  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1800, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.92, windVulnerability: 0.85, desc: '极速+38%配1车头挂钩 ·【灵巧穿巷】，\n急送抢单王牌，穿巷闪避收益拉满。' },
+  { id: 'v4', name: '老街三轮车', speedMult: 0.9, color: '#8BAE7A', accentColor: '#4F6B43', price: 2400, frontSlots: 0, bedCapacity: 1, vehicleClass: 'trike', turnRadiusMult: 1.25, windVulnerability: 0.7, desc: '后置1加固车斗 · 专精【稳斗护航】，\n过坎颠簸免扣易碎耐久，绕行也免伤。' },
+  { id: 'v6', name: '十五街坊·联名款', speedMult: 1.5, color: '#F5C542', accentColor: '#B91C1C', price: 0, frontSlots: 2, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.9, windVulnerability: 0.8, requiredFiveHearts: 15, desc: '极速×1.5配双车头挂钩 ·【灵巧穿巷】，\n全街坊联名打造传奇旗舰电驴座驾。' },
+  { id: 'v5', name: '微型小货车', speedMult: 0.82, color: '#C9A227', accentColor: '#7A5C12', price: 3600, frontSlots: 0, bedCapacity: 2, vehicleClass: 'truck', turnRadiusMult: 1.45, windVulnerability: 0.6, desc: '后置2宽敞车斗 · 专精【重装底盘】，\n自带压路碾飞轻障，大件压舱过限高。' },
 ];
 
 export type MountSlotId = 'front_hook' | 'side_left' | 'side_right' | 'bed';
@@ -1384,7 +1384,7 @@ export interface AccessoryUpgrade {
 
 export const ACCESSORY_UPGRADES: AccessoryUpgrade[] = [
   { id: 'a0', name: '基础帆布袋', freshBonusSec: 0, fragileExtraDurability: 0, hornCooldown: 1.2, price: 0, desc: '标准耐磨帆布配送袋基础配置，\n车载喇叭鸣笛冷却时间为1.2秒。' },
-  { id: 'a1', name: '冰袋保温层', freshBonusSec: 6, fragileExtraDurability: 0, hornCooldown: 1.2 , price: 350, desc: '内嵌加厚蓄冷冰袋锁住冷链温度，\n生鲜与冰饮保鲜倒计时额外+6秒。' },
+  { id: 'a1', name: '冰袋保温层', freshBonusSec: 6, fragileExtraDurability: 0, hornCooldown: 1.2 , price: 160, desc: '内嵌加厚蓄冷冰袋锁住冷链温度，\n生鲜与冰饮保鲜倒计时额外+6秒。' },
   { id: 'a2', name: '气泡防撞垫', freshBonusSec: 6, fragileExtraDurability: 1, hornCooldown: 1.0 , price: 900, desc: '生鲜保鲜+6秒且易碎品耐久+1，\n改装清脆喇叭令鸣笛冷却缩至1秒。' },
   { id: 'a3', name: '单王全能套装', freshBonusSec: 10, fragileExtraDurability: 1, hornCooldown: 0.8 , price: 1800, desc: '生鲜保鲜+10秒且易碎品耐久+1，\n高频气动喇叭鸣笛冷却仅需0.8秒。' },
   {
@@ -3330,7 +3330,7 @@ export function getLevelFocus(level: number): LevelFocus | null {
   if (level === 6) {
     return {
       title: '淘金外单',
-      tip: '解锁第3条淘金线！自由搭外单与同位街坊顺路连送',
+      tip: '解锁淘金线与路边顺路抢单！自由搭外单与同站连送冲高薪',
       mix: ['fresh', 'fragile', 'normal', 'long'],
       awkward: 0.4,
       blocked: 0,
@@ -3341,7 +3341,7 @@ export function getLevelFocus(level: number): LevelFocus | null {
   if (level === 7) {
     return {
       title: '冰鲜混装',
-      tip: '无新机制！试着用风扇贴生鲜保鲜，或同色贴靠攒氮气',
+      tip: '无新机制！练手冰鲜混装与加固格，重件压底稳重心、生鲜放顶先送',
       mix: ['fresh', 'fan', 'normal', 'long'],
       awkward: 0.45,
       blocked: 1,
@@ -3362,8 +3362,8 @@ export function getLevelFocus(level: number): LevelFocus | null {
   }
   if (level === 9) {
     return {
-      title: '驿站大考',
-      tip: '新手街区收官！综合运用选货、叠塔与路线契约通关',
+      title: '货品联动·启',
+      tip: '新手收官！首开「同站联单」与「同色氮气」，贴靠叠放赚高薪',
       mix: ['fragile', 'fresh', 'long', 'fan'],
       awkward: 0.52,
       blocked: 1,
@@ -3374,8 +3374,8 @@ export function getLevelFocus(level: number): LevelFocus | null {
   // L10-L12 (Old Street District 2): introduce weather -> sudden events -> pedals & horn one at a time
   if (level === 10) {
     return {
-      title: '雨路控速',
-      tip: '清风老街开启雨天变化！路滑减速稳住货塔重心',
+      title: '雨路与风冷',
+      tip: '开启雨天与进阶联动：电扇贴生鲜「风冷保鲜」，普通件垫易碎「缓冲护脆」',
       mix: ['fresh', 'fragile', 'normal', 'long'],
       awkward: 0.48,
       blocked: 1,
@@ -3386,8 +3386,8 @@ export function getLevelFocus(level: number): LevelFocus | null {
   }
   if (level === 11) {
     return {
-      title: '路面突发',
-      tip: '注意路上突发捡包与横穿萌宠，及时切道赚外快',
+      title: '突发与流派',
+      tip: '开启路面突发与高阶配装：左右「对称配平」与低重「重装压路」',
       mix: ['fresh', 'normal', 'long', 'fragile'],
       awkward: 0.5,
       blocked: 2,
@@ -3447,7 +3447,7 @@ export function getLevelConfig(level: number): LevelConfig {
     lv <= 9
       ? Number((0.14 + (lv - 5) * 0.04).toFixed(2))
       : Math.min(0.62, Number((0.3 + Math.min(0.32, (lv - 10) * 0.018)).toFixed(2)));
-  const pickupIntervalSec = Math.max(5.8, 9.5 - tier * 0.4);
+  const pickupIntervalSec = lv <= 5 ? 0 : Math.max(5.8, 9.5 - tier * 0.4);
 
   const districtWeights: Record<ObstacleHazardKind, number> =
     district === 'cyber_city'
@@ -3545,7 +3545,7 @@ export function getLevelConfig(level: number): LevelConfig {
       compositeChance,
       weights,
       pickupIntervalSec,
-      guaranteeFirstPickupSec: 4.5,
+      guaranteeFirstPickupSec: lv <= 5 ? 0 : 4.5,
     },
     suddenEvent: {
       enabled: lv >= 11,

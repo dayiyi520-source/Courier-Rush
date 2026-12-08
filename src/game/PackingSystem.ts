@@ -540,6 +540,8 @@ export class PackingSystem {
   /** Side-view tower capacity (Option A packing). */
   public towerWidth: number = 2;
   public towerHeightLimit: number = 5;
+  /** Progressive synergy unlock stage (0: Lv.1-8 off; 1: Lv.9 bundle+color; 2: Lv.10 +cold+cushion; 3: Lv.11+ all). */
+  public synergyStage: number = 3;
 
   public init(cols: number, rows: number, freshBonusSec: number, fragileExtraDurability: number): void {
     this.cols = cols;
@@ -1036,40 +1038,71 @@ export class PackingSystem {
    */
   public evaluatePostFirstStopEvolution(
     chassisMass: number = 1.35,
-    strapBound: boolean = false
+    strapBound: boolean = false,
+    lifoTower: boolean = false
   ): PostStopEvolution | null {
     const totalLoaded = this.placed.length + this.mounts.length;
     if (totalLoaded < 2) return null;
 
-    let minStop = Infinity;
-    for (const item of this.placed) {
-      if (item.parcel.orderRole !== 'bonus' && item.parcel.stopOrder && item.parcel.stopOrder < minStop) {
-        minStop = item.parcel.stopOrder;
-      }
-    }
-    for (const m of this.mounts) {
-      if (m.parcel.orderRole !== 'bonus' && m.parcel.stopOrder && m.parcel.stopOrder < minStop) {
-        minStop = m.parcel.stopOrder;
-      }
-    }
-    if (!Number.isFinite(minStop)) return null;
-
-    const isRemoved = (p: ParcelInstance): boolean => p.orderRole !== 'bonus' && p.stopOrder === minStop;
+    let minStop = 1;
     const removedParcelIds: string[] = [];
     const remainingPlacedRaw: { parcel: ParcelInstance; x: number; y: number }[] = [];
-    for (const item of this.placed) {
-      if (isRemoved(item.parcel)) {
-        removedParcelIds.push(item.parcel.id);
-      } else {
-        remainingPlacedRaw.push({ parcel: item.parcel, x: item.x ?? 0, y: item.y ?? 0 });
-      }
-    }
     const remainingMounts: { parcel: ParcelInstance; kind: MountSlotId; slotId?: string }[] = [];
-    for (const m of this.mounts) {
-      if (isRemoved(m.parcel)) {
-        removedParcelIds.push(m.parcel.id);
-      } else {
-        remainingMounts.push({ parcel: m.parcel, kind: m.kind, slotId: m.slotId });
+
+    if (lifoTower) {
+      // LIFO mode delivers parcels strictly top-of-tower first (①先送), one parcel at a time.
+      const lifoOrdered = [...this.placed].sort((a, b) => {
+        const ta = (a.y ?? 0) + a.parcel.h;
+        const tb = (b.y ?? 0) + b.parcel.h;
+        if (tb !== ta) return tb - ta;
+        if ((b.y ?? 0) !== (a.y ?? 0)) return (b.y ?? 0) - (a.y ?? 0);
+        return (b.x ?? 0) - (a.x ?? 0);
+      });
+      const firstId = lifoOrdered[0]?.parcel.id ?? this.mounts[0]?.parcel.id;
+      if (!firstId) return null;
+      minStop = 1;
+      for (const item of this.placed) {
+        if (item.parcel.id === firstId) {
+          removedParcelIds.push(item.parcel.id);
+        } else {
+          remainingPlacedRaw.push({ parcel: item.parcel, x: item.x ?? 0, y: item.y ?? 0 });
+        }
+      }
+      for (const m of this.mounts) {
+        if (m.parcel.id === firstId) {
+          removedParcelIds.push(m.parcel.id);
+        } else {
+          remainingMounts.push({ parcel: m.parcel, kind: m.kind, slotId: m.slotId });
+        }
+      }
+    } else {
+      minStop = Infinity;
+      for (const item of this.placed) {
+        if (item.parcel.orderRole !== 'bonus' && item.parcel.stopOrder && item.parcel.stopOrder < minStop) {
+          minStop = item.parcel.stopOrder;
+        }
+      }
+      for (const m of this.mounts) {
+        if (m.parcel.orderRole !== 'bonus' && m.parcel.stopOrder && m.parcel.stopOrder < minStop) {
+          minStop = m.parcel.stopOrder;
+        }
+      }
+      if (!Number.isFinite(minStop)) return null;
+
+      const isRemoved = (p: ParcelInstance): boolean => p.orderRole !== 'bonus' && p.stopOrder === minStop;
+      for (const item of this.placed) {
+        if (isRemoved(item.parcel)) {
+          removedParcelIds.push(item.parcel.id);
+        } else {
+          remainingPlacedRaw.push({ parcel: item.parcel, x: item.x ?? 0, y: item.y ?? 0 });
+        }
+      }
+      for (const m of this.mounts) {
+        if (isRemoved(m.parcel)) {
+          removedParcelIds.push(m.parcel.id);
+        } else {
+          remainingMounts.push({ parcel: m.parcel, kind: m.kind, slotId: m.slotId });
+        }
       }
     }
 
@@ -1865,7 +1898,11 @@ export class PackingSystem {
 
   /** Evaluates strategic packing quality: spatial synergy, fragile safety, buried urgent LIFO risks, and vertical/lateral CoM. */
   public getTowerStrategyAnalysis(): TowerStrategyAnalysis {
-    const synergyConnections = this.getTowerSynergyConnections();
+    const allowStage1 = this.synergyStage >= 1;
+    const allowStage2 = this.synergyStage >= 2;
+    const allowStage3 = this.synergyStage >= 3;
+
+    const synergyConnections = allowStage1 ? this.getTowerSynergyConnections() : [];
     const synergyPairs = synergyConnections.length;
     const synergyIdSet = new Set<string>();
     for (const conn of synergyConnections) {
@@ -2006,42 +2043,44 @@ export class PackingSystem {
       this.placed.some((p) => !!p.parcel.stopOrder) || this.mounts.some((m) => !!m.parcel.stopOrder);
     const topDownOrderBonus = loadedCount >= 2 && hasStopOrders && buriedStopOrderIds.length === 0;
 
-    // Build Synergy #1: ❄️ 风冷保鲜 (Fan adjacent to Fresh on tower, OR Fan in bed cooling base-level Fresh)
+    // Build Synergy #1: ❄️ 风冷保鲜 (unlocks at Stage 2 / Lv.10)
     const fanColdChainSet = new Set<string>();
-    const hasBedFan = this.mounts.some((m) => m.kind === 'bed' && m.parcel.type === 'fan');
-    for (let i = 0; i < this.placed.length; i++) {
-      const a = this.placed[i];
-      if (a.parcel.type !== 'fresh') continue;
-      if (hasBedFan && (a.y ?? 0) <= 1.01) {
-        fanColdChainSet.add(a.parcel.id);
-        continue;
-      }
-      const ax = a.x ?? 0;
-      const ay = a.y ?? 0;
-      const ax1 = ax - a.parcel.w / 2;
-      const ax2 = ax + a.parcel.w / 2;
-      const ay1 = ay;
-      const ay2 = ay + a.parcel.h;
-      for (let j = 0; j < this.placed.length; j++) {
-        if (i === j) continue;
-        const b = this.placed[j];
-        if (b.parcel.type !== 'fan') continue;
-        const bx = b.x ?? 0;
-        const by = b.y ?? 0;
-        const bx1 = bx - b.parcel.w / 2;
-        const bx2 = bx + b.parcel.w / 2;
-        const by1 = by;
-        const by2 = by + b.parcel.h;
-        const touchH =
-          (Math.abs(ax2 - bx1) < 0.01 || Math.abs(bx2 - ax1) < 0.01) &&
-          Math.min(ay2, by2) - Math.max(ay1, by1) >= 0.45;
-        const touchV =
-          (Math.abs(ay2 - by1) < 0.01 || Math.abs(by2 - ay1) < 0.01) &&
-          Math.min(ax2, bx2) - Math.max(ax1, bx1) >= 0.45;
-        if (touchH || touchV) {
+    if (allowStage2) {
+      const hasBedFan = this.mounts.some((m) => m.kind === 'bed' && m.parcel.type === 'fan');
+      for (let i = 0; i < this.placed.length; i++) {
+        const a = this.placed[i];
+        if (a.parcel.type !== 'fresh') continue;
+        if (hasBedFan && (a.y ?? 0) <= 1.01) {
           fanColdChainSet.add(a.parcel.id);
-          fanColdChainSet.add(b.parcel.id);
-          break;
+          continue;
+        }
+        const ax = a.x ?? 0;
+        const ay = a.y ?? 0;
+        const ax1 = ax - a.parcel.w / 2;
+        const ax2 = ax + a.parcel.w / 2;
+        const ay1 = ay;
+        const ay2 = ay + a.parcel.h;
+        for (let j = 0; j < this.placed.length; j++) {
+          if (i === j) continue;
+          const b = this.placed[j];
+          if (b.parcel.type !== 'fan') continue;
+          const bx = b.x ?? 0;
+          const by = b.y ?? 0;
+          const bx1 = bx - b.parcel.w / 2;
+          const bx2 = bx + b.parcel.w / 2;
+          const by1 = by;
+          const by2 = by + b.parcel.h;
+          const touchH =
+            (Math.abs(ax2 - bx1) < 0.01 || Math.abs(bx2 - ax1) < 0.01) &&
+            Math.min(ay2, by2) - Math.max(ay1, by1) >= 0.45;
+          const touchV =
+            (Math.abs(ay2 - by1) < 0.01 || Math.abs(by2 - ay1) < 0.01) &&
+            Math.min(ax2, bx2) - Math.max(ax1, bx1) >= 0.45;
+          if (touchH || touchV) {
+            fanColdChainSet.add(a.parcel.id);
+            fanColdChainSet.add(b.parcel.id);
+            break;
+          }
         }
       }
     }
@@ -2062,56 +2101,37 @@ export class PackingSystem {
     const cushionPadSet = new Set<string>();
     const cushionLinks: { aId: string; bId: string; cx1: number; cy1: number; cx2: number; cy2: number }[] = [];
 
-    for (let i = 0; i < this.placed.length; i++) {
-      const a = this.placed[i];
-      const ax = a.x ?? 0;
-      const ay = a.y ?? 0;
-      const ax1 = ax - a.parcel.w / 2;
-      const ax2 = ax + a.parcel.w / 2;
-      const ay1 = ay;
-      const ay2 = ay + a.parcel.h;
-      const aRec = getRecipientKey(a.parcel);
-      for (let j = i + 1; j < this.placed.length; j++) {
-        const b = this.placed[j];
-        const bx = b.x ?? 0;
-        const by = b.y ?? 0;
-        const bx1 = bx - b.parcel.w / 2;
-        const bx2 = bx + b.parcel.w / 2;
-        const by1 = by;
-        const by2 = by + b.parcel.h;
-        const touchH =
-          (Math.abs(ax2 - bx1) < 0.01 || Math.abs(bx2 - ax1) < 0.01) &&
-          Math.min(ay2, by2) - Math.max(ay1, by1) >= 0.45;
-        const touchV =
-          (Math.abs(ay2 - by1) < 0.01 || Math.abs(by2 - ay1) < 0.01) &&
-          Math.min(ax2, bx2) - Math.max(ax1, bx1) >= 0.45;
-        if (!touchH && !touchV) continue;
+    if (allowStage1) {
+      for (let i = 0; i < this.placed.length; i++) {
+        const a = this.placed[i];
+        const ax = a.x ?? 0;
+        const ay = a.y ?? 0;
+        const ax1 = ax - a.parcel.w / 2;
+        const ax2 = ax + a.parcel.w / 2;
+        const ay1 = ay;
+        const ay2 = ay + a.parcel.h;
+        const aRec = getRecipientKey(a.parcel);
+        for (let j = i + 1; j < this.placed.length; j++) {
+          const b = this.placed[j];
+          const bx = b.x ?? 0;
+          const by = b.y ?? 0;
+          const bx1 = bx - b.parcel.w / 2;
+          const bx2 = bx + b.parcel.w / 2;
+          const by1 = by;
+          const by2 = by + b.parcel.h;
+          const touchH =
+            (Math.abs(ax2 - bx1) < 0.01 || Math.abs(bx2 - ax1) < 0.01) &&
+            Math.min(ay2, by2) - Math.max(ay1, by1) >= 0.45;
+          const touchV =
+            (Math.abs(ay2 - by1) < 0.01 || Math.abs(by2 - ay1) < 0.01) &&
+            Math.min(ax2, bx2) - Math.max(ax1, bx1) >= 0.45;
+          if (!touchH && !touchV) continue;
 
-        const bRec = getRecipientKey(b.parcel);
-        if (aRec && bRec && aRec === bRec) {
-          sameStopBundleSet.add(a.parcel.id);
-          sameStopBundleSet.add(b.parcel.id);
-          sameStopBundleLinks.push({
-            aId: a.parcel.id,
-            bId: b.parcel.id,
-            cx1: ax,
-            cy1: ay + a.parcel.h * 0.5,
-            cx2: bx,
-            cy2: by + b.parcel.h * 0.5,
-          });
-        }
-
-        // Cushion check: normal parcel directly below or beside a fragile parcel (never crushing it from above)
-        const aIsNormal = a.parcel.type === 'normal';
-        const bIsNormal = b.parcel.type === 'normal';
-        const aIsFragile = a.parcel.type === 'fragile';
-        const bIsFragile = b.parcel.type === 'fragile';
-        if (aIsFragile && bIsNormal) {
-          const bBelowA = Math.abs(by2 - ay1) < 0.01 && Math.min(ax2, bx2) - Math.max(ax1, bx1) >= 0.45;
-          if (touchH || bBelowA) {
-            cushionFragileSet.add(a.parcel.id);
-            cushionPadSet.add(b.parcel.id);
-            cushionLinks.push({
+          const bRec = getRecipientKey(b.parcel);
+          if (aRec && bRec && aRec === bRec) {
+            sameStopBundleSet.add(a.parcel.id);
+            sameStopBundleSet.add(b.parcel.id);
+            sameStopBundleLinks.push({
               aId: a.parcel.id,
               bId: b.parcel.id,
               cx1: ax,
@@ -2120,19 +2140,42 @@ export class PackingSystem {
               cy2: by + b.parcel.h * 0.5,
             });
           }
-        } else if (bIsFragile && aIsNormal) {
-          const aBelowB = Math.abs(ay2 - by1) < 0.01 && Math.min(ax2, bx2) - Math.max(ax1, bx1) >= 0.45;
-          if (touchH || aBelowB) {
-            cushionFragileSet.add(b.parcel.id);
-            cushionPadSet.add(a.parcel.id);
-            cushionLinks.push({
-              aId: b.parcel.id,
-              bId: a.parcel.id,
-              cx1: bx,
-              cy1: by + b.parcel.h * 0.5,
-              cx2: ax,
-              cy2: ay + a.parcel.h * 0.5,
-            });
+
+          if (!allowStage2) continue;
+
+          // Cushion check: normal parcel directly below or beside a fragile parcel (never crushing it from above)
+          const aIsNormal = a.parcel.type === 'normal';
+          const bIsNormal = b.parcel.type === 'normal';
+          const aIsFragile = a.parcel.type === 'fragile';
+          const bIsFragile = b.parcel.type === 'fragile';
+          if (aIsFragile && bIsNormal) {
+            const bBelowA = Math.abs(by2 - ay1) < 0.01 && Math.min(ax2, bx2) - Math.max(ax1, bx1) >= 0.45;
+            if (touchH || bBelowA) {
+              cushionFragileSet.add(a.parcel.id);
+              cushionPadSet.add(b.parcel.id);
+              cushionLinks.push({
+                aId: a.parcel.id,
+                bId: b.parcel.id,
+                cx1: ax,
+                cy1: ay + a.parcel.h * 0.5,
+                cx2: bx,
+                cy2: by + b.parcel.h * 0.5,
+              });
+            }
+          } else if (bIsFragile && aIsNormal) {
+            const aBelowB = Math.abs(ay2 - by1) < 0.01 && Math.min(ax2, bx2) - Math.max(ax1, bx1) >= 0.45;
+            if (touchH || aBelowB) {
+              cushionFragileSet.add(b.parcel.id);
+              cushionPadSet.add(a.parcel.id);
+              cushionLinks.push({
+                aId: b.parcel.id,
+                bId: a.parcel.id,
+                cx1: bx,
+                cy1: by + b.parcel.h * 0.5,
+                cx2: ax,
+                cy2: ay + a.parcel.h * 0.5,
+              });
+            }
           }
         }
       }
@@ -2209,16 +2252,17 @@ export class PackingSystem {
     const topHeavy =
       heavyOverLight || (this.placed.length >= 3 && towerH >= 3 && verticalCoMRatio > 0.58);
     const heavyLowBonus = hasHeavyAtBase && !topHeavy && Math.abs(comNorm) <= 0.34;
-    // Build Synergy #2: 🚜 重装压路 (Ballasted cargo bed OR low-profile heavy-anchored tower)
+    // Build Synergy #2: 🚜 重装压路 (unlocks at Stage 3 / Lv.11+)
     const heavyBulldozer =
-      (bedMountCount >= 1 && !topHeavy && Math.abs(comNorm) <= 0.42) ||
-      (heavyLowBonus && towerH <= 4 && this.placed.length >= 2);
-    // Build Synergy #5: ⚖ 对称配平 (Left & right sides both loaded and net CoM sits dead-center)
+      allowStage3 &&
+      ((bedMountCount >= 1 && !topHeavy && Math.abs(comNorm) <= 0.42) ||
+        (heavyLowBonus && towerH <= 4 && this.placed.length >= 2));
+    // Build Synergy #5: ⚖ 对称配平 (unlocks at Stage 3 / Lv.11+)
     const hasSymmetricPair =
       (hasSideLeft && hasSideRight) ||
       (hasBedLeft && hasBedRight) ||
       (hasLeftColParcel && hasRightColParcel);
-    const twinBalance = loadedCount >= 2 && hasSymmetricPair && Math.abs(comNorm) <= 0.14;
+    const twinBalance = allowStage3 && loadedCount >= 2 && hasSymmetricPair && Math.abs(comNorm) <= 0.14;
 
     let stabilityTier: 'steady' | 'caution' | 'danger' = 'steady';
     if (Math.abs(comNorm) > 0.62 || topHeavy || outerOverhangCount >= 2) {
@@ -2397,7 +2441,14 @@ export class PackingSystem {
     // 满载 = 高度到顶 / 体积基本占满 / 托盘里剩下的件再也放不进来。
     const nothingFits = this.tray.length > 0 && !this.tray.some((p) => this.canPlaceAnywhere(p));
     const isFull = heightReached || loadRatio >= 0.9 || nothingFits;
-    const synergyBonus = Math.round((baseFreight + baseTip) * synergyPairs * colorBonusRate);
+    const colorSynergyBonus = Math.round((baseFreight + baseTip) * synergyPairs * colorBonusRate);
+    const structuralSynergyBonus =
+      analysis.sameStopBundlePairs * 18 +
+      (analysis.fanColdChain ? 16 : 0) +
+      analysis.cushionShieldCharges * 14 +
+      (analysis.twinBalance ? 14 : 0) +
+      (analysis.heavyBulldozer ? 16 : 0);
+    const synergyBonus = colorSynergyBonus + structuralSynergyBonus;
     const fullLoadBonus = isFull ? Math.round((baseFreight + baseTip) * fullLoadMoneyBonus) : 0;
     const stabilityBonus = Math.round((baseFreight + baseTip) * analysis.stabilityBonusRate);
     return {

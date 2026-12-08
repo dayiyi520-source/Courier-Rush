@@ -1682,10 +1682,9 @@ export class ObstacleManager {
   ): ObstacleKind {
     if (traffic) {
       const w = { ...traffic.weights };
-      // Ensure basic road obstacles have healthy minimum weights if missing
-      if (w.cone === undefined || w.cone === 0) w.cone = 0.18;
-      if (w.speed_bump === undefined || w.speed_bump === 0) w.speed_bump = 0.22;
-      if (w.puddle === undefined || w.puddle === 0) w.puddle = 0.16;
+      if (w.cone === undefined) w.cone = 0.18;
+      if (w.speed_bump === undefined) w.speed_bump = 0.22;
+      if (w.puddle === undefined) w.puddle = 0.16;
 
       if (weather === 'rainy') w.puddle *= 1.9;
       else if (weather === 'snowy') {
@@ -1833,17 +1832,20 @@ export class ObstacleManager {
           if (nearLanes.size < 2) {
             const candidateLanes = allLanes.filter((l) => !nearLanes.has(l));
             if (candidateLanes.length > 0) {
-              const secondLane = candidateLanes[Math.floor(Math.random() * candidateLanes.length)];
-              const companionType: ObstacleKind =
-                first.type === 'slow_cart'
-                  ? Math.random() < 0.6
-                    ? 'cone'
-                    : 'pedestrian'
-                  : first.type === 'cone'
-                  ? Math.random() < 0.55
-                    ? 'slow_cart'
-                    : 'puddle'
-                  : 'cone';
+              const secondLane = candidateLanes[Math.floor(this.rng() * candidateLanes.length)];
+              let companionType: ObstacleKind = this.pickWeightedType(weather, traffic);
+              // Keep paired hazards fair: avoid pairing two heavy slow vehicles side by side
+              if (
+                (first.type === 'slow_cart' || first.type === 'train') &&
+                (companionType === 'slow_cart' || companionType === 'train')
+              ) {
+                const lightFallbacks: ObstacleKind[] = (['cone', 'puddle', 'speed_bump', 'pedestrian'] as ObstacleKind[]).filter(
+                  (k) => !traffic || (traffic.weights[k] ?? 0) > 0
+                );
+                if (lightFallbacks.length > 0) {
+                  companionType = lightFallbacks[Math.floor(this.rng() * lightFallbacks.length)];
+                }
+              }
               this.spawnObstacle(
                 this.horizonY + 18 * ws,
                 companionType,
@@ -4750,6 +4752,7 @@ export class GameCore {
   };
   private cityTrackRollInTimer: number = 0;
   private showCityPickerModal: boolean = false;
+  private cityPickerPage: number = 0;
   private showCitySeasonModal: boolean = false;
   private citySeasonClaimedWeek: string = '';
   private citySeasonClaimedTierOrder: number = 0;
@@ -5958,6 +5961,33 @@ export class GameCore {
       cq: 'mountain_station',
       hz: 'river_dock',
       wh: 'river_dock',
+      tj: 'river_dock',
+      sjz: 'old_street',
+      ty: 'old_street',
+      hhht: 'mountain_station',
+      sy: 'old_street',
+      cc: 'old_street',
+      heb: 'cbd_night',
+      nj: 'old_street',
+      hf: tier >= 3 ? 'cyber_city' : 'cbd_night',
+      fz: 'river_dock',
+      nc: 'river_dock',
+      jn: 'old_street',
+      zz: 'cbd_night',
+      cs: 'cbd_night',
+      nn: 'river_dock',
+      hk: 'river_dock',
+      gy: 'mountain_station',
+      km: 'old_street',
+      ls: 'mountain_station',
+      xa: 'old_street',
+      lz: 'mountain_station',
+      xn: 'mountain_station',
+      yc: 'old_street',
+      wlmq: 'mountain_station',
+      hkg: tier >= 3 ? 'cyber_city' : 'cbd_night',
+      mo: 'river_dock',
+      tb: tier >= 3 ? 'cyber_city' : 'cbd_night',
     };
     const district = districtMap[this.riderCityId] ?? 'old_street';
     if (tier === 3) {
@@ -6023,9 +6053,7 @@ export class GameCore {
   public enterCityChallenge(): void {
     // Do not default to Shanghai: force player to pick their home city first before entering the difficulty selector
     if (!this.hasSelectedCity) {
-      this.pendingCityChallengeAfterPick = true;
-      this.pendingCitySwitchId = null;
-      this.showCityPickerModal = true;
+      this.openCityPickerModal(true);
       platform.playSound('tap');
       return;
     }
@@ -7656,21 +7684,29 @@ export class GameCore {
     const padX = vm.s(14);
     const topY = vm.topPad + vm.s(14);
     const backRect = { x: vm.stageLeft + padX, y: topY, w: vm.s(38), h: vm.s(38) };
-    const titleY = vm.topPad + vm.s(32);
-    const tabY = vm.topPad + vm.s(56);
+    const titleY = topY + backRect.h * 0.5;
+    const tabY = topY + backRect.h + vm.s(10);
     const tabH = vm.s(28);
     const tabGap = vm.s(8);
     const tabStartX = vm.stageLeft + vm.s(18);
     const tabW = (vm.stageWidth - vm.s(36) - tabGap * 3) / 4;
-    const gridTop = tabY + tabH + vm.s(12);
-    const bioH = Math.min(vm.s(116), Math.max(vm.s(84), vm.safeHeight * 0.175));
-    const bioY = vm.h - vm.botPad - bioH - vm.s(14);
+    const gridTop = tabY + tabH + vm.s(10);
+    const bioH = Math.min(vm.s(112), Math.max(vm.s(82), vm.safeHeight * 0.165));
+    const bioY = vm.h - vm.botPad - bioH - vm.s(12);
     const bioRect = { x: vm.stageLeft + vm.s(18), y: bioY, w: vm.stageWidth - vm.s(36), h: bioH };
+    const summaryH = vm.s(28);
+    const summaryY = bioY - summaryH - vm.s(8);
+    const summaryRect = {
+      x: vm.stageLeft + vm.s(18),
+      y: summaryY,
+      w: vm.stageWidth - vm.s(36),
+      h: summaryH,
+    };
     const rowStride = Math.max(
-      vm.s(68),
-      Math.min(vm.s(220), Math.floor((bioY - gridTop - vm.s(10)) / 2))
+      vm.s(66),
+      Math.min(vm.s(204), Math.floor((summaryY - gridTop - vm.s(6)) / 2))
     );
-    const cardH = Math.max(vm.s(60), Math.min(vm.s(204), rowStride - vm.s(12)));
+    const cardH = Math.max(vm.s(58), Math.min(vm.s(190), rowStride - vm.s(10)));
     const cardGap = vm.s(10);
     const cardStartX = vm.stageLeft + vm.s(18);
     const cardW = (vm.stageWidth - vm.s(36) - cardGap) / 2;
@@ -7685,6 +7721,7 @@ export class GameCore {
       tabStartX,
       tabW,
       gridTop,
+      summaryRect,
       bioH,
       bioY,
       bioRect,
@@ -16502,8 +16539,7 @@ export class GameCore {
         if (this.profileCityBtnRect) {
           const r = this.profileCityBtnRect;
           if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
-            this.pendingCitySwitchId = null;
-            this.showCityPickerModal = true;
+            this.openCityPickerModal(false);
             platform.playSound('tap');
             return;
           }
@@ -16581,7 +16617,7 @@ export class GameCore {
         y >= ll.festivalBtnRect.y - ll.s(4) &&
         y <= ll.festivalBtnRect.y + ll.festivalBtnRect.h + ll.s(4)
       ) {
-        if (this.maxUnlockedLevel < 4) {
+        if (this.maxUnlockedLevel < 5) {
           this.showNotice('通过第 4 关解锁「玩法」');
           platform.playSound('tap');
           return;
@@ -16815,12 +16851,12 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Tap top medal summary subtitle to open Medal Cabinet
+      // Tap medal/quest summary pill above the archive strip to open Medal Cabinet
       if (
-        x >= cl.cx - cl.s(130) &&
-        x <= cl.cx + cl.s(130) &&
-        y >= cl.titleY + cl.s(2) &&
-        y <= cl.titleY + cl.s(22)
+        x >= cl.summaryRect.x - cl.s(4) &&
+        x <= cl.summaryRect.x + cl.summaryRect.w + cl.s(4) &&
+        y >= cl.summaryRect.y - cl.s(4) &&
+        y <= cl.summaryRect.y + cl.summaryRect.h + cl.s(4)
       ) {
         this.showMedalPanel = true;
         platform.playSound('tap');
@@ -16919,8 +16955,7 @@ export class GameCore {
         y >= lb.citySwitchRect.y - lb.s(2) &&
         y <= lb.citySwitchRect.y + lb.citySwitchRect.h + lb.s(2)
       ) {
-        this.pendingCitySwitchId = null;
-        this.showCityPickerModal = true;
+        this.openCityPickerModal(false);
         platform.playSound('tap');
         return;
       }
@@ -16934,8 +16969,7 @@ export class GameCore {
         if (this.leaderboardViewTab === 'city') {
           this.showCitySeasonModal = true;
         } else if (!this.hasSelectedCity) {
-          this.pendingCitySwitchId = null;
-          this.showCityPickerModal = true;
+          this.openCityPickerModal(false);
           this.showNotice('请先选择出战城市，开启同城榜');
         } else {
           this.leaderboardSameCityOnly = !this.leaderboardSameCityOnly;
@@ -17958,10 +17992,27 @@ export class GameCore {
     ctx.restore();
   }
 
+  private openCityPickerModal(pendingAfterPick: boolean = false): void {
+    const perPage = 8;
+    const totalPages = Math.max(1, Math.ceil(CITY_ZONES.length / perPage));
+    const idx = this.hasSelectedCity
+      ? CITY_ZONES.findIndex((z) => z.id === this.riderCityId)
+      : 0;
+    this.cityPickerPage = Math.max(0, Math.min(totalPages - 1, Math.floor(Math.max(0, idx) / perPage)));
+    this.pendingCityChallengeAfterPick = pendingAfterPick;
+    this.pendingCitySwitchId = null;
+    this.showCityPickerModal = true;
+  }
+
   private getCityPickerLayout() {
     const vm = this.getViewportMetrics();
+    const perPage = 8;
+    const totalPages = Math.max(1, Math.ceil(CITY_ZONES.length / perPage));
+    const page = Math.max(0, Math.min(totalPages - 1, this.cityPickerPage));
+    const pageZones = CITY_ZONES.slice(page * perPage, (page + 1) * perPage);
+
     const panelW = Math.min(vm.stageWidth - vm.s(24), vm.s(328));
-    const panelH = vm.s(374);
+    const panelH = vm.s(416);
     const panelX = vm.cx - panelW * 0.5;
     const panelY = Math.round((vm.h - panelH) * 0.48);
     const closeRect = {
@@ -17972,11 +18023,11 @@ export class GameCore {
     };
     const padX = vm.s(14);
     const gapX = vm.s(8);
-    const gapY = vm.s(8);
+    const gapY = vm.s(7);
     const gridTop = panelY + vm.s(76);
     const cellW = (panelW - padX * 2 - gapX) / 2;
-    const cellH = vm.s(62);
-    const cells = CITY_ZONES.map((zone, idx) => {
+    const cellH = vm.s(60);
+    const cells = pageZones.map((zone, idx) => {
       const col = idx % 2;
       const row = Math.floor(idx / 2);
       return {
@@ -17989,7 +18040,12 @@ export class GameCore {
         },
       };
     });
-    return { ...vm, panelX, panelY, panelW, panelH, closeRect, cells };
+    const pagerY = panelY + vm.s(348);
+    const pagerH = vm.s(28);
+    const pagerBtnW = vm.s(78);
+    const prevRect = { x: panelX + padX, y: pagerY, w: pagerBtnW, h: pagerH };
+    const nextRect = { x: panelX + panelW - padX - pagerBtnW, y: pagerY, w: pagerBtnW, h: pagerH };
+    return { ...vm, panelX, panelY, panelW, panelH, closeRect, cells, page, totalPages, prevRect, nextRect, pagerY, pagerH };
   }
 
   private handleCityPickerModalTap(x: number, y: number): void {
@@ -18016,8 +18072,8 @@ export class GameCore {
         platform.playSound('upgrade');
         this.showNotice(
           isFirstSelect
-            ? `📍 已选择出战城市：${targetZone.platePrefix}·${targetZone.name}`
-            : `📍 已切换归属战区：${targetZone.platePrefix}·${targetZone.name}`
+            ? `📍 已选择出战城市：${targetZone.platePrefix}·${targetZone.shortName}（${targetZone.name}）`
+            : `📍 已切换归属战区：${targetZone.platePrefix}·${targetZone.shortName}（${targetZone.name}）`
         );
         track('city_zone_select', { cityId: targetZone.id, plate: targetZone.platePrefix });
         if (this.pendingCityChallengeAfterPick) {
@@ -18040,12 +18096,35 @@ export class GameCore {
       return;
     }
 
+    if (
+      cp.totalPages > 1 &&
+      x >= cp.prevRect.x &&
+      x <= cp.prevRect.x + cp.prevRect.w &&
+      y >= cp.prevRect.y - cp.s(4) &&
+      y <= cp.prevRect.y + cp.prevRect.h + cp.s(4)
+    ) {
+      this.cityPickerPage = (cp.page - 1 + cp.totalPages) % cp.totalPages;
+      platform.playSound('tap');
+      return;
+    }
+    if (
+      cp.totalPages > 1 &&
+      x >= cp.nextRect.x &&
+      x <= cp.nextRect.x + cp.nextRect.w &&
+      y >= cp.nextRect.y - cp.s(4) &&
+      y <= cp.nextRect.y + cp.nextRect.h + cp.s(4)
+    ) {
+      this.cityPickerPage = (cp.page + 1) % cp.totalPages;
+      platform.playSound('tap');
+      return;
+    }
+
     for (const item of cp.cells) {
       const r = item.rect;
       if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
         if (this.hasSelectedCity && item.zone.id === this.riderCityId) {
           platform.playSound('tap');
-          this.showNotice(`当前已在「${item.zone.platePrefix}·${item.zone.name}」战区出战`);
+          this.showNotice(`当前已在「${item.zone.platePrefix}·${item.zone.shortName}」战区出战`);
           if (this.pendingCityChallengeAfterPick) {
             this.pendingCityChallengeAfterPick = false;
             this.showCityPickerModal = false;
@@ -18117,8 +18196,8 @@ export class GameCore {
     ResourceManager.drawText(
       ctx,
       this.hasSelectedCity
-        ? `当前：${curCity.platePrefix}·${curCity.name} · 称号「${curTitle.title}」(${this.cityContribution}贡献)`
-        : '当前：尚未选择城市（需先选定 1 座出战城市才可参加城市快递赛）',
+        ? `当前：${curCity.platePrefix}·${curCity.shortName}(${curCity.name}) ·「${curTitle.title}」(${this.cityContribution}贡献)`
+        : `覆盖全国 34 省区市及深圳共 ${CITY_ZONES.length} 城 · 选定后解锁城市赛`,
       cp.panelX + cp.s(16),
       cp.panelY + cp.s(45),
       cp.panelW - cp.s(32)
@@ -18129,7 +18208,7 @@ export class GameCore {
     ResourceManager.drawText(
       ctx,
       !this.hasSelectedCity
-        ? '✓ 请点击下方任意城市确认出战，选定后将进入赛道难度选择'
+        ? '✓ 请翻页点击任意省会/直辖市/城市确认出战'
         : canSwitch
           ? '✓ 每周限切换 1 次战区 · 本周可切换 (1/1)'
           : '⏳ 每周限切换 1 次战区 · 本周已切换 (下周一重置)',
@@ -18153,7 +18232,7 @@ export class GameCore {
       const pW = cp.s(34);
       const pH = cp.s(16);
       const pX = rect.x + cp.s(8);
-      const pY = rect.y + cp.s(8);
+      const pY = rect.y + cp.s(7);
       ctx.fillStyle = active ? zone.color : '#7C4A21';
       ctx.beginPath();
       ctx.roundRect(pX, pY, pW, pH, cp.s(4));
@@ -18167,12 +18246,13 @@ export class GameCore {
       ctx.textAlign = 'left';
       ctx.fillStyle = INK;
       ctx.font = `900 ${cp.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const activeReserve = active ? cp.s(36) : cp.s(8);
       ResourceManager.drawText(
         ctx,
-        zone.name,
+        zone.shortName,
         pX + pW + cp.s(6),
         pY + pH * 0.52,
-        rect.w - pW - cp.s(22)
+        rect.w - pW - cp.s(14) - activeReserve
       );
 
       if (active) {
@@ -18185,20 +18265,57 @@ export class GameCore {
       ctx.textAlign = 'left';
       ctx.fillStyle = '#6B4226';
       ctx.font = `bold ${cp.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      const shortSpecialty = zone.specialtyDesc.split(' · ').slice(0, 2).join(' · ');
+      const firstSpec = zone.specialtyDesc.split(' · ')[0] ?? '';
       ResourceManager.drawText(
         ctx,
-        `特产：${shortSpecialty}`,
+        `${zone.name} · ${firstSpec}`,
         rect.x + cp.s(8),
-        rect.y + cp.s(36)
+        rect.y + cp.s(34),
+        rect.w - cp.s(16)
       );
       ctx.fillStyle = '#8C6239';
-      ctx.font = `${cp.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `${cp.font(7.8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
         zone.slogan,
         rect.x + cp.s(8),
-        rect.y + cp.s(50)
+        rect.y + cp.s(48),
+        rect.w - cp.s(16)
+      );
+    }
+
+    if (cp.totalPages > 1) {
+      ResourceManager.drawCandyButton(
+        ctx,
+        cp.prevRect.x,
+        cp.prevRect.y,
+        cp.prevRect.w,
+        cp.prevRect.h,
+        '◀ 上一页',
+        'cream',
+        cp.font(10, 8.5),
+        false
+      );
+      ResourceManager.drawCandyButton(
+        ctx,
+        cp.nextRect.x,
+        cp.nextRect.y,
+        cp.nextRect.w,
+        cp.nextRect.h,
+        '下一页 ▶',
+        'cream',
+        cp.font(10, 8.5),
+        false
+      );
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `900 ${cp.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        `${cp.page + 1} / ${cp.totalPages} 页 · 共 ${CITY_ZONES.length} 城`,
+        cp.cx,
+        cp.pagerY + cp.pagerH * 0.52
       );
     }
 
@@ -18210,7 +18327,7 @@ export class GameCore {
       ctx,
       '选择归属城市将同步车牌、同城单王榜与城市快递赛特产',
       cp.cx,
-      cp.panelY + cp.panelH - cp.s(13),
+      cp.panelY + cp.panelH - cp.s(16),
       cp.panelW - cp.s(24)
     );
 
@@ -19312,7 +19429,7 @@ export class GameCore {
       new Date(),
       platform.loadData<string>('festivalOverride', '')
     );
-    if (activeFestival && this.maxUnlockedLevel >= 4) {
+    if (activeFestival && this.maxUnlockedLevel >= 5) {
       const bx = fb.x + fb.w - ll.s(5);
       const by = fb.y + ll.s(5);
       ctx.fillStyle = '#DC2626';
@@ -19347,7 +19464,7 @@ export class GameCore {
       ResourceManager.drawText(ctx, '!', cbx, cby + ll.s(0.5));
     }
 
-    if (this.maxUnlockedLevel < 4) {
+    if (this.maxUnlockedLevel < 5) {
       ctx.fillStyle = 'rgba(74, 44, 24, 0.48)';
       ctx.beginPath();
       ctx.roundRect(fb.x, fb.y, fb.w, fb.h, ll.s(12));
@@ -19358,7 +19475,7 @@ export class GameCore {
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(ctx, '🔒', fb.x + fb.w * 0.5, fb.y + fb.h * 0.38);
       ctx.font = `bold ${ll.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, '第4关解锁', fb.x + fb.w * 0.5, fb.y + fb.h * 0.66, fb.w - ll.s(8));
+      ResourceManager.drawText(ctx, '过第4关解锁', fb.x + fb.w * 0.5, fb.y + fb.h * 0.66, fb.w - ll.s(8));
     }
 
     // Centered Level & District Selector Pill pointing down onto main CTA
@@ -30069,17 +30186,10 @@ export class GameCore {
 
     const qStats = this.getDailyQuestStats();
     ctx.fillStyle = INK;
-    ctx.font = `bold ${cl.font(17.5, 13.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `bold ${cl.font(18, 14)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
-    ResourceManager.drawText(ctx, '街坊图鉴', cl.cx, cl.titleY - cl.s(4));
-    ctx.fillStyle = qStats.ready > 0 ? '#6D28D9' : '#8C6239';
-    ctx.font = `bold ${cl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(
-      ctx,
-      `5心街坊 ${this.getFiveHeartCount()}/${this.neighbors.length} · 今日特需 ${qStats.completedToday}/${qStats.unlockedTotal} · 🏅勋章 ${qStats.badgesCollected}/${this.neighbors.length} ›`,
-      cl.cx,
-      cl.titleY + cl.s(12)
-    );
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '街坊图鉴', cl.cx, cl.titleY);
 
     const codexTabs = [
       { label: '老街坊', page: 0 },
@@ -30262,6 +30372,29 @@ export class GameCore {
       }
     });
 
+    // Dedicated clickable summary & medal cabinet bar placed right above the bottom archive area
+    const sr = cl.summaryRect;
+    const summaryReady = qStats.ready > 0;
+    ctx.fillStyle = summaryReady ? '#F5F3FF' : '#FFF8E7';
+    ctx.strokeStyle = summaryReady ? '#7C3AED' : '#D97706';
+    ctx.lineWidth = cl.lw(1.6);
+    ctx.beginPath();
+    ctx.roundRect(sr.x, sr.y, sr.w, sr.h, cl.s(10));
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = summaryReady ? '#6D28D9' : '#92400E';
+    ctx.font = `bold ${cl.font(10.2, 8.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(
+      ctx,
+      `5心街坊 ${this.getFiveHeartCount()}/${this.neighbors.length} · 今日特需 ${qStats.completedToday}/${qStats.unlockedTotal} · 🏅勋章柜 ${qStats.badgesCollected}/${this.neighbors.length} ›`,
+      sr.x + sr.w * 0.5,
+      sr.y + sr.h * 0.52,
+      sr.w - cl.s(16)
+    );
+
     if (this.codexSelectedIdx >= 0 && this.neighbors[this.codexSelectedIdx]) {
       const nb = this.neighbors[this.codexSelectedIdx];
       const { x: bx, y: by, w: bw, h: bh } = cl.bioRect;
@@ -30402,7 +30535,7 @@ export class GameCore {
       });
       this.renderCodexFeedback(ctx, nb, cl);
     } else {
-      // Plain non-clickable hint text below the 2x2 grid (not a button)
+      // Plain non-clickable hint text below the summary pill
       ctx.fillStyle = '#8C6239';
       ctx.font = `bold ${cl.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
@@ -30411,7 +30544,7 @@ export class GameCore {
         ctx,
         '点击街坊查看街坊档案（熟悉度、满意度与特别需求）',
         cl.cx,
-        cl.bioY + cl.bioH * 0.45,
+        cl.bioY + cl.bioH * 0.34,
         cl.stageWidth - cl.s(36)
       );
     }
@@ -31006,7 +31139,7 @@ export class GameCore {
       ctx.roundRect(barX, barY, barW * prog, lb.s(5), lb.s(2.5));
       ctx.fill();
 
-      // Build 8-city standings (use online standings if available, enriched with daily deterministic baseline + player contribution + streak)
+      // Build national 35-city standings (use online standings if available, enriched with daily deterministic baseline + player contribution + streak)
       const now = new Date();
       const daySeed = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
       const remoteCityMap = new Map(
@@ -31035,10 +31168,19 @@ export class GameCore {
           totalScore,
           riders,
           isHome: isMySelectedCity,
+          rankNum: 1,
         };
-      }).sort((a, b) => b.totalScore - a.totalScore);
+      })
+        .sort((a, b) => b.totalScore - a.totalScore)
+        .map((row, idx) => ({ ...row, rankNum: idx + 1 }));
 
-      cityRows.slice(0, 6).forEach((row, idx) => {
+      const homeCityIdx = cityRows.findIndex((r) => r.isHome);
+      const displayCityRows =
+        homeCityIdx >= 6
+          ? [...cityRows.slice(0, 5), cityRows[homeCityIdx]]
+          : cityRows.slice(0, 6);
+
+      displayCityRows.forEach((row, idx) => {
         const ey = lb.listTop + idx * lb.rowStride;
         const eh = lb.rowH;
         const rowX = lb.rowX;
@@ -31056,7 +31198,7 @@ export class GameCore {
           ctx.stroke();
         }
 
-        const rankNum = idx + 1;
+        const rankNum = row.rankNum;
         const midY = ey + eh * 0.5;
         const iconX = rowX + lb.s(24);
         if (rankNum <= 3) {
@@ -31111,11 +31253,13 @@ export class GameCore {
         ctx.font = isHome
           ? `900 ${lb.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`
           : `bold ${lb.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const cityDisplayName = `${row.zone.shortName}·${row.zone.name}`;
         ResourceManager.drawText(
           ctx,
-          isHome ? `${row.zone.name} (我的战区)` : row.zone.name,
+          isHome ? `${cityDisplayName} (我的战区)` : cityDisplayName,
           textX,
-          topLineY
+          topLineY,
+          rowW - (textX - rowX) - lb.s(82)
         );
 
         // Heat score aligned on top line (smaller font, raised position, dark high-contrast color)
@@ -31747,7 +31891,7 @@ export class GameCore {
 
     // 2. Daily challenge card (老街限时 5 单)
     const cr = ch.cardRect;
-    const modesUnlocked = this.maxUnlockedLevel >= 4;
+    const modesUnlocked = this.maxUnlockedLevel >= 5;
     ResourceManager.drawCreamPanel(ctx, cr.x, cr.y, cr.w, cr.h, ch.s(13));
     if (modesUnlocked && !ds.challengeDone) {
       drawCardRedDot(cr.x + cr.w - ch.s(6), cr.y + ch.s(6));
@@ -32055,7 +32199,7 @@ export class GameCore {
       y >= ch.ctaRect.y &&
       y <= ch.ctaRect.y + ch.ctaRect.h
     ) {
-      if (this.maxUnlockedLevel < 4) {
+      if (this.maxUnlockedLevel < 5) {
         this.showNotice('通过第 4 关解锁每日挑战');
         return;
       }
@@ -32204,7 +32348,7 @@ export class GameCore {
       ctx,
       this.hasSelectedCity
         ? `特产：${cityZone.specialtyDesc}`
-        : '首次参赛请先选择你的归属城市战区（8大城市可选）',
+        : `覆盖全国 34 省区市及深圳共 ${CITY_ZONES.length} 城可选`,
       cr.x + fl.s(14),
       cr.y + fl.s(62)
     );
@@ -32366,9 +32510,7 @@ export class GameCore {
       y >= fl.citySwitchRect.y - fl.s(2) &&
       y <= fl.citySwitchRect.y + fl.citySwitchRect.h + fl.s(2)
     ) {
-      this.pendingCityChallengeAfterPick = !this.hasSelectedCity;
-      this.pendingCitySwitchId = null;
-      this.showCityPickerModal = true;
+      this.openCityPickerModal(!this.hasSelectedCity);
       platform.playSound('tap');
       return;
     }

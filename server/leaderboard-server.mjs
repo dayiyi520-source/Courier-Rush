@@ -25,7 +25,13 @@ const challengeFile = path.join(dataDir, 'challenges.json');
 const TABS = new Set(['earnings', 'tower', 'single', 'clean', 'intact']);
 const FESTIVALS = new Set(['spring_festival', 'mid_autumn', 'double_eleven', 'rainy_tarp', 'winter_warm']);
 const CHALLENGE_MODES = new Set(['daily', 'endless', 'city']);
-const CITY_IDS = ['sh', 'bj', 'gz', 'sz', 'cd', 'cq', 'hz', 'wh'];
+const CITY_IDS = [
+  'sh', 'bj', 'gz', 'sz', 'cd', 'cq', 'hz', 'wh',
+  'tj', 'sjz', 'ty', 'hhht', 'sy', 'cc', 'heb',
+  'nj', 'hf', 'fz', 'nc', 'jn', 'zz', 'cs',
+  'nn', 'hk', 'gy', 'km', 'ls', 'xa', 'lz',
+  'xn', 'yc', 'wlmq', 'hkg', 'mo', 'tb',
+];
 
 fs.mkdirSync(dataDir, { recursive: true });
 

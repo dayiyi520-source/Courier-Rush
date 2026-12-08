@@ -384,7 +384,42 @@ export const FESTIVALS: FestivalDef[] = [
   },
 ];
 
-export type CityId = 'sh' | 'bj' | 'gz' | 'sz' | 'cd' | 'cq' | 'hz' | 'wh';
+export type CityId =
+  | 'sh'
+  | 'bj'
+  | 'gz'
+  | 'sz'
+  | 'cd'
+  | 'cq'
+  | 'hz'
+  | 'wh'
+  | 'tj'
+  | 'sjz'
+  | 'ty'
+  | 'hhht'
+  | 'sy'
+  | 'cc'
+  | 'heb'
+  | 'nj'
+  | 'hf'
+  | 'fz'
+  | 'nc'
+  | 'jn'
+  | 'zz'
+  | 'cs'
+  | 'nn'
+  | 'hk'
+  | 'gy'
+  | 'km'
+  | 'ls'
+  | 'xa'
+  | 'lz'
+  | 'xn'
+  | 'yc'
+  | 'wlmq'
+  | 'hkg'
+  | 'mo'
+  | 'tb';
 
 export interface CityZoneDef {
   id: CityId;
@@ -588,6 +623,627 @@ export const CITY_ZONES: CityZoneDef[] = [
     rankTitles: ['过早先锋', '跨江追风骑', '江城九省单王'],
     baseDailyHeat: 21800,
     baseRiders: 149,
+  },
+  {
+    id: 'tj',
+    name: '津门五大道',
+    shortName: '天津',
+    platePrefix: '津A',
+    slogan: '海河铁桥过弯，煎饼果子趁热',
+    color: '#0284C7',
+    accentColor: '#FDE047',
+    bgTint: '#E0F2FE',
+    borderColor: '#0369A1',
+    weather: 'gale',
+    specialtyDesc: '双蛋煎饼果子 · 麻花礼盒 · 杏仁茶',
+    parcelNames: {
+      normal: '薄脆双蛋煎饼盒',
+      fresh: '海河冰镇可可奶',
+      fragile: '十八街麻花礼匣',
+      long: '相声醒木扇面盒',
+      fan: '津门老味八大碗箱',
+    },
+    rankTitles: ['卫嘴子快骑', '海河追风手', '津门相声单王'],
+    baseDailyHeat: 20600,
+    baseRiders: 138,
+  },
+  {
+    id: 'sjz',
+    name: '燕赵正定巷',
+    shortName: '石家庄',
+    platePrefix: '冀A',
+    slogan: '古城塔影飞驰，热卤板面稳送',
+    color: '#7C3AED',
+    accentColor: '#FDE68A',
+    bgTint: '#EDE9FE',
+    borderColor: '#6D28D9',
+    weather: 'sunny',
+    specialtyDesc: '牛肉板面盒 · 正定八大碗 · 缸炉烧饼',
+    parcelNames: {
+      normal: '宽面大块牛肉盒',
+      fresh: '赵县雪梨冰鲜饮',
+      fragile: '正定酥脆烧饼匣',
+      long: '常山战鼓长鼓槌',
+      fan: '燕赵非遗铜炉礼箱',
+    },
+    rankTitles: ['滹沱轻骑', '太行飞轮', '石门铁单王'],
+    baseDailyHeat: 18900,
+    baseRiders: 121,
+  },
+  {
+    id: 'ty',
+    name: '晋阳柳巷',
+    shortName: '太原',
+    platePrefix: '晋A',
+    slogan: '汾河长风踏浪，老醋刀削飘香',
+    color: '#B45309',
+    accentColor: '#FCD34D',
+    bgTint: '#FEF3C7',
+    borderColor: '#92400E',
+    weather: 'gale',
+    specialtyDesc: '刀削面卤盒 · 老陈醋坛 · 沙棘汁',
+    parcelNames: {
+      normal: '晋味肉臊刀削面',
+      fresh: '冰镇鲜榨沙棘汁',
+      fragile: '古法青花陈醋坛',
+      long: '晋祠木雕长挂匾',
+      fan: '汾河铁艺暖锅箱',
+    },
+    rankTitles: ['柳巷快手', '汾河疾骑', '并州第一镖'],
+    baseDailyHeat: 18400,
+    baseRiders: 116,
+  },
+  {
+    id: 'hhht',
+    name: '青城塞上街',
+    shortName: '呼和浩特',
+    platePrefix: '蒙A',
+    slogan: '阴山草原晴风，烧卖奶皮香飘',
+    color: '#047857',
+    accentColor: '#A7F3D0',
+    bgTint: '#D1FAE5',
+    borderColor: '#065F46',
+    weather: 'gale',
+    specialtyDesc: '羊肉烧卖笼 · 鲜奶皮子 · 咸奶茶壶',
+    parcelNames: {
+      normal: '大葱羊肉烧卖盒',
+      fresh: '草原现煮咸奶茶',
+      fragile: '手工奶豆腐礼盒',
+      long: '马头琴琴盒长包',
+      fan: '草原铜锅手把肉箱',
+    },
+    rankTitles: ['青城骏马', '草原疾风骑', '塞上金单王'],
+    baseDailyHeat: 17800,
+    baseRiders: 109,
+  },
+  {
+    id: 'sy',
+    name: '盛京中街',
+    shortName: '沈阳',
+    platePrefix: '辽A',
+    slogan: '红墙雪路控弯，老雪鸡架热送',
+    color: '#1D4ED8',
+    accentColor: '#93C5FD',
+    bgTint: '#DBEAFE',
+    borderColor: '#1E40AF',
+    weather: 'snowy',
+    specialtyDesc: '熏拌老鸡架 · 老边饺子 · 冰糖雪梨',
+    parcelNames: {
+      normal: '中街现炸烤鸡架',
+      fresh: '中街大果冷饮箱',
+      fragile: '老边百褶饺子盒',
+      long: '东北花布长卷轴',
+      fan: '铁锅炖大鹅保温箱',
+    },
+    rankTitles: ['中街老铁', '浑河破风手', '盛京硬核王'],
+    baseDailyHeat: 19600,
+    baseRiders: 132,
+  },
+  {
+    id: 'cc',
+    name: '春城红旗街',
+    shortName: '长春',
+    platePrefix: '吉A',
+    slogan: '有轨电车并行，冰雪锅包肉香',
+    color: '#0E7490',
+    accentColor: '#A5F3FC',
+    bgTint: '#CFFAFE',
+    borderColor: '#155E75',
+    weather: 'snowy',
+    specialtyDesc: '酥脆锅包肉 · 参鸡汤煲 · 冻梨汁',
+    parcelNames: {
+      normal: '老式金黄锅包肉',
+      fresh: '冰镇冻梨鲜果汁',
+      fragile: '雪衣豆沙蛋泡盒',
+      long: '长白山野参长礼盒',
+      fan: '东北酸菜白肉铜锅',
+    },
+    rankTitles: ['电车伴跑骑', '雪道稳塔手', '北国车神'],
+    baseDailyHeat: 18500,
+    baseRiders: 118,
+  },
+  {
+    id: 'heb',
+    name: '冰城中央大街',
+    shortName: '哈尔滨',
+    platePrefix: '黑A',
+    slogan: '面包石上踏雪，马迭尔冰不化',
+    color: '#4338CA',
+    accentColor: '#BAE6FD',
+    bgTint: '#E0E7FF',
+    borderColor: '#3730A3',
+    weather: 'snowy',
+    specialtyDesc: '马迭尔冰棍 · 哈尔滨红肠 · 俄式大列巴',
+    parcelNames: {
+      normal: '蒜香秋林红肠包',
+      fresh: '马迭尔原味冰棍',
+      fragile: '现烤大列巴面包',
+      long: '冰灯彩雕长灯架',
+      fan: '俄式罐焖牛肉炖锅',
+    },
+    rankTitles: ['冰城踏雪骑', '松花江飞刃', '冰雪北国单王'],
+    baseDailyHeat: 20400,
+    baseRiders: 141,
+  },
+  {
+    id: 'nj',
+    name: '金陵夫子庙',
+    shortName: '南京',
+    platePrefix: '苏A',
+    slogan: '梧桐大道穿行，盐水鸭鲜必达',
+    color: '#0F766E',
+    accentColor: '#FDE047',
+    bgTint: '#CCFBF1',
+    borderColor: '#115E59',
+    weather: 'sunny',
+    specialtyDesc: '金陵盐水鸭 · 鸭血粉丝汤 · 桂花糕',
+    parcelNames: {
+      normal: '老卤鸭血粉丝汤',
+      fresh: '雨花茶冰镇拿铁',
+      fragile: '秦淮赤豆元宵盒',
+      long: '云锦织造长画轴',
+      fan: '金陵桂花盐水鸭箱',
+    },
+    rankTitles: ['梧桐轻骑', '秦淮飞桨', '金陵总镖头'],
+    baseDailyHeat: 21500,
+    baseRiders: 148,
+  },
+  {
+    id: 'hf',
+    name: '庐州罍街',
+    shortName: '合肥',
+    platePrefix: '皖A',
+    slogan: '科创走廊竞速，老母鸡汤鲜香',
+    color: '#2563EB',
+    accentColor: '#93C5FD',
+    bgTint: '#DBEAFE',
+    borderColor: '#1D4ED8',
+    weather: 'sunny',
+    specialtyDesc: '瓦罐老母鸡汤 · 小龙虾拌面 · 麻饼',
+    parcelNames: {
+      normal: '十三香小龙虾盒',
+      fresh: '卡旺卡冰鲜奶茶',
+      fragile: '肥西老母鸡汤罐',
+      long: '徽派宣纸长卷筒',
+      fan: '庐州科创主机箱',
+    },
+    rankTitles: ['蜀山快马', '巢湖飞骑', '庐州科创新王'],
+    baseDailyHeat: 19400,
+    baseRiders: 129,
+  },
+  {
+    id: 'fz',
+    name: '榕城三坊七巷',
+    shortName: '福州',
+    platePrefix: '闽A',
+    slogan: '古厝白墙急拐，佛跳墙汤不溢',
+    color: '#15803D',
+    accentColor: '#FDE047',
+    bgTint: '#DCFCE7',
+    borderColor: '#166534',
+    weather: 'rainy',
+    specialtyDesc: '鱼丸肉燕汤 · 芋泥甜品盒 · 茉莉花茶',
+    parcelNames: {
+      normal: '手工七星鱼丸汤',
+      fresh: '冰镇茉莉奶绿茶',
+      fragile: '温润太极芋泥碗',
+      long: '脱胎漆器长方盒',
+      fan: '聚春园坛装佛跳墙',
+    },
+    rankTitles: ['坊巷轻骑', '闽江飞渡', '榕城茶香王'],
+    baseDailyHeat: 19100,
+    baseRiders: 126,
+  },
+  {
+    id: 'nc',
+    name: '豫章滕王阁',
+    shortName: '南昌',
+    platePrefix: '赣A',
+    slogan: '赣江大桥追风，拌粉瓦罐热辣',
+    color: '#C2410C',
+    accentColor: '#FED7AA',
+    bgTint: '#FFEDD5',
+    borderColor: '#9A3412',
+    weather: 'dusk',
+    specialtyDesc: '老南昌拌粉 · 肉饼瓦罐汤 · 白糖糕',
+    parcelNames: {
+      normal: '鲜辣老南昌拌粉',
+      fresh: '冰糖绿豆汤冷饮',
+      fragile: '皮蛋肉饼瓦罐汤',
+      long: '景德镇青花长瓶盒',
+      fan: '鄱阳湖辣卤大礼箱',
+    },
+    rankTitles: ['赣江热浪', '八一飞骑', '英雄城单王'],
+    baseDailyHeat: 18800,
+    baseRiders: 123,
+  },
+  {
+    id: 'jn',
+    name: '泉城芙蓉街',
+    shortName: '济南',
+    platePrefix: '鲁A',
+    slogan: '泉水石板稳载，把子肉香满巷',
+    color: '#0369A1',
+    accentColor: '#7DD3FC',
+    bgTint: '#E0F2FE',
+    borderColor: '#075985',
+    weather: 'sunny',
+    specialtyDesc: '酱香把子肉 · 油旋甜沫 · 泉水冷泡',
+    parcelNames: {
+      normal: '虎皮鸡蛋把子肉',
+      fresh: '趵突泉冰镇甜沫',
+      fragile: '酥脆千层小油旋',
+      long: '黑陶龙山长礼筒',
+      fan: '鲁菜九转大肠食箱',
+    },
+    rankTitles: ['泉畔快马', '大明湖飞轮', '泉城稳塔王'],
+    baseDailyHeat: 19700,
+    baseRiders: 134,
+  },
+  {
+    id: 'zz',
+    name: '中原二七塔',
+    shortName: '郑州',
+    platePrefix: '豫A',
+    slogan: '九州枢纽干线，烩面胡辣必达',
+    color: '#D97706',
+    accentColor: '#FDE047',
+    bgTint: '#FEF3C7',
+    borderColor: '#B45309',
+    weather: 'sunny',
+    specialtyDesc: '滋补羊肉烩面 · 逍遥胡辣汤 · 牡丹饼',
+    parcelNames: {
+      normal: '骨汤羊肉大烩面',
+      fresh: '杏仁冰酪绿豆沙',
+      fragile: '黑胡椒牛肉胡辣汤',
+      long: '少林禅武长木剑',
+      fan: '黄河大鲤鱼保温箱',
+    },
+    rankTitles: ['二七快骑', '中原铁腿', '九州枢纽单王'],
+    baseDailyHeat: 20500,
+    baseRiders: 143,
+  },
+  {
+    id: 'cs',
+    name: '星城坡子街',
+    shortName: '长沙',
+    platePrefix: '湘A',
+    slogan: '五一广场不眠夜，茶颜臭豆腐飙送',
+    color: '#E11D48',
+    accentColor: '#FDE047',
+    bgTint: '#FFE4E6',
+    borderColor: '#BE123C',
+    weather: 'rush_hour',
+    specialtyDesc: '脆皮臭豆腐 · 幽兰鲜奶茶 · 口味虾',
+    parcelNames: {
+      normal: '灌汁黑色臭豆腐',
+      fresh: '碧根果鲜奶油奶茶',
+      fragile: '紫苏糖油粑粑盒',
+      long: '湘绣花鸟长卷盒',
+      fan: '坡子街麻辣口味虾',
+    },
+    rankTitles: ['湘江夜行侠', '岳麓闪电', '星城不眠单王'],
+    baseDailyHeat: 22400,
+    baseRiders: 160,
+  },
+  {
+    id: 'nn',
+    name: '邕城中山路',
+    shortName: '南宁',
+    platePrefix: '桂A',
+    slogan: '绿城电驴大军主场，老友粉冰槐花',
+    color: '#16A34A',
+    accentColor: '#FEF08A',
+    bgTint: '#DCFCE7',
+    borderColor: '#15803D',
+    weather: 'rainy',
+    specialtyDesc: '酸笋老友粉 · 冰镇槐花粉 · 芒果酸嘢',
+    parcelNames: {
+      normal: '猛火现炒老友粉',
+      fresh: '红糖冰镇槐花粉',
+      fragile: '脆甜青芒酸嘢盒',
+      long: '壮锦织布长画筒',
+      fan: '东盟水果鲜拼大箱',
+    },
+    rankTitles: ['电驴老表', '邕江极速王', '绿城十万骑宗师'],
+    baseDailyHeat: 21200,
+    baseRiders: 158,
+  },
+  {
+    id: 'hk',
+    name: '椰城骑楼街',
+    shortName: '海口',
+    platePrefix: '琼A',
+    slogan: '椰林海风拂面，清补凉冰爽送',
+    color: '#0891B2',
+    accentColor: '#FEF08A',
+    bgTint: '#CFFAFE',
+    borderColor: '#0E7490',
+    weather: 'sunny',
+    specialtyDesc: '海南清补凉 · 椰子饭礼盒 · 糟粕醋',
+    parcelNames: {
+      normal: '金黄香甜椰子饭',
+      fresh: '椰奶满料清补凉',
+      fragile: '文昌鸡白切汤盒',
+      long: '热带椰雕长摆件',
+      fan: '海鲜糟粕醋大铜锅',
+    },
+    rankTitles: ['椰林骑手', '琼州海风', '自贸港单王'],
+    baseDailyHeat: 18100,
+    baseRiders: 112,
+  },
+  {
+    id: 'gy',
+    name: '筑城青云市集',
+    shortName: '贵阳',
+    platePrefix: '贵A',
+    slogan: '爽爽山路绕坡，肠旺丝娃娃直达',
+    color: '#7C3AED',
+    accentColor: '#A7F3D0',
+    bgTint: '#EDE9FE',
+    borderColor: '#6D28D9',
+    weather: 'rainy',
+    specialtyDesc: '红油肠旺面 · 酸汤丝娃娃 · 刺梨汁',
+    parcelNames: {
+      normal: '脆哨红油肠旺面',
+      fresh: '冰镇野刺梨原汁',
+      fragile: '十味菜丝娃娃盒',
+      long: '苗银蜡染长挂画',
+      fan: '凯里红酸汤牛肉锅',
+    },
+    rankTitles: ['甲秀轻骑', '爽爽山道王', '黔中第一镖'],
+    baseDailyHeat: 18600,
+    baseRiders: 119,
+  },
+  {
+    id: 'km',
+    name: '春城南强街',
+    shortName: '昆明',
+    platePrefix: '云A',
+    slogan: '四季晴空花香，过桥米线鲜花饼',
+    color: '#DB2777',
+    accentColor: '#FDE68A',
+    bgTint: '#FCE7F3',
+    borderColor: '#BE185D',
+    weather: 'sunny',
+    specialtyDesc: '现烤玫瑰鲜花饼 · 过桥米线 · 菌汤锅',
+    parcelNames: {
+      normal: '滚汤过桥米线罐',
+      fresh: '玫瑰冰露木瓜水',
+      fragile: '现烤重瓣鲜花饼',
+      long: '斗南鲜切花长束',
+      fan: '野生松茸土鸡汤煲',
+    },
+    rankTitles: ['春城花骑', '滇池追云手', '彩云花香王'],
+    baseDailyHeat: 19300,
+    baseRiders: 127,
+  },
+  {
+    id: 'ls',
+    name: '日光八廓街',
+    shortName: '拉萨',
+    platePrefix: '藏A',
+    slogan: '雪域日光满城，甜茶藏面稳送',
+    color: '#B91C1C',
+    accentColor: '#FDE047',
+    bgTint: '#FEF3C7',
+    borderColor: '#991B1B',
+    weather: 'sunny',
+    specialtyDesc: '热腾藏式甜茶 · 牦牛肉干 · 青稞饼',
+    parcelNames: {
+      normal: '香浓牦牛藏面盒',
+      fresh: '冰镇青稞酸奶饮',
+      fragile: '保温壶现煮甜茶',
+      long: '藏式唐卡长卷轴',
+      fan: '高原石锅藏香鸡箱',
+    },
+    rankTitles: ['雪域轻骑', '日光城飞驰', '高原极巅单王'],
+    baseDailyHeat: 16900,
+    baseRiders: 96,
+  },
+  {
+    id: 'xa',
+    name: '长安回民街',
+    shortName: '西安',
+    platePrefix: '陕A',
+    slogan: '古城墙下纵骑，肉夹馍冰峰双绝',
+    color: '#B45309',
+    accentColor: '#FDE047',
+    bgTint: '#FEF3C7',
+    borderColor: '#92400E',
+    weather: 'dusk',
+    specialtyDesc: '腊汁白吉馍 · 冰峰橙汁 · 葫芦鸡',
+    parcelNames: {
+      normal: '油泼biangbiang面',
+      fresh: '冰镇玻璃瓶冰峰',
+      fragile: '三鲜羊肉泡馍碗',
+      long: '大唐不夜城长花灯',
+      fan: '长安金酥葫芦鸡箱',
+    },
+    rankTitles: ['城墙快马', '大唐追风骑', '长安十三朝王'],
+    baseDailyHeat: 21600,
+    baseRiders: 152,
+  },
+  {
+    id: 'lz',
+    name: '金城正宁路',
+    shortName: '兰州',
+    platePrefix: '甘A',
+    slogan: '黄河铁桥驰骋，一清二白牛大碗',
+    color: '#CA8A04',
+    accentColor: '#FEF08A',
+    bgTint: '#FEF9C3',
+    borderColor: '#A16207',
+    weather: 'sandstorm',
+    specialtyDesc: '辣子牛肉面 · 牛奶鸡蛋醪糟 · 甜醅子',
+    parcelNames: {
+      normal: '二细加肉牛肉面',
+      fresh: '冰镇燕麦甜醅子',
+      fragile: '热腾牛奶醪糟碗',
+      long: '黄河羊皮筏木桨',
+      fan: '手抓靖远羔羊大箱',
+    },
+    rankTitles: ['铁桥快手', '黄河奔马', '金城牛大单王'],
+    baseDailyHeat: 17900,
+    baseRiders: 110,
+  },
+  {
+    id: 'xn',
+    name: '夏都莫家街',
+    shortName: '西宁',
+    platePrefix: '青A',
+    slogan: '高原清凉夏风，老酸奶炕锅羊排',
+    color: '#0369A1',
+    accentColor: '#BAE6FD',
+    bgTint: '#E0F2FE',
+    borderColor: '#075985',
+    weather: 'gale',
+    specialtyDesc: '金皮老酸奶 · 酿皮辣条 · 炕锅羊肉',
+    parcelNames: {
+      normal: '芝麻辣油酿皮盒',
+      fresh: '青海湖牦牛酸奶',
+      fragile: '甜醅青稞酥饼匣',
+      long: '昆仑玉雕长摆架',
+      fan: '莫家街炕锅羊排箱',
+    },
+    rankTitles: ['夏都清风', '青海湖飞骑', '三江源单王'],
+    baseDailyHeat: 16800,
+    baseRiders: 94,
+  },
+  {
+    id: 'yc',
+    name: '塞上鼓楼街',
+    shortName: '银川',
+    platePrefix: '宁A',
+    slogan: '贺兰山下长街，手抓羊脖枸杞香',
+    color: '#0D9488',
+    accentColor: '#FDE68A',
+    bgTint: '#CCFBF1',
+    borderColor: '#0F766E',
+    weather: 'sandstorm',
+    specialtyDesc: '盐池滩手抓 · 八宝盖碗茶 · 红枸杞',
+    parcelNames: {
+      normal: '辣糊糊串串拼盒',
+      fresh: '中宁鲜枸杞冰原浆',
+      fragile: '八宝冰糖盖碗茶匣',
+      long: '贺兰石砚长礼盒',
+      fan: '盐池手抓滩羊大箱',
+    },
+    rankTitles: ['塞上飞骑', '贺兰踏沙手', '凤城金镖头'],
+    baseDailyHeat: 17100,
+    baseRiders: 99,
+  },
+  {
+    id: 'wlmq',
+    name: '天山大巴扎',
+    shortName: '乌鲁木齐',
+    platePrefix: '新A',
+    slogan: '丝路驼铃远道，大盘鸡馕香不倒',
+    color: '#B45309',
+    accentColor: '#FACC15',
+    bgTint: '#FEF3C7',
+    borderColor: '#92400E',
+    weather: 'snowy',
+    specialtyDesc: '沙湾大盘鸡 · 烤包子芝麻馕 · 卡瓦斯',
+    parcelNames: {
+      normal: '皮薄脆香烤包子',
+      fresh: '蜂蜜气泡卡瓦斯',
+      fragile: '阿克苏冰糖果盘',
+      long: '新疆冬不拉琴盒',
+      fan: '皮带面大盘鸡巨箱',
+    },
+    rankTitles: ['巴扎快骑', '天山踏雪马', '丝路大单王'],
+    baseDailyHeat: 18300,
+    baseRiders: 115,
+  },
+  {
+    id: 'hkg',
+    name: '香江弥敦道',
+    shortName: '香港',
+    platePrefix: '港',
+    slogan: '叮叮车旁穿行，丝袜奶茶菠萝油',
+    color: '#E11D48',
+    accentColor: '#FDE047',
+    bgTint: '#FFE4E6',
+    borderColor: '#BE123C',
+    weather: 'rainy',
+    specialtyDesc: '冰镇丝袜奶茶 · 冰火菠萝油 · 云吞面',
+    parcelNames: {
+      normal: '竹升鲜虾云吞面',
+      fresh: '港式冰镇丝袜奶茶',
+      fragile: '酥皮冰火菠萝油',
+      long: '霓虹港风长招牌',
+      fan: '避风塘炒蟹大食箱',
+    },
+    rankTitles: ['旺角铁骑', '维港闪电侠', '香江金牌镖'],
+    baseDailyHeat: 22900,
+    baseRiders: 164,
+  },
+  {
+    id: 'mo',
+    name: '濠江官也街',
+    shortName: '澳门',
+    platePrefix: '澳',
+    slogan: '葡式碎石穿巷，现烤蛋挞猪扒包',
+    color: '#059669',
+    accentColor: '#FDE047',
+    bgTint: '#D1FAE5',
+    borderColor: '#047857',
+    weather: 'dusk',
+    specialtyDesc: '葡式焦糖蛋挞 · 猪扒包 · 木糠布丁',
+    parcelNames: {
+      normal: '脆皮厚切猪扒包',
+      fresh: '冻柠竹蔗茅根水',
+      fragile: '现烤葡式蛋挞礼盒',
+      long: '大三巴手作彩灯架',
+      fan: '澳葡马介休铜锅箱',
+    },
+    rankTitles: ['官也轻骑', '跨海大桥王', '濠江葡韵单王'],
+    baseDailyHeat: 19200,
+    baseRiders: 124,
+  },
+  {
+    id: 'tb',
+    name: '台北饶河街',
+    shortName: '台北',
+    platePrefix: '台A',
+    slogan: '机车瀑布并肩，卤肉珍珠奶茶飙送',
+    color: '#2563EB',
+    accentColor: '#FDE047',
+    bgTint: '#DBEAFE',
+    borderColor: '#1D4ED8',
+    weather: 'rainy',
+    specialtyDesc: '古早卤肉饭 · 黑糖波霸鲜奶 · 凤梨酥',
+    parcelNames: {
+      normal: '秘制古早卤肉饭',
+      fresh: '黑糖波霸珍珠鲜奶',
+      fragile: '金砖土凤梨酥礼匣',
+      long: '天灯祝福长礼筒',
+      fan: '夜市区蚵仔煎大食箱',
+    },
+    rankTitles: ['机车先锋', '信义风驰手', '台北夜市单王'],
+    baseDailyHeat: 21400,
+    baseRiders: 150,
   },
 ];
 
@@ -2524,10 +3180,10 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       weights: {
         pedestrian: 0.28,
         dog: 0.18,
-        speed_bump: 0.2,
-        puddle: 0.14,
-        slow_cart: 0.08,
-        cone: 0.12,
+        speed_bump: 0.22,
+        puddle: 0.16,
+        slow_cart: 0,
+        cone: 0.14,
         gull: 0,
         fish_cart: 0,
         luggage_cart: 0,
@@ -2667,10 +3323,10 @@ export function getLevelFocus(level: number): LevelFocus | null {
       awkward: 0.35,
       blocked: 0,
       urgency: { priority: 0.3, express: 0.12 },
-      weights: { speed_bump: 0.26 },
+      weights: { pedestrian: 0.3, dog: 0.18, speed_bump: 0.24, puddle: 0.16, cone: 0.12, slow_cart: 0 },
     };
   }
-  // L6-L9: Pure application levels (zero new road/HUD systems; unlock 3rd Gold Detour contract at L6)
+  // L6-L9: Pure application levels with gradual obstacle pacing (zero sudden cliff at L6)
   if (level === 6) {
     return {
       title: '淘金外单',
@@ -2679,7 +3335,7 @@ export function getLevelFocus(level: number): LevelFocus | null {
       awkward: 0.4,
       blocked: 0,
       urgency: { priority: 0.3, express: 0.12 },
-      weights: { puddle: 0.2, cone: 0.2 },
+      weights: { pedestrian: 0.28, dog: 0.18, speed_bump: 0.22, puddle: 0.18, cone: 0.14, slow_cart: 0 },
     };
   }
   if (level === 7) {
@@ -2690,18 +3346,18 @@ export function getLevelFocus(level: number): LevelFocus | null {
       awkward: 0.45,
       blocked: 1,
       urgency: { priority: 0.32, express: 0.12 },
-      weights: { puddle: 0.22, speed_bump: 0.24 },
+      weights: { pedestrian: 0.24, dog: 0.16, speed_bump: 0.22, puddle: 0.22, cone: 0.16, slow_cart: 0 },
     };
   }
   if (level === 8) {
     return {
       title: '重锚稳塔',
-      tip: '无新机制！重货放底求稳还是放顶先卸，跑出你的流派',
+      tip: '路况微升级（初见慢车）！重货放底求稳还是放顶先卸，跑出你的流派',
       mix: ['long', 'fan', 'fragile', 'normal'],
       awkward: 0.5,
       blocked: 1,
       urgency: { priority: 0.3, express: 0.14 },
-      weights: { slow_cart: 0.2, pedestrian: 0.26, cone: 0.18 },
+      weights: { pedestrian: 0.24, dog: 0.15, speed_bump: 0.2, puddle: 0.15, cone: 0.16, slow_cart: 0.1 },
     };
   }
   if (level === 9) {
@@ -2712,7 +3368,7 @@ export function getLevelFocus(level: number): LevelFocus | null {
       awkward: 0.52,
       blocked: 1,
       urgency: { priority: 0.38, express: 0.16 },
-      weights: { speed_bump: 0.24, puddle: 0.18 },
+      weights: { pedestrian: 0.22, dog: 0.15, speed_bump: 0.21, puddle: 0.16, cone: 0.14, slow_cart: 0.12 },
     };
   }
   // L10-L12 (Old Street District 2): introduce weather -> sudden events -> pedals & horn one at a time
@@ -2782,11 +3438,15 @@ export function getLevelConfig(level: number): LevelConfig {
     district === 'cyber_city' || district === 'mountain_station' ? 0.25 : 0.1 + tier * 0.02
   );
 
-  const baseSpacingMult = Math.max(0.78, 1.2 - tier * 0.04);
-  // Lv.5-9 breathing room so players enjoy applying the core loop without cramped gate spam
+  // Gradual obstacle pacing from Lv.5 through Lv.9 (never spike sharply at Lv.6 or reset abruptly at Lv.10)
   const spacingMult =
-    lv >= 5 && lv <= 9 ? Number((baseSpacingMult * 1.15).toFixed(2)) : baseSpacingMult;
-  const compositeChance = Math.min(0.65, 0.2 + tier * 0.05);
+    lv <= 9
+      ? Number((1.3 - (lv - 5) * 0.06).toFixed(2))
+      : Math.max(0.78, Number((1.04 - Math.min(0.26, (lv - 10) * 0.015)).toFixed(2)));
+  const compositeChance =
+    lv <= 9
+      ? Number((0.14 + (lv - 5) * 0.04).toFixed(2))
+      : Math.min(0.62, Number((0.3 + Math.min(0.32, (lv - 10) * 0.018)).toFixed(2)));
   const pickupIntervalSec = Math.max(5.8, 9.5 - tier * 0.4);
 
   const districtWeights: Record<ObstacleHazardKind, number> =
@@ -2800,7 +3460,7 @@ export function getLevelConfig(level: number): LevelConfig {
       ? { pedestrian: 0.15, dog: 0.12, speed_bump: 0.15, puddle: 0.14, slow_cart: 0.23, cone: 0.21, gull: 0, fish_cart: 0, luggage_cart: 0, train: 0, dock_worker: 0, station_crowd: 0 }
       : district === 'old_street'
       ? { pedestrian: 0.27, dog: 0.21, speed_bump: 0.14, puddle: 0.14, slow_cart: 0.12, cone: 0.12, gull: 0, fish_cart: 0, luggage_cart: 0, train: 0, dock_worker: 0, station_crowd: 0 }
-      : { pedestrian: 0.3, dog: 0.15, speed_bump: 0.25, puddle: 0.15, slow_cart: 0.05, cone: 0.1, gull: 0, fish_cart: 0, luggage_cart: 0, train: 0, dock_worker: 0, station_crowd: 0 };
+      : { pedestrian: 0.3, dog: 0.18, speed_bump: 0.24, puddle: 0.16, slow_cart: 0, cone: 0.12, gull: 0, fish_cart: 0, luggage_cart: 0, train: 0, dock_worker: 0, station_crowd: 0 };
 
   const goalDeliveries =
     lv <= 5 ? 2 : lv <= 11 ? 3 : lv <= 16 ? 4 : lv <= 21 ? 5 : 6;

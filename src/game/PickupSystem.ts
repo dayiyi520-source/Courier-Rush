@@ -24,6 +24,7 @@ import {
   RIDER_TITLES,
   RiderRankTier,
   RouteColor,
+  RouteContractId,
   URGENCY_PROFILES,
 } from './GameConfig';
 import { ParcelInstance } from './PackingSystem';
@@ -72,7 +73,8 @@ export class PickupSystem {
     allowUrgency: boolean = true,
     rng: () => number = Math.random,
     destinations?: NeighborId[],
-    capacityBonus: number = 0
+    capacityBonus: number = 0,
+    contract?: RouteContractId
   ): void {
     const lv = levelCfg?.level ?? 1;
     this.minSelect = lv === 1 ? 1 : 2;
@@ -138,6 +140,29 @@ export class PickupSystem {
       }
     }
 
+    // Apply Lv.5+ Route Contract flavor onto the shelf mix without breaking terrain clearances.
+    if (lv >= 5 && contract) {
+      if (contract === 'express_rush') {
+        let converted = 0;
+        for (let i = 0; i < types.length && converted < 2; i++) {
+          if (types[i] === 'normal' || types[i] === 'long') {
+            types[i] = 'fresh';
+            converted++;
+          }
+        }
+      } else if (contract === 'heavy_haul') {
+        let hasFan = types.includes('fan');
+        let added = 0;
+        for (let i = 0; i < types.length && added < 2; i++) {
+          if (types[i] === 'normal') {
+            types[i] = !hasFan ? 'fan' : added % 2 === 0 ? 'fragile' : 'long';
+            hasFan = true;
+            added++;
+          }
+        }
+      }
+    }
+
     // Tight low-clearance runs (限高 3 格 daily/festival) must remain packable without excessive 2x2 blockers
     if (levelCfg?.terrain?.kinds.includes('height_bar') && levelCfg.terrain.clearanceHeight <= 3) {
       let fanSeen = 0;
@@ -166,13 +191,19 @@ export class PickupSystem {
       }
     }
 
-    // Roll urgencies combining Rider Rank perks and Level difficulty overrides
+    // Roll urgencies combining Rider Rank perks, Route Contract bias, and Level difficulty overrides
     const lvPriority = levelCfg?.forcedUrgencyOdds?.priority;
     const lvExpress = levelCfg?.forcedUrgencyOdds?.express;
+    const contractExpressBoost = lv >= 5 && contract === 'express_rush' ? 0.16 : 0;
+    const contractPriorityBoost = lv >= 5 && contract === 'express_rush' ? 0.14 : 0;
     const urgencies: ParcelUrgency[] = types.map((type) => {
       if (!allowUrgency) return 'normal';
-      const baseExpr = lvExpress !== undefined ? (lvExpress === 0 ? 0 : Math.max(rank.expressChance, lvExpress)) : rank.expressChance;
-      const basePrio = lvPriority !== undefined ? (lvPriority === 0 ? 0 : Math.max(rank.priorityChance, lvPriority)) : rank.priorityChance;
+      const baseExpr =
+        (lvExpress !== undefined ? (lvExpress === 0 ? 0 : Math.max(rank.expressChance, lvExpress)) : rank.expressChance) +
+        contractExpressBoost;
+      const basePrio =
+        (lvPriority !== undefined ? (lvPriority === 0 ? 0 : Math.max(rank.priorityChance, lvPriority)) : rank.priorityChance) +
+        contractPriorityBoost;
       const expressOdds = type === 'fan' ? baseExpr * 0.35 : baseExpr;
       const priorityOdds = type === 'fan' ? basePrio * 0.5 : basePrio;
       const roll = rng();
@@ -188,6 +219,13 @@ export class PickupSystem {
       const idx = candidateIdx >= 0 ? candidateIdx : 0;
       const allowExpress = !levelCfg || (lvExpress ?? rank.expressChance) > 0;
       urgencies[idx] = allowExpress && rank.expressChance >= 0.14 && rng() < 0.5 ? 'express' : 'priority';
+    }
+    if (lv >= 5 && contract === 'express_rush' && allowUrgency) {
+      const urgentCount = urgencies.filter((u) => u !== 'normal').length;
+      if (urgentCount < 2) {
+        const idx = urgencies.findIndex((u, i) => u === 'normal' && types[i] !== 'fan');
+        if (idx >= 0) urgencies[idx] = 'express';
+      }
     }
 
     // Semantic route colors: red express, blue priority, green normal.
@@ -211,9 +249,11 @@ export class PickupSystem {
     // alongside the predetermined main-route base orders ("主线基础快递").
     const goalNeeded = Math.max(2, levelCfg?.goalDeliveries ?? 3);
     const minRouteCards = Math.max(goalNeeded + 2, Math.min(allDestinations.length, 4));
+    const maxBonusCap = lv >= 5 && contract === 'gold_detour' ? 4 : 3;
+    const extraDetourSlot = lv >= 5 && contract === 'gold_detour' ? 1 : 0;
     const bonusSlotCount =
       this.unlimitedSelect && types.length >= minRouteCards + 2
-        ? Math.min(3, Math.max(2, types.length - minRouteCards))
+        ? Math.min(maxBonusCap, Math.max(2, types.length - minRouteCards) + extraDetourSlot)
         : 0;
     const bonusIndices = new Set<number>();
     if (bonusSlotCount > 0) {
@@ -267,8 +307,15 @@ export class PickupSystem {
       const fragMax = tpl.durability ? tpl.durability + fragileExtraDurability : undefined;
       const rawTip =
         Math.round(tpl.tip * uProf.tipMult * (variant.tipMult ?? 1)) + uProf.tipFlatBonus;
-      const tip = isBonus ? Math.round(rawTip * 1.45) + 28 : rawTip;
-      const baseFee = Math.round(tpl.baseFee * (variant.feeMult ?? 1) * (isBonus ? 1.15 : 1));
+      const detourTipBoost = isBonus && lv >= 5 && contract === 'gold_detour' ? 32 : 0;
+      const tip = isBonus ? Math.round(rawTip * 1.45) + 28 + detourTipBoost : rawTip;
+      const heavyHaulFeeBoost =
+        lv >= 5 && contract === 'heavy_haul' && (type === 'fan' || type === 'long' || type === 'fragile')
+          ? 1.18
+          : 1;
+      const baseFee = Math.round(
+        tpl.baseFee * (variant.feeMult ?? 1) * (isBonus ? 1.15 : 1) * heavyHaulFeeBoost
+      );
 
       return {
         id: `pick_${idx}_${rng().toString(36).slice(2, 6)}`,

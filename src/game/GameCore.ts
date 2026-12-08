@@ -65,6 +65,9 @@ import {
   PROFIT_GRADE_S_MULT,
   MIN_RUN_COINS,
   ROUTE_COLOR_NAMES,
+  ROUTE_CONTRACT_ORDER,
+  ROUTE_CONTRACTS,
+  RouteContractId,
   SuddenEventKind,
   TOWER_PHYSICS,
   URGENCY_PROFILES,
@@ -4564,6 +4567,17 @@ export class GameCore {
   private bestCleanStreak: number = 0;
   private runBulldozerSmashes: number = 0;
   private synergyDashTimer: number = 0;
+  /** Lv.5+ goal-based route contract chosen on Pickup shelf (governs shelf flavor & settlement bonus, never forces stop order). */
+  private selectedContract: RouteContractId = 'express_rush';
+  private pickupContractRects: { id: RouteContractId; x: number; y: number; w: number; h: number }[] = [];
+  private lastDeliveredRecipientKey: string | null = null;
+  private runRouteCombos: number = 0;
+  private runEarlyHeavyUnload: boolean = false;
+  private runContractBonus: number = 0;
+  private runContractMet: boolean = false;
+  private runDeliveredUrgentOrFresh: number = 0;
+  private runDeliveredHeavyOrBulky: number = 0;
+  private runDeliveredHighValue: number = 0;
   private runFreightEarned: number = 0;
   private runTipEarned: number = 0;
   private runComboBonus: number = 0;
@@ -6608,8 +6622,11 @@ export class GameCore {
       w: vm.stageRight - padX - ticketX,
       h: headerH,
     };
+    const levelCfg = this.getActiveLevelConfig();
+    const showContractBar =
+      levelCfg.level >= 5 && !levelCfg.tutorialSteps && !this.activeSpecialQuestNeighborId;
     const tipY = headerY + headerH + vm.s(8);
-    const tipH = vm.s(26);
+    const tipH = showContractBar ? vm.s(30) : vm.s(26);
     const tipRect = { x: vm.stageLeft + vm.s(16), y: tipY, w: vm.stageWidth - vm.s(32), h: tipH };
 
     const footerH = vm.s(74);
@@ -7338,10 +7355,13 @@ export class GameCore {
     ]);
 
     if (b.settledTips > 0) {
-      rows.push([
-        '额外小费',
-        b.perfPayout > 0 ? `含绩效¥${b.perfPayout} · +¥${b.settledTips}` : `+¥${b.settledTips}`,
-      ]);
+      const tipDetail =
+        this.runContractBonus > 0
+          ? `含契约¥${this.runContractBonus} · +¥${b.settledTips}`
+          : b.perfPayout > 0
+            ? `含绩效¥${b.perfPayout} · +¥${b.settledTips}`
+            : `+¥${b.settledTips}`;
+      rows.push(['额外小费', tipDetail]);
     }
 
     if (this.runAdDoubleBonus > 0) {
@@ -7372,6 +7392,9 @@ export class GameCore {
 
     if (rows.length < 4) {
       const featBits: string[] = [];
+      if (this.runContractMet) featBits.push(`${ROUTE_CONTRACTS[this.selectedContract].shortLabel}契约达成`);
+      if (this.runRouteCombos > 0) featBits.push(`顺路连送×${this.runRouteCombos}`);
+      if (this.runEarlyHeavyUnload) featBits.push('先卸重货');
       if (this.runHighSpeedNarrowPasses > 0) featBits.push(`窄巷飞驰×${this.runHighSpeedNarrowPasses}`);
       else if (this.runHighSpeedTerrainPasses > 0) featBits.push(`高光穿行×${this.runHighSpeedTerrainPasses}`);
       else if (this.runTerrainPasses > 0) featBits.push(`捷径×${this.runTerrainPasses}`);
@@ -8395,6 +8418,37 @@ export class GameCore {
     if (challenge) {
       track('challenge_start', { mode: challenge, level: this.currentLevel });
     }
+    this.populatePickupShelf();
+    if (festival) {
+      track('festival_start', { id: festival, level: this.currentLevel });
+    }
+    this.tutorialTracked.clear();
+    this.packingTime = this.challengeMode ? 30 : -1;
+    this.trackTutorial('lobby_cta');
+    const levelCfg = this.getActiveLevelConfig();
+    track('level_start', {
+      level: levelCfg.level,
+      goal: levelCfg.goalDeliveries,
+      gateMode: levelCfg.mechanics.gateMode,
+      tower: levelCfg.isTutorial ? 'tutorial' : 'standard',
+    });
+    this.strapBound = false;
+    this.strapsMax =
+      (this.currentBoxId === 'b2' ||
+      this.currentBoxId === 'b3' ||
+      this.currentAccessoryId === 'a2' ||
+      this.currentAccessoryId === 'a3'
+        ? 3
+        : 2) + this.getCurrentCityTitle().strapBonus;
+    this.pickupPage = 0;
+    this.state = 'PICKUP';
+    platform.playSound('tap');
+  }
+
+  /** Populates (or re-populates when switching Lv.5+ route contract) the pickup shelf consistently. */
+  private populatePickupShelf(): void {
+    const challenge = this.challengeMode;
+    const festival = this.activeFestival ?? undefined;
     this.dailyRng = challenge === 'daily' ? this.createDailyRng() : this.mulberry32(this.pickupSeed);
     this.obstacleManager.rng = this.dailyRng ?? Math.random;
     this.runSpecialNeighbors.clear();
@@ -8421,6 +8475,10 @@ export class GameCore {
       track('focus_intro', { level: levelCfg.level, tip: levelCfg.focusTip });
     }
     this.runDestinationPool = this.getDestinationPool(levelCfg);
+    const activeContract =
+      levelCfg.level >= 5 && !levelCfg.tutorialSteps && !this.activeSpecialQuestNeighborId
+        ? this.selectedContract
+        : undefined;
     this.pickup.init(
       acc.freshBonusSec,
       acc.fragileExtraDurability,
@@ -8429,7 +8487,8 @@ export class GameCore {
       levelCfg.mechanics.urgency,
       this.dailyRng ?? Math.random,
       this.runDestinationPool.map((n) => n.id),
-      this.getPickupUpgradeBonus()
+      this.getPickupUpgradeBonus(),
+      activeContract
     );
     this.applySpecialOrder(levelCfg);
     this.applySpecialQuestOrder(levelCfg);
@@ -8448,29 +8507,6 @@ export class GameCore {
         }
       }
     }
-    if (festival) {
-      track('festival_start', { id: festival, level: this.currentLevel });
-    }
-    this.tutorialTracked.clear();
-    this.packingTime = this.challengeMode ? 30 : -1;
-    this.trackTutorial('lobby_cta');
-    track('level_start', {
-      level: levelCfg.level,
-      goal: levelCfg.goalDeliveries,
-      gateMode: levelCfg.mechanics.gateMode,
-      tower: levelCfg.isTutorial ? 'tutorial' : 'standard',
-    });
-    this.strapBound = false;
-    this.strapsMax =
-      (this.currentBoxId === 'b2' ||
-      this.currentBoxId === 'b3' ||
-      this.currentAccessoryId === 'a2' ||
-      this.currentAccessoryId === 'a3'
-        ? 3
-        : 2) + this.getCurrentCityTitle().strapBonus;
-    this.pickupPage = 0;
-    this.state = 'PICKUP';
-    platform.playSound('tap');
   }
 
   /** Commits the picked parcels into the cargo box and opens the packing grid. */
@@ -9030,6 +9066,14 @@ export class GameCore {
     this.runDeliveries = 0;
     this.runRouteDeliveries = 0;
     this.runBonusDeliveries = 0;
+    this.lastDeliveredRecipientKey = null;
+    this.runRouteCombos = 0;
+    this.runEarlyHeavyUnload = false;
+    this.runContractBonus = 0;
+    this.runContractMet = false;
+    this.runDeliveredUrgentOrFresh = 0;
+    this.runDeliveredHeavyOrBulky = 0;
+    this.runDeliveredHighValue = 0;
     this.runSpecialQuestCompleted = [];
     this.runDeliveredUnits = 0;
     this.runTotalOrders = 0;
@@ -9420,54 +9464,29 @@ export class GameCore {
           ...this.sideParcels.map((p) => p.id),
           ...this.bedParcels.map((p) => p.id),
         ]);
-        const topIds = new Set(this.getTopParcels(2).map((p) => p.id));
+        const topOrdered = this.getTopParcels(this.remainingParcels.length);
+        const topIds = new Set(topOrdered.slice(0, 2).map((p) => p.id));
         const deliverable = pending.filter(
           (o) => topIds.has(o.parcelId) || mountIds.has(o.parcelId)
         );
         const pool = deliverable.length >= Math.min(limit, pending.length) ? deliverable : pending;
 
-        if (limit >= 2 && pool.length >= 2 && levelCfg.level >= 5) {
-          const tempFirst = pool.filter((o) => hookIds.has(o.parcelId));
-          const scored = pool.map((o) => ({
-            order: o,
-            eff: this.evaluateOrderUnloadEffect(o),
-          }));
-          const shaperCandidates = scored
-            .filter(
-              (s) =>
-                s.eff.shapeKind === 'drop_height' ||
-                s.eff.shapeKind === 'clear_wide' ||
-                s.eff.shapeKind === 'rebalance'
-            )
-            .sort((a, b) => b.eff.priorityScore - a.eff.priorityScore);
-          const rewardCandidates = [...scored].sort(
-            (a, b) =>
-              (b.order.isTemp ? 1 : 0) - (a.order.isTemp ? 1 : 0) ||
-              urgencyRank(a.order.urgency) - urgencyRank(b.order.urgency) ||
-              b.order.fee + b.order.tip - (a.order.fee + a.order.tip)
-          );
+        // Tower order is the sole truth for route order: top of tower (and accessible mounts) come out first.
+        const lifoRank = new Map<string, number>();
+        topOrdered.forEach((p, idx) => lifoRank.set(p.id, idx));
+        this.hookParcels.forEach((p, idx) => lifoRank.set(p.id, 0.4 + idx * 0.01));
+        this.sideParcels.forEach((p, idx) => lifoRank.set(p.id, 1.2 + idx * 0.01));
+        this.bedParcels.forEach((p, idx) => lifoRank.set(p.id, 1.3 + idx * 0.01));
+        const rankOf = (o: DeliveryOrder): number => lifoRank.get(o.parcelId) ?? 99;
 
-          if (tempFirst.length > 0 && shaperCandidates.length > 0) {
-            const first = tempFirst[0];
-            const second =
-              shaperCandidates.find((s) => s.order.orderId !== first.orderId)?.order ??
-              pool.find((o) => o.orderId !== first.orderId)!;
-            ordered = [first, second];
-          } else if (shaperCandidates.length > 0) {
-            const bestShaper = shaperCandidates[0].order;
-            const bestContrast =
-              rewardCandidates.find((s) => s.order.orderId !== bestShaper.orderId)?.order ??
-              pool.find((o) => o.orderId !== bestShaper.orderId)!;
-            ordered = [bestShaper, bestContrast];
-          } else {
-            ordered = rewardCandidates.map((s) => s.order);
-          }
-        } else {
-          ordered = [
-            ...pool.filter((o) => hookIds.has(o.parcelId)),
-            ...pool.filter((o) => !hookIds.has(o.parcelId)),
-          ];
-        }
+        ordered = [...pool].sort(
+          (a, b) =>
+            rankOf(a) - rankOf(b) ||
+            (b.isTemp ? 1 : 0) - (a.isTemp ? 1 : 0) ||
+            (hookIds.has(b.parcelId) ? 1 : 0) - (hookIds.has(a.parcelId) ? 1 : 0) ||
+            urgencyRank(a.urgency) - urgencyRank(b.urgency) ||
+            b.fee + b.tip - (a.fee + a.tip)
+        );
       } else {
         ordered = pending.sort(
           (a, b) =>
@@ -13344,6 +13363,71 @@ export class GameCore {
       basePayout = Math.round(basePayout * Math.min(1.5, festivalRun.baseMultiplier));
     }
     const { cx, playerY, ws } = this.getViewportMetrics();
+    if (targetOrder) {
+      const pTmpl = PARCEL_TEMPLATES[targetOrder.parcelType];
+      const isHeavyOrBulky =
+        targetOrder.parcelType === 'fan' ||
+        (pTmpl?.weight ?? 1) >= 1.6 ||
+        (pTmpl ? pTmpl.w * pTmpl.h >= 4 : false);
+      if (
+        targetOrder.urgency === 'express' ||
+        targetOrder.urgency === 'priority' ||
+        targetOrder.parcelType === 'fresh'
+      ) {
+        this.runDeliveredUrgentOrFresh++;
+      }
+      if (isHeavyOrBulky) {
+        this.runDeliveredHeavyOrBulky++;
+      }
+      if (targetOrder.orderRole === 'bonus' || targetOrder.fee + targetOrder.tip >= 75) {
+        this.runDeliveredHighValue++;
+      }
+
+      // Early heavy unload: clearing heavy cargo on stop 1 or 2 stabilizes the rest of the run
+      const wasHeavyUnload =
+        targetOrder.parcelType === 'fan' || (pTmpl?.weight ?? 1) >= 1.6;
+      const remainingCargoCount =
+        this.remainingParcels.length +
+        this.hookParcels.length +
+        this.sideParcels.length +
+        this.bedParcels.length;
+      if (wasHeavyUnload && this.runDeliveries <= 2 && remainingCargoCount > 0) {
+        this.runEarlyHeavyUnload = true;
+        this.towerRisk = Math.max(0, this.towerRisk - 0.1);
+        this.driving.spawnText(
+          '🪶 先卸重货！后半程轻车稳行',
+          this.driving.renderLaneX,
+          playerY - 114 * ws,
+          '#16A34A',
+          1.05
+        );
+      }
+
+      // Back-to-back neighbor delivery combo: same recipient in player-built order accelerates next gate
+      const recipientKey = isBonusOrder
+        ? `bonus:${targetOrder.recipientId ?? customerId}`
+        : `nb:${customerId}`;
+      if (this.lastDeliveredRecipientKey === recipientKey) {
+        this.runRouteCombos++;
+        this.runPerformanceBonus += 35;
+        if (this.gateSpawnCount < this.gateTargets.length) {
+          const limit = this.runTimeLimit > 0 ? this.runTimeLimit : this.maxDrivingTime;
+          const progress = limit > 0 ? Math.max(0, Math.min(1, 1 - this.drivingTime / limit)) : 0;
+          const curTarget = this.gateTargets[this.gateSpawnCount];
+          if (curTarget > progress) {
+            this.gateTargets[this.gateSpawnCount] = progress + (curTarget - progress) * 0.62;
+          }
+        }
+        this.driving.spawnText(
+          '🔗 同站顺路连送！下门加速 +¥35',
+          this.driving.renderLaneX,
+          playerY - 128 * ws,
+          '#7C3AED',
+          1.08
+        );
+      }
+      this.lastDeliveredRecipientKey = recipientKey;
+    }
     const platformStopBonus =
       this.getActiveDistrict().specialMechanic === 'slope' && this.driving.speed <= 95 ? 20 : 0;
     if (platformStopBonus > 0) {
@@ -14321,6 +14405,32 @@ export class GameCore {
           (q) => q.neighborId === this.activeSpecialQuestNeighborId
         );
     }
+    this.runContractMet = false;
+    this.runContractBonus = 0;
+    if (levelCfg.level >= 5 && !levelCfg.tutorialSteps && !this.activeSpecialQuestNeighborId) {
+      const cDef = ROUTE_CONTRACTS[this.selectedContract];
+      let met = false;
+      if (this.selectedContract === 'express_rush') {
+        met = this.levelPassed && this.runExpired === 0 && this.runDeliveredUrgentOrFresh > 0;
+      } else if (this.selectedContract === 'heavy_haul') {
+        met =
+          this.levelPassed &&
+          this.towerLostCount === 0 &&
+          this.runBrokenCount === 0 &&
+          this.runDeliveredHeavyOrBulky > 0;
+      } else if (this.selectedContract === 'gold_detour') {
+        met = this.levelPassed && (this.runBonusDeliveries > 0 || this.runDeliveredHighValue > 0);
+      }
+      if (met) {
+        this.runContractMet = true;
+        this.runContractBonus = cDef.bonusCoins;
+        track('route_contract_met', {
+          level: levelCfg.level,
+          contract: this.selectedContract,
+          bonus: cDef.bonusCoins,
+        });
+      }
+    }
     const firstClear =
       !this.isFestivalChallenge &&
       !isChallenge &&
@@ -14673,7 +14783,8 @@ export class GameCore {
     const bottom = [...this.packing.placed].sort((a, b2) => (a.y ?? 0) - (b2.y ?? 0))[0]?.parcel;
     this.settlementReviewMode = 'warn';
 
-    // 1) Top priority: Packing root-cause diagnosis (LIFO buried urgent/fresh/early-stop or top-heavy stacking)
+    const enforceStopOrder = !this.getActiveLevelConfig().mechanics.lifoTower;
+    // 1) Top priority: Packing root-cause diagnosis (LIFO buried urgent/fresh or top-heavy stacking)
     const buriedUrgentItem = lifoOrdered.slice(1).find((it, idx) => {
       const p = it.parcel;
       const isUrg = p.urgency === 'express' || p.urgency === 'priority' || p.type === 'fresh';
@@ -14686,6 +14797,7 @@ export class GameCore {
             above.parcel.type !== 'fresh'
         );
       const hasLaterStopAbove =
+        enforceStopOrder &&
         p.stopOrder !== undefined &&
         lifoOrdered
           .slice(0, idx + 1)
@@ -14694,7 +14806,7 @@ export class GameCore {
     });
 
     if ((!this.levelPassed || this.runExpired > 0) && buriedUrgentItem) {
-      return `装塔病因：「${buriedUrgentItem.parcel.name}」压在下层致顺路/时效受阻 → 改法：急件与早站件放塔顶先送`;
+      return `装塔病因：「${buriedUrgentItem.parcel.name}」压在下层致时效受阻 → 改法：急件与保鲜件放塔顶先送`;
     }
     if (this.towerLostCount > 0) {
       if (
@@ -14733,7 +14845,7 @@ export class GameCore {
     if (!this.levelPassed && this.tracksRouteGoalOnly()) {
       const goal = this.getActiveLevelConfig().goalDeliveries;
       if (this.runRouteDeliveries < goal) {
-        return `路线订单送达 ${this.runRouteDeliveries}/${goal} 单 · 改法：按①→②站序从塔顶往下叠放`;
+        return `基础路线单送达 ${this.runRouteDeliveries}/${goal} 单 · 改法：优先装足基础单，急件放塔顶先送`;
       }
     }
     if (!this.levelPassed) {
@@ -14759,9 +14871,26 @@ export class GameCore {
       return `未带走 ${this.runAbandonedRouteCount} 单基础快递，扣款 -¥${this.runAbandonedRoutePenalty}`;
     }
 
+    const levelCfg = this.getActiveLevelConfig();
+    const hasRouteContract =
+      levelCfg.level >= 5 && !levelCfg.tutorialSteps && !this.activeSpecialQuestNeighborId;
+    if (hasRouteContract && !this.runContractMet) {
+      const cDef = ROUTE_CONTRACTS[this.selectedContract];
+      if (this.selectedContract === 'express_rush') {
+        return `${cDef.shortLabel}契约未达成：需带急件或生鲜且零超时（建议放塔顶先送）`;
+      }
+      if (this.selectedContract === 'heavy_haul') {
+        return `${cDef.shortLabel}契约未达成：需带重件/大件且零掉件零破损`;
+      }
+      return `${cDef.shortLabel}契约未达成：需至少送达1单高价外单或高酬快递`;
+    }
+
     // Passed cleanly: spotlight the player's Select -> Pack -> Deliver highlights
     this.settlementReviewMode = 'win';
     const highlights: string[] = [];
+    if (this.runContractMet) highlights.push(`${ROUTE_CONTRACTS[this.selectedContract].shortLabel}+¥${this.runContractBonus}`);
+    if (this.runRouteCombos > 0) highlights.push(`顺路连送×${this.runRouteCombos}`);
+    if (this.runEarlyHeavyUnload) highlights.push('先卸重货');
     if (this.runHighSpeedNarrowPasses > 0) highlights.push(`窄巷飞驰×${this.runHighSpeedNarrowPasses}`);
     if (this.runGrazeDodges > 0) highlights.push(`极限闪避×${this.runGrazeDodges}`);
     if (b.perfPayout > 0) highlights.push(`绩效+¥${b.perfPayout}`);
@@ -14907,7 +15036,8 @@ export class GameCore {
       this.runRatingBonus +
       this.runFirstClearBonus +
       this.runFestivalReward +
-      this.runCityLeagueReward;
+      this.runCityLeagueReward +
+      this.runContractBonus;
     const perfPayout = this.levelPassed
       ? this.runPerformanceBonus
       : Math.round(this.runPerformanceBonus * 0.5);
@@ -15297,6 +15427,21 @@ export class GameCore {
       this.state = 'LOBBY';
       platform.playSound('tap');
       return;
+    }
+    // Lv.5+ Route Contract switcher pills at top of shelf
+    for (const cr of this.pickupContractRects) {
+      if (x >= cr.x && x <= cr.x + cr.w && y >= cr.y && y <= cr.y + cr.h) {
+        if (this.selectedContract !== cr.id) {
+          this.selectedContract = cr.id;
+          this.pickupPage = 0;
+          this.populatePickupShelf();
+          const cDef = ROUTE_CONTRACTS[cr.id];
+          this.showNotice(`已切换「${cDef.label}」· ${cDef.goalDesc}`);
+          track('route_contract_select', { level: this.getActiveLevelConfig().level, contract: cr.id });
+        }
+        platform.playSound('tap');
+        return;
+      }
     }
     // Pagination buttons when > 10 parcels exist
     if (pl.hasPages) {
@@ -19920,45 +20065,71 @@ export class GameCore {
     ctx.textAlign = 'right';
     ResourceManager.drawText(ctx, `货架 ${box.towerWidth}宽×${box.towerHeight}高`, tk.x + tk.w - pl.s(10), tk.y + hdrBand * 0.52);
 
-    // Level Tutorial / tower rule strip
+    // Level Tutorial / Lv.5+ Goal-Based Route Contract Bar
     const rank = getRiderRank(this.totalEarnedCoins).current;
     const urgentOddsPct = Math.round((rank.priorityChance + rank.expressChance) * 100);
     const pickupTip = this.getTutorialHint();
+    this.pickupContractRects = [];
+    const showContractBar =
+      levelCfg.level >= 5 && !levelCfg.tutorialSteps && !this.activeSpecialQuestNeighborId;
     if (!pickupTip) {
       const tr = pl.tipRect;
-      spriteManager.drawCelPanel(
-        ctx,
-        tr.x,
-        tr.y,
-        tr.w,
-        tr.h,
-        pl.s(10),
-        levelCfg.isTutorial ? '#DCFCE7' : '#FFF7D6',
-        levelCfg.isTutorial ? '#86EFAC' : '#EFE3CC',
-        pl.lw(2)
-      );
-      ctx.fillStyle = levelCfg.isTutorial ? '#166534' : '#8C6239';
-      ctx.font = `bold ${pl.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const mountSlotsCount = this.getMountSlots().length;
-      const capSuffix = mountSlotsCount > 0 ? ` · 挂/斗×${mountSlotsCount}` : '';
-      let routePreview = '';
-      if (!levelCfg.tutorialSteps && this.pickup.unlimitedSelect && this.pickup.routeOrder.length > 0) {
-        const stops = this.pickup.routeOrder
-          .slice(0, 6)
-          .map((id, idx) => {
-            const nb = this.neighbors.find((n) => n.id === id);
-            return `${this.formatStopBadge(idx + 1)}${nb ? nb.dest : ''}`;
-          })
-          .join('→');
-        routePreview = `近→远路线: ${stops}${capSuffix}`;
+      if (showContractBar) {
+        const gap = pl.s(6);
+        const pillW = (tr.w - gap * 2) / 3;
+        ROUTE_CONTRACT_ORDER.forEach((cId, idx) => {
+          const cDef = ROUTE_CONTRACTS[cId];
+          const px = tr.x + idx * (pillW + gap);
+          const py = tr.y;
+          const active = this.selectedContract === cId;
+          this.pickupContractRects.push({ id: cId, x: px, y: py, w: pillW, h: tr.h });
+
+          spriteManager.drawCelPanel(
+            ctx,
+            px,
+            py,
+            pillW,
+            tr.h,
+            pl.s(10),
+            active ? cDef.bgColor : 'rgba(255, 253, 245, 0.9)',
+            active ? cDef.borderColor : '#DECBB1',
+            pl.lw(active ? 2.2 : 1.5)
+          );
+          ctx.fillStyle = active ? cDef.color : '#6B4226';
+          ctx.font = `900 ${pl.font(9.8, 8.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ResourceManager.drawText(
+            ctx,
+            `${cDef.shortLabel} +¥${cDef.bonusCoins}`,
+            px + pillW * 0.5,
+            py + tr.h * 0.52,
+            pillW - pl.s(8)
+          );
+        });
+      } else {
+        spriteManager.drawCelPanel(
+          ctx,
+          tr.x,
+          tr.y,
+          tr.w,
+          tr.h,
+          pl.s(10),
+          levelCfg.isTutorial ? '#DCFCE7' : '#FFF7D6',
+          levelCfg.isTutorial ? '#86EFAC' : '#EFE3CC',
+          pl.lw(2)
+        );
+        ctx.fillStyle = levelCfg.isTutorial ? '#166534' : '#8C6239';
+        ctx.font = `bold ${pl.font(10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const mountSlotsCount = this.getMountSlots().length;
+        const capSuffix = mountSlotsCount > 0 ? ` · 挂/斗×${mountSlotsCount}` : '';
+        const hintMsg = levelCfg.tutorialSteps
+          ? levelCfg.tutorialSteps.pickup
+          : `Lv.${rank.level} ${rank.title} · 目标${levelCfg.goalDeliveries}单 · 货架${box.towerWidth}×${box.towerHeight}${capSuffix} · 急件${urgentOddsPct}%`;
+        ResourceManager.drawText(ctx, hintMsg, pl.cx, tr.y + tr.h * 0.5, tr.w - pl.s(16));
       }
-      const hintMsg = levelCfg.tutorialSteps
-        ? levelCfg.tutorialSteps.pickup
-        : routePreview ||
-          `Lv.${rank.level} ${rank.title} · 目标${levelCfg.goalDeliveries}单 · 货架${box.towerWidth}×${box.towerHeight}${capSuffix} · 急件${urgentOddsPct}%`;
-      ResourceManager.drawText(ctx, hintMsg, pl.cx, tr.y + tr.h * 0.5, tr.w - pl.s(16));
       this.tutorialSkipHit = null;
     }
 
@@ -20094,22 +20265,27 @@ export class GameCore {
       const activeLoadWarn = loadPreview?.tone === 'warn' ? loadPreview : null;
       const showGoodMix = !fuzzyAnchor && loadPreview?.tone === 'good' ? loadPreview : null;
       const activePreview = activeLoadWarn ?? showGoodMix;
+      const contractDef = ROUTE_CONTRACTS[this.selectedContract];
       const badgeLabel = showFocus
         ? '新策略'
         : activePreview
           ? activePreview.label
           : fuzzyAnchor
             ? fuzzyAnchor.badge
-            : '选货提示';
+            : showContractBar
+              ? '契约目标'
+              : '选货提示';
       const reminderText = showFocus
         ? this.focusTipBanner!
         : activePreview
           ? activePreview.text
           : fuzzyAnchor
             ? fuzzyAnchor.text
-            : levelCfg.level <= 3
-              ? '先挑包裹，再去装车台叠稳出发'
-              : '路线由近及远：重/远件垫底稳塔，轻/近件放顶先送';
+            : showContractBar
+              ? `${contractDef.goalDesc} (+¥${contractDef.bonusCoins}) · 装塔顺序自订`
+              : levelCfg.level <= 3
+                ? '先挑包裹，再去装车台叠稳出发'
+                : '重件垫底稳塔，急件放顶层第1站先送';
 
       const isGoodBar = !showFocus && activePreview?.tone === 'good';
       const isWarnBar = !showFocus && (activePreview?.tone === 'warn' || (!!fuzzyAnchor && !activePreview));
@@ -20295,14 +20471,18 @@ export class GameCore {
     const isBonusCard = parcel.orderRole === 'bonus';
     const destForPref = !isBonusCard ? this.neighbors.find((n) => n.id === parcel.destId) : undefined;
     const isPrefMatch = !!(destForPref && isParcelPreferredForNeighbor(destForPref.id, parcel.type));
-    const showStopBadge = this.pickup.unlimitedSelect && !isBonusCard && !!parcel.stopOrder;
+    // Tower order IS the route—do not display fake system-enforced stop numbers (①②③) when lifoTower is active.
+    const showStopBadge =
+      !this.getActiveLevelConfig().mechanics.lifoTower &&
+      !this.pickup.unlimitedSelect &&
+      !isBonusCard &&
+      !!parcel.stopOrder;
     const stopBadgeW = showStopBadge ? vm.s(ultraCompact ? 18 : 22) : 0;
     const hasChip =
       (urgency !== 'normal' || !!parcel.isSpecial || isQuestCard || isPrefMatch) && r.h >= vm.s(52);
     const chipH = Math.max(vm.s(11.5), Math.min(vm.s(16), r.h * 0.175));
     const chipW = Math.min(textMaxW, vm.s(ultraCompact ? 42 : compact ? 48 : 54));
 
-    // Name (reserves top-right corner for route stop badge on Lv.5+).
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = isQuestCard ? '#5B21B6' : INK;
@@ -20478,26 +20658,31 @@ export class GameCore {
       const bottomY = r.y + r.h - vm.s(10);
       let lineStartX = r.x + vm.s(10);
 
-      // Distance tier pill (近 / 中 / 远) synced with the top route order
+      // Area / role pill on Lv.5+ (外单 for optional detour bonus orders, 近/中/远 for neighborhood zone)
       const stopOrd = parcel.stopOrder ?? 0;
       const totalStops = Math.max(1, this.pickup.routeOrder.length);
-      if (this.pickup.unlimitedSelect && stopOrd > 0) {
+      if (this.pickup.unlimitedSelect && (isBonusCard || stopOrd > 0)) {
         let distLabel = '中';
         let distBg = '#CCFBF1';
         let distBorder = '#0F766E';
         let distTxt = '#0F766E';
-        if (stopOrd === 1) {
+        if (isBonusCard) {
+          distLabel = '外单';
+          distBg = '#FEF3C7';
+          distBorder = '#D97706';
+          distTxt = '#92400E';
+        } else if (stopOrd === 1) {
           distLabel = '近';
           distBg = '#E0F2FE';
           distBorder = '#0284C7';
           distTxt = '#0369A1';
         } else if (totalStops === 2 || stopOrd >= totalStops) {
           distLabel = '远';
-          distBg = '#FEF3C7';
-          distBorder = '#B45309';
-          distTxt = '#92400E';
+          distBg = '#EDE9FE';
+          distBorder = '#7C3AED';
+          distTxt = '#5B21B6';
         }
-        const dpW = vm.s(18);
+        const dpW = vm.s(isBonusCard ? 26 : 18);
         const dpH = vm.s(13);
         ctx.fillStyle = distBg;
         ctx.strokeStyle = distBorder;
@@ -20507,7 +20692,7 @@ export class GameCore {
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = distTxt;
-        ctx.font = `bold ${vm.font(7.8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.font = `bold ${vm.font(7.6, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ResourceManager.drawText(ctx, distLabel, lineStartX + dpW * 0.5, bottomY + vm.s(0.4));
@@ -20784,7 +20969,7 @@ export class GameCore {
       } else if (afterAnalysis.buriedUrgentIds.length > prevAnalysis.buriedUrgentIds.length) {
         platform.vibrateShort();
         this.spawnPackingPopup('⏰ 急件被压底层！放顶层防超时', px, py, '#DC2626', 1.85);
-      } else if (afterAnalysis.buriedStopOrderIds.length > prevAnalysis.buriedStopOrderIds.length) {
+      } else if (!this.getActiveLevelConfig().mechanics.lifoTower && afterAnalysis.buriedStopOrderIds.length > prevAnalysis.buriedStopOrderIds.length) {
         this.spawnPackingPopup('📦 早站被压底！送货掏底会晃塔', px, py, '#D97706', 1.75);
       } else if (afterAnalysis.topHeavy && !prevAnalysis.topHeavy) {
         this.spawnPackingPopup('⚠️ 头重脚轻！重件放底更稳', px, py, '#D97706', 1.7);
@@ -21391,11 +21576,46 @@ export class GameCore {
     ctx.fill();
     ctx.stroke();
 
-    // Right side of balance bar: buried urgent alert / fragile alert / active in-run tactical perks
+    // Right side of balance bar: buried urgent alert / fragile alert / live self-planned route perks
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.font = `bold ${pk.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     const terrainCheck = this.evaluatePackingTerrain();
+    const lifoPreview = [...this.packing.placed].sort((a, b2) => {
+      const ta = (a.y ?? 0) + a.parcel.h;
+      const tb = (b2.y ?? 0) + b2.parcel.h;
+      if (tb !== ta) return tb - ta;
+      if ((b2.y ?? 0) !== (a.y ?? 0)) return (b2.y ?? 0) - (a.y ?? 0);
+      return (b2.x ?? 0) - (a.x ?? 0);
+    });
+    const getParcelRecipientKey = (p: ParcelInstance): string | null =>
+      p.orderRole === 'bonus'
+        ? p.extraRecipientId
+          ? `bonus:${p.extraRecipientId}`
+          : null
+        : p.destId
+          ? `nb:${p.destId}`
+          : null;
+    const isHeavyParcel = (p: ParcelInstance): boolean =>
+      p.type === 'fan' || (p.weight ?? 1) >= 1.6;
+    let previewConsecutiveCombos = 0;
+    const previewComboIdx = new Set<number>();
+    for (let k = 1; k < lifoPreview.length; k++) {
+      const kPrev = getParcelRecipientKey(lifoPreview[k - 1].parcel);
+      const kCur = getParcelRecipientKey(lifoPreview[k].parcel);
+      if (kPrev && kCur && kPrev === kCur) {
+        previewConsecutiveCombos++;
+        previewComboIdx.add(k - 1);
+        previewComboIdx.add(k);
+      }
+    }
+    const earlyHeavyIdx =
+      lifoPreview.length >= 2
+        ? lifoPreview.slice(0, 2).findIndex((it) => isHeavyParcel(it.parcel))
+        : -1;
+    const hasEarlyHeavyUnload = earlyHeavyIdx >= 0;
+    const showLegacyStopWarn = !levelCfg.mechanics.lifoTower && analysis.buriedStopOrderIds.length > 0 && levelCfg.level >= 5;
+
     if (analysis.buriedUrgentIds.length > 0 && analysis.crushedFragileCount > 0) {
       ctx.fillStyle = '#DC2626';
       ResourceManager.drawText(
@@ -21468,7 +21688,7 @@ export class GameCore {
         barY + barH * 0.5,
         smr.w - barW - pk.s(26)
       );
-    } else if (analysis.buriedStopOrderIds.length > 0 && levelCfg.level >= 5) {
+    } else if (showLegacyStopWarn) {
       ctx.fillStyle = '#D97706';
       ResourceManager.drawText(
         ctx,
@@ -21478,12 +21698,14 @@ export class GameCore {
         smr.w - barW - pk.s(26)
       );
     } else if (
+      previewConsecutiveCombos > 0 ||
+      hasEarlyHeavyUnload ||
       analysis.sameStopBundlePairs > 0 ||
       analysis.cushionFragile ||
       analysis.twinBalance ||
       analysis.fanColdChain ||
       analysis.heavyBulldozer ||
-      analysis.topDownOrderBonus ||
+      (!levelCfg.mechanics.lifoTower && analysis.topDownOrderBonus) ||
       analysis.synergyPairs > 0 ||
       analysis.protectedFragileCount > 0 ||
       analysis.urgentTopBonus ||
@@ -21493,6 +21715,8 @@ export class GameCore {
     ) {
       ctx.fillStyle = '#15803D';
       const stratParts: string[] = [];
+      if (previewConsecutiveCombos > 0) stratParts.push(`🔗顺路连送×${previewConsecutiveCombos}`);
+      if (hasEarlyHeavyUnload) stratParts.push('🪶先卸重货');
       if (terrainCheck.hasHeightBar && !terrainCheck.heightExceeded && this.packing.placed.length > 0) {
         stratParts.push(`🚧过杆稳`);
       }
@@ -21504,7 +21728,7 @@ export class GameCore {
       if (analysis.twinBalance) stratParts.push('⚖配平');
       if (analysis.fanColdChain) stratParts.push('❄️风冷');
       if (analysis.heavyBulldozer) stratParts.push('🚜压路');
-      if (analysis.topDownOrderBonus && levelCfg.level >= 5) stratParts.push('✨揭顶');
+      if (!levelCfg.mechanics.lifoTower && analysis.topDownOrderBonus && levelCfg.level >= 5) stratParts.push('✨揭顶');
       if (analysis.synergyPairs > 0) stratParts.push(`⚡氮气×${analysis.synergyPairs}`);
       if (analysis.protectedFragileCount > 0 && !analysis.cushionFragile) stratParts.push('🛡️气囊');
       if (analysis.urgentTopBonus && levelCfg.level > 4) stratParts.push('🚀急件+3s');
@@ -21523,12 +21747,12 @@ export class GameCore {
         ResourceManager.drawText(ctx, '🪢 抗撞稳塔 · 车速-7%', smr.x + smr.w - pk.s(10), barY + barH * 0.5);
       } else if (this.strapsRemaining > 0) {
         ctx.fillStyle = '#B45309';
-        ResourceManager.drawText(ctx, `早站放顶揭顶 · 风扇贴生鲜保鲜×2`, smr.x + smr.w - pk.s(10), barY + barH * 0.5);
+        ResourceManager.drawText(ctx, `塔顶最先送达 · 风扇贴生鲜保鲜×2`, smr.x + smr.w - pk.s(10), barY + barH * 0.5);
       } else {
         ctx.fillStyle = '#B45309';
         ResourceManager.drawText(
           ctx,
-          '早站放顶揭顶 · 同色贴靠得氮气',
+          '塔顶最先送达 · 同色贴靠得氮气',
           smr.x + smr.w - pk.s(10),
           barY + barH * 0.5,
           smr.w - barW - pk.s(26)
@@ -21538,28 +21762,21 @@ export class GameCore {
       ctx.fillStyle = '#B45309';
       ResourceManager.drawText(
         ctx,
-        '同色贴靠得氮气 · 早站放顶先送',
+        '同色贴靠得氮气 · 塔顶件最先送达',
         smr.x + smr.w - pk.s(10),
         barY + barH * 0.5,
         smr.w - barW - pk.s(26)
       );
     }
 
-    // Row 3 of Summary Ticket: LIFO Delivery Order Preview Strip (出车派送顺序预演条 + 急件压底实时预警)
+    // Row 3 of Summary Ticket: Read-only LIFO Delivery Order Preview Strip (自订出车路线实时映射)
     {
       const seqX = smr.x + pk.s(8);
       const seqY = smr.y + pk.s(33);
       const seqW = smr.w - pk.s(16);
       const seqH = pk.s(17);
-      const lifoPreview = [...this.packing.placed].sort((a, b2) => {
-        const ta = (a.y ?? 0) + a.parcel.h;
-        const tb = (b2.y ?? 0) + b2.parcel.h;
-        if (tb !== ta) return tb - ta;
-        if ((b2.y ?? 0) !== (a.y ?? 0)) return (b2.y ?? 0) - (a.y ?? 0);
-        return (b2.x ?? 0) - (a.x ?? 0);
-      });
       const hasBuriedUrgent = analysis.buriedUrgentIds.length > 0;
-      const hasBuriedStop = levelCfg.level >= 5 && analysis.buriedStopOrderIds.length > 0;
+      const hasBuriedStop = showLegacyStopWarn;
       const warnPulse = platform.getReducedMotion() ? 0.9 : 0.65 + 0.35 * Math.sin(this.visualTime * 7);
 
       ctx.save();
@@ -21567,12 +21784,16 @@ export class GameCore {
         ? `rgba(254, 226, 226, ${0.85 + 0.15 * warnPulse})`
         : hasBuriedStop
           ? 'rgba(254, 243, 199, 0.92)'
-          : 'rgba(239, 246, 255, 0.92)';
+          : previewConsecutiveCombos > 0
+            ? 'rgba(243, 232, 255, 0.92)'
+            : 'rgba(239, 246, 255, 0.92)';
       ctx.strokeStyle = hasBuriedUrgent
         ? '#DC2626'
         : hasBuriedStop
           ? '#D97706'
-          : '#93C5FD';
+          : previewConsecutiveCombos > 0
+            ? '#A855F7'
+            : '#93C5FD';
       ctx.lineWidth = pk.lw(hasBuriedUrgent ? 1.5 : 1.1);
       ctx.beginPath();
       ctx.roundRect(seqX, seqY, seqW, seqH, pk.s(5));
@@ -21586,7 +21807,7 @@ export class GameCore {
         ctx.fillStyle = '#1E40AF';
         ResourceManager.drawText(
           ctx,
-          '🚚 出车顺序预演：后装先送（最顶上那件第1站先送，急件请放塔顶）',
+          '🚚 自订出车路线：后装先送（塔顶第1顺位先送，同收件人相邻触发连送）',
           seqX + pk.s(6),
           seqY + seqH * 0.52,
           seqW - pk.s(12)
@@ -21600,7 +21821,14 @@ export class GameCore {
             const g = glyphs[idx] ?? `${idx + 1}.`;
             const isBuried = analysis.buriedUrgentIds.includes(p.id);
             const urgIcon = p.urgency === 'express' ? '⚡' : p.urgency === 'priority' ? '★' : p.type === 'fresh' ? '❄️' : '';
-            return isBuried ? `${g}${urgIcon}${p.name}[压底!]` : `${g}${urgIcon}${p.name}`;
+            const routeTag = isBuried
+              ? '[压底!]'
+              : idx === earlyHeavyIdx
+                ? '(先卸减负)'
+                : previewComboIdx.has(idx)
+                  ? '🔗'
+                  : '';
+            return `${g}${urgIcon}${p.name}${routeTag}`;
           })
           .join(' ➔ ');
         const moreSuffix = lifoPreview.length > 4 ? ` …共${lifoPreview.length}件` : '';
@@ -21608,8 +21836,14 @@ export class GameCore {
           ? '⚠️ 急件压底易超时：'
           : hasBuriedStop
             ? '📦 早站压底提醒：'
-            : '🚚 出车先送顺序：';
-        ctx.fillStyle = hasBuriedUrgent ? '#B91C1C' : hasBuriedStop ? '#B45309' : '#1E3A8A';
+            : '🚚 自订出车路线：';
+        ctx.fillStyle = hasBuriedUrgent
+          ? '#B91C1C'
+          : hasBuriedStop
+            ? '#B45309'
+            : previewConsecutiveCombos > 0
+              ? '#6B21A8'
+              : '#1E3A8A';
         ResourceManager.drawText(
           ctx,
           `${prefix}${chain}${moreSuffix}`,
@@ -22614,7 +22848,7 @@ export class GameCore {
         ctx.translate(-pcx, -pcy);
       }
       const isBuriedUrgent = analysis.buriedUrgentIds.includes(item.parcel.id);
-      const isBuriedStop = analysis.buriedStopOrderIds.includes(item.parcel.id);
+      const isBuriedStop = !levelCfg.mechanics.lifoTower && analysis.buriedStopOrderIds.includes(item.parcel.id);
       const isColdChainItem = analysis.fanColdChainParcelIds.includes(item.parcel.id);
       const isCushionedFragile = analysis.cushionFragileParcelIds.includes(item.parcel.id);
       const isCushionPadItem = analysis.cushionPadParcelIds.includes(item.parcel.id);
@@ -23961,7 +24195,7 @@ export class GameCore {
           ctx.textBaseline = 'middle';
           ResourceManager.drawText(ctx, p.urgency === 'express' ? '⚡' : '★', r.x + pk.s(7.5), r.y + pk.s(6));
         }
-        if (levelCfg.level >= 5 && p.orderRole !== 'bonus' && p.stopOrder) {
+        if (levelCfg.level >= 5 && !levelCfg.mechanics.lifoTower && p.orderRole !== 'bonus' && p.stopOrder) {
           const sr = pk.s(6.2);
           const sx = r.x + r.w - sr - pk.s(1);
           const sy = r.y + sr + pk.s(1);
@@ -25737,9 +25971,11 @@ export class GameCore {
         ? '[特需]'
         : order.isSpecial
           ? '♥'
-          : levelCfg.level >= 5 && order.orderRole !== 'bonus' && order.stopOrder
-            ? this.formatStopBadge(order.stopOrder)
-            : '';
+          : order.orderRole === 'bonus'
+            ? '[外单]'
+            : !levelCfg.mechanics.lifoTower && levelCfg.level >= 5 && order.stopOrder
+              ? this.formatStopBadge(order.stopOrder)
+              : '';
       const urgPrefix = urg === 'express' ? '⚡' : urg === 'priority' ? '★' : '';
       ctx.textAlign = 'left';
       ctx.fillStyle = isQuest ? '#5B21B6' : urg === 'express' ? '#B91C1C' : INK;

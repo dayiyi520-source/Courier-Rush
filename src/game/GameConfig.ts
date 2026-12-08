@@ -2871,3 +2871,60 @@ export function getLevelConfig(level: number): LevelConfig {
   };
 }
 
+export type RouteContractId = 'express_rush' | 'heavy_haul' | 'gold_detour';
+
+export interface RouteContractDef {
+  id: RouteContractId;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  color: string;
+  bgColor: string;
+  borderColor: string;
+  goalDesc: string;
+  bonusCoins: number;
+}
+
+export const ROUTE_CONTRACTS: Record<RouteContractId, RouteContractDef> = {
+  express_rush: {
+    id: 'express_rush',
+    label: '⚡ 急送契约',
+    shortLabel: '⚡急送线',
+    icon: '⚡',
+    color: '#B91C1C',
+    bgColor: '#FEE2E2',
+    borderColor: '#EF4444',
+    goalDesc: '带急件/保鲜且全部准时送达',
+    bonusCoins: 80,
+  },
+  heavy_haul: {
+    id: 'heavy_haul',
+    label: '⚖ 重载契约',
+    shortLabel: '⚖重载线',
+    icon: '⚖',
+    color: '#92400E',
+    bgColor: '#FEF3C7',
+    borderColor: '#D97706',
+    goalDesc: '带大重/易碎件且全程零丢零碎',
+    bonusCoins: 80,
+  },
+  gold_detour: {
+    id: 'gold_detour',
+    label: '💰 淘金外单',
+    shortLabel: '💰淘金线',
+    icon: '💰',
+    color: '#0F766E',
+    bgColor: '#CCFBF1',
+    borderColor: '#0D9488',
+    goalDesc: '接送高赏外单或远坊高价单',
+    bonusCoins: 90,
+  },
+};
+
+export const ROUTE_CONTRACT_ORDER: RouteContractId[] = [
+  'express_rush',
+  'heavy_haul',
+  'gold_detour',
+];
+
+

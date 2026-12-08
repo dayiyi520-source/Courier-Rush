@@ -10,6 +10,7 @@
 
 import {
   INITIAL_NEIGHBORS,
+  NEIGHBOR_PREFERENCE_CONFIGS,
   getNeighborsForLevel,
   LevelConfig,
   NeighborId,
@@ -74,7 +75,8 @@ export class PickupSystem {
     rng: () => number = Math.random,
     destinations?: NeighborId[],
     capacityBonus: number = 0,
-    contract?: RouteContractId
+    contract?: RouteContractId,
+    focusedNeighborId?: NeighborId
   ): void {
     const lv = levelCfg?.level ?? 1;
     this.minSelect = lv <= 4 ? (lv === 3 ? 3 : Math.min(2, levelCfg?.goalDeliveries ?? 2)) : 2;
@@ -367,6 +369,23 @@ export class PickupSystem {
         rotated: false,
       };
     });
+
+    // If the player marked a Focused Neighbor (重点关注) and they are in the run pool,
+    // guarantee at least 1 route parcel goes to them — preferring a parcel matching their preference type.
+    if (
+      focusedNeighborId &&
+      lv >= 5 &&
+      allDestinations.includes(focusedNeighborId) &&
+      !this.candidates.some((c) => c.orderRole !== 'bonus' && c.destId === focusedNeighborId)
+    ) {
+      const routeCands = this.candidates.filter((c) => c.orderRole !== 'bonus');
+      if (routeCands.length > 0) {
+        const prefTypes = NEIGHBOR_PREFERENCE_CONFIGS[focusedNeighborId]?.preferredTypes ?? [];
+        const preferredCand = routeCands.find((c) => prefTypes.includes(c.type));
+        const pickTarget = preferredCand ?? routeCands[Math.floor(rng() * routeCands.length)];
+        pickTarget.destId = focusedNeighborId;
+      }
+    }
 
     // Assign compact 1-based street stop order across the unique main-route destinations present on the shelf.
     const usedDestSet = new Set(

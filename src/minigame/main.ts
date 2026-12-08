@@ -19,6 +19,7 @@ platform.onShow(() => {
   // Avoid a giant delta after coming back from the background.
   lastTime = platform.now();
 });
+platform.onMemoryWarning(() => gameCore.handleMemoryWarning());
 
 const loop = (time: number) => {
   const now = typeof time === 'number' && time > 0 ? time : platform.now();

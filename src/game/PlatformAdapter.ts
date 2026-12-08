@@ -84,6 +84,7 @@ export class PlatformAdapter {
 
   private hideListeners: (() => void)[] = [];
   private showListeners: (() => void)[] = [];
+  private memoryWarningListeners: ((level?: number) => void)[] = [];
 
   private pointerListeners: {
     start: ((pos: PointerEventData) => void)[];
@@ -123,10 +124,31 @@ export class PlatformAdapter {
     this.offsetX = 0;
     this.offsetY = 0;
     this.renderScale = Math.max(1, Math.min(3.0, this.dpr));
-    this.safeTop = Math.max(0, Math.min(72, Math.round(safeTopCss)));
+    this.safeTop = Math.max(0, Math.min(108, Math.round(safeTopCss)));
     this.safeBottom = Math.max(0, Math.min(54, Math.round(safeBottomCss)));
 
     viewportAdapter.update(this.logicalWidth, this.logicalHeight, this.dpr, this.safeTop, this.safeBottom);
+  }
+
+  private suspendAudio(): void {
+    try {
+      if (this.audioCtx && this.audioCtx.state === 'running') {
+        void this.audioCtx.suspend?.();
+      }
+    } catch {
+      // Ignore Web Audio / WeChat audio suspend errors
+    }
+  }
+
+  private resumeAudio(): void {
+    if (this.isMuted || this.isAppHidden) return;
+    try {
+      if (this.audioCtx && this.audioCtx.state === 'suspended') {
+        void this.audioCtx.resume?.();
+      }
+    } catch {
+      // Ignore Web Audio / WeChat audio resume errors
+    }
   }
 
   private readWxWindowMetrics(): {
@@ -141,7 +163,17 @@ export class PlatformAdapter {
     const w = sys?.windowWidth || 375;
     const h = sys?.windowHeight || 667;
     const dpr = sys?.pixelRatio || 1;
-    const safeTop = Math.max(0, sys?.safeArea?.top ?? sys?.statusBarHeight ?? 0);
+    const rawSafeTop = Math.max(0, sys?.safeArea?.top ?? sys?.statusBarHeight ?? 0);
+    let capsuleBottom = 0;
+    try {
+      const menuRect = WX?.getMenuButtonBoundingClientRect?.();
+      if (menuRect && typeof menuRect.bottom === 'number' && menuRect.bottom > 0) {
+        capsuleBottom = Math.ceil(menuRect.bottom + 4);
+      }
+    } catch {
+      // Optional on older base libraries / mock environments
+    }
+    const safeTop = Math.max(rawSafeTop, capsuleBottom);
     const safeBottom = sys?.safeArea?.bottom ? Math.max(0, h - sys.safeArea.bottom) : 0;
     return { w, h, dpr, safeTop, safeBottom };
   }
@@ -190,17 +222,40 @@ export class PlatformAdapter {
         WX.offWindowResize?.(onResize);
       });
 
-      WX.onHide?.(() => {
+      const onWxHide = () => {
         this.isAppHidden = true;
         this.isPointerDown = false;
+        this.suspendAudio();
         this.gameClubButton?.hide?.();
         this.keyListeners.blur.forEach((cb) => cb());
         this.hideListeners.forEach((cb) => cb());
-      });
-      WX.onShow?.(() => {
+      };
+      const onWxShow = () => {
         this.isAppHidden = false;
+        this.resumeAudio();
         if (this.gameClubWantedVisible) this.gameClubButton?.show?.();
         this.showListeners.forEach((cb) => cb());
+      };
+      const onAudioIntBegin = () => {
+        this.suspendAudio();
+      };
+      const onAudioIntEnd = () => {
+        this.resumeAudio();
+      };
+      const onMemWarn = (res?: { level?: number }) => {
+        this.memoryWarningListeners.forEach((cb) => cb(res?.level));
+      };
+      WX.onHide?.(onWxHide);
+      WX.onShow?.(onWxShow);
+      WX.onAudioInterruptionBegin?.(onAudioIntBegin);
+      WX.onAudioInterruptionEnd?.(onAudioIntEnd);
+      WX.onMemoryWarning?.(onMemWarn);
+      this.cleanupFns.push(() => {
+        WX.offHide?.(onWxHide);
+        WX.offShow?.(onWxShow);
+        WX.offAudioInterruptionBegin?.(onAudioIntBegin);
+        WX.offAudioInterruptionEnd?.(onAudioIntEnd);
+        WX.offMemoryWarning?.(onMemWarn);
       });
 
       try {
@@ -1118,7 +1173,7 @@ export class PlatformAdapter {
   }
 
   public playSound(name: SoundName): void {
-    if (this.isMuted || !this.sfxEnabled) return;
+    if (this.isMuted || !this.sfxEnabled || this.isAppHidden) return;
     try {
       const ctx = this.ensureAudioContext();
       if (!ctx) return;
@@ -1445,6 +1500,11 @@ export class PlatformAdapter {
 
     const onVisibilityChange = () => {
       this.isAppHidden = typeof document !== 'undefined' && document.hidden;
+      if (this.isAppHidden) {
+        this.suspendAudio();
+      } else {
+        this.resumeAudio();
+      }
     };
 
     const onResize = () => {
@@ -1599,6 +1659,10 @@ export class PlatformAdapter {
     this.showListeners.push(cb);
   }
 
+  public onMemoryWarning(cb: (level?: number) => void): void {
+    this.memoryWarningListeners.push(cb);
+  }
+
   public cleanup(): void {
     this.destroyGameClubButton();
     this.gameClubWantedVisible = false;
@@ -1608,6 +1672,7 @@ export class PlatformAdapter {
     this.keyListeners = { down: [], up: [], blur: [] };
     this.hideListeners = [];
     this.showListeners = [];
+    this.memoryWarningListeners = [];
     this.canvas = null;
     this.ctx = null;
   }

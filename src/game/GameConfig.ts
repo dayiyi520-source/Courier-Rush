@@ -99,9 +99,9 @@ export interface BoxUpgrade {
 
 export const BOX_UPGRADES: BoxUpgrade[] = [
   { id: 'b0', name: '标准货架 (2宽×5高)', sideSlots: 0, cols: 2, rows: 5, towerWidth: 2, towerHeight: 5, price: 0, desc: '标准两宽五高基础金属货架，\n底盘扎实适合练习重件打底。' },
-  { id: 'b1', name: '加高货架 (2宽×6高)', sideSlots: 0, cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 180, desc: '货塔容积高度上限提升至六格，\n每趟可多叠一件长件或两小件。' },
-  { id: 'b2', name: '宽体货架 (3宽×6高)', sideSlots: 1, cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 800, desc: '底盘拓宽至三格并配一处侧挂，\n可外挂吉他长件大幅提升容积。' },
-  { id: 'b3', name: '单王巨无霸 (3宽×7高)', sideSlots: 1, cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1800, desc: '三宽七高满配旗舰级载货框架，\n自带侧挂位轻松装下爆单大件。' },
+  { id: 'b1', name: '加高货架 (2宽×6高)', sideSlots: 0, cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 160, desc: '货塔容积高度上限提升至六格，\n每趟可多叠一件长件或两小件。' },
+  { id: 'b2', name: '宽体货架 (3宽×6高)', sideSlots: 1, cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 520, desc: '底盘拓宽至三格并配一处侧挂，\n可外挂吉他长件大幅提升容积。' },
+  { id: 'b3', name: '单王巨无霸 (3宽×7高)', sideSlots: 1, cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1400, desc: '三宽七高满配旗舰级载货框架，\n自带侧挂位轻松装下爆单大件。' },
 ];
 
 export type VehicleClass = 'scooter' | 'trike' | 'truck';
@@ -129,9 +129,9 @@ export interface VehicleUpgrade {
 
 export const VEHICLE_UPGRADES: VehicleUpgrade[] = [
   { id: 'v0', name: '老街小黄驴', speedMult: 1.0, color: '#FFE833', accentColor: '#FF6B1A', price: 0, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 1, desc: '亮黄经典电驴 · 专精【灵巧穿巷】，\n穿窄巷与极限闪避享25%绩效加赏。' },
-  { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356' , price: 240, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 0.95, desc: '巡航极速+12% · 专精【灵巧穿巷】，\n窄巷飞驰与极限闪避享25%绩效加赏。' },
-  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 900, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.95, windVulnerability: 0.9, desc: '极速+24%配1车头挂钩 ·【灵巧穿巷】，\n外挂奶茶不占塔高，闪避穿巷加赏。' },
-  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1800, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.92, windVulnerability: 0.85, desc: '极速+38%配1车头挂钩 ·【灵巧穿巷】，\n急送抢单王牌，穿巷闪避收益拉满。' },
+  { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356' , price: 220, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 0.95, desc: '巡航极速+12% · 专精【灵巧穿巷】，\n窄巷飞驰与极限闪避享25%绩效加赏。' },
+  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 620, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.95, windVulnerability: 0.9, desc: '极速+24%配1车头挂钩 ·【灵巧穿巷】，\n外挂奶茶不占塔高，闪避穿巷加赏。' },
+  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1500, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.92, windVulnerability: 0.85, desc: '极速+38%配1车头挂钩 ·【灵巧穿巷】，\n急送抢单王牌，穿巷闪避收益拉满。' },
   { id: 'v4', name: '老街三轮车', speedMult: 0.9, color: '#8BAE7A', accentColor: '#4F6B43', price: 2400, frontSlots: 0, bedCapacity: 1, vehicleClass: 'trike', turnRadiusMult: 1.25, windVulnerability: 0.7, desc: '后置1加固车斗 · 专精【稳斗护航】，\n过坎颠簸免扣易碎耐久，绕行也免伤。' },
   { id: 'v6', name: '十五街坊·联名款', speedMult: 1.5, color: '#F5C542', accentColor: '#B91C1C', price: 0, frontSlots: 2, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.9, windVulnerability: 0.8, requiredFiveHearts: 15, desc: '极速×1.5配双车头挂钩 ·【灵巧穿巷】，\n全街坊联名打造传奇旗舰电驴座驾。' },
   { id: 'v5', name: '微型小货车', speedMult: 0.82, color: '#C9A227', accentColor: '#7A5C12', price: 3600, frontSlots: 0, bedCapacity: 2, vehicleClass: 'truck', turnRadiusMult: 1.45, windVulnerability: 0.6, desc: '后置2宽敞车斗 · 专精【重装底盘】，\n自带压路碾飞轻障，大件压舱过限高。' },
@@ -1251,6 +1251,329 @@ export function getCityZoneById(id?: string | null): CityZoneDef {
   return CITY_ZONES.find((c) => c.id === id) ?? CITY_ZONES[0];
 }
 
+export type CityRoadTraitId =
+  | 'mountain_slope'
+  | 'coastal_wind'
+  | 'icy_snow'
+  | 'sand_gale'
+  | 'rain_alley'
+  | 'night_rush';
+
+export interface CityRoadTraitDef {
+  id: CityRoadTraitId;
+  shortLabel: string;
+  desc: string;
+  tipHint: string;
+  roadMechanic?: 'crosswind' | 'slope';
+  windMult: number;
+  tractionDelta: number;
+  spacingMult: number;
+  suddenEventMult: number;
+  puddleBoost: number;
+  bumpBoost: number;
+  ebikeBoost: number;
+  tipBonusRate: number;
+  accentColor: string;
+  bgTint: string;
+}
+
+export const CITY_ROAD_TRAITS: Record<CityRoadTraitId, CityRoadTraitDef> = {
+  mountain_slope: {
+    id: 'mountain_slope',
+    shortLabel: '山城坡弯',
+    desc: '陡坡缓弯起伏，货塔易侧倾，慢速进站有稳停奖',
+    tipHint: '坡道控速 · 小费+12%',
+    roadMechanic: 'slope',
+    windMult: 1.0,
+    tractionDelta: -0.02,
+    spacingMult: 0.98,
+    suddenEventMult: 1.0,
+    puddleBoost: 0,
+    bumpBoost: 0.08,
+    ebikeBoost: 0,
+    tipBonusRate: 0.12,
+    accentColor: '#B45309',
+    bgTint: '#FEF3C7',
+  },
+  coastal_wind: {
+    id: 'coastal_wind',
+    shortLabel: '跨江横风',
+    desc: '阵风侧推车身，低重心叠放与绑带收益显著',
+    tipHint: '抗风压低 · 小费+12%',
+    roadMechanic: 'crosswind',
+    windMult: 1.05,
+    tractionDelta: -0.03,
+    spacingMult: 1.0,
+    suddenEventMult: 1.0,
+    puddleBoost: 0.02,
+    bumpBoost: 0,
+    ebikeBoost: 0,
+    tipBonusRate: 0.12,
+    accentColor: '#0369A1',
+    bgTint: '#E0F2FE',
+  },
+  icy_snow: {
+    id: 'icy_snow',
+    shortLabel: '冰雪湿滑',
+    desc: '积雪路面刹车距离拉长，提前松油可稳住货塔',
+    tipHint: '冰雪加急 · 小费+15%',
+    windMult: 1.05,
+    tractionDelta: -0.06,
+    spacingMult: 1.04,
+    suddenEventMult: 1.04,
+    puddleBoost: 0.06,
+    bumpBoost: 0.02,
+    ebikeBoost: 0,
+    tipBonusRate: 0.15,
+    accentColor: '#0284C7',
+    bgTint: '#E0F2FE',
+  },
+  sand_gale: {
+    id: 'sand_gale',
+    shortLabel: '大漠风沙',
+    desc: '强阵风与颠簸并行，高塔风险大但沙尘补贴丰厚',
+    tipHint: '沙尘补贴 · 小费+15%',
+    roadMechanic: 'crosswind',
+    windMult: 1.2,
+    tractionDelta: -0.04,
+    spacingMult: 1.02,
+    suddenEventMult: 0.96,
+    puddleBoost: 0,
+    bumpBoost: 0.07,
+    ebikeBoost: 0,
+    tipBonusRate: 0.15,
+    accentColor: '#C2410C',
+    bgTint: '#FFEDD5',
+  },
+  rain_alley: {
+    id: 'rain_alley',
+    shortLabel: '烟雨窄巷',
+    desc: '积水与窄巷交错，切道轻柔避免甩尾刮墙',
+    tipHint: '雨巷加急 · 小费+10%',
+    windMult: 1.0,
+    tractionDelta: -0.04,
+    spacingMult: 0.95,
+    suddenEventMult: 0.96,
+    puddleBoost: 0.09,
+    bumpBoost: 0,
+    ebikeBoost: 0.02,
+    tipBonusRate: 0.1,
+    accentColor: '#0F766E',
+    bgTint: '#CCFBF1',
+  },
+  night_rush: {
+    id: 'night_rush',
+    shortLabel: '商圈急流',
+    desc: '晚峰车流密集节奏更快，灵巧避障连击更爽',
+    tipHint: '晚峰单王 · 小费+10%',
+    windMult: 1.0,
+    tractionDelta: 0,
+    spacingMult: 0.92,
+    suddenEventMult: 0.9,
+    puddleBoost: 0,
+    bumpBoost: 0.02,
+    ebikeBoost: 0.08,
+    tipBonusRate: 0.1,
+    accentColor: '#7C3AED',
+    bgTint: '#EDE9FE',
+  },
+};
+
+const CITY_ROAD_TRAIT_OVERRIDES: Partial<Record<CityId, CityRoadTraitId>> = {
+  cq: 'mountain_slope',
+  gy: 'mountain_slope',
+  km: 'mountain_slope',
+  ls: 'mountain_slope',
+  xn: 'mountain_slope',
+  sh: 'rain_alley',
+  gz: 'rain_alley',
+  hz: 'rain_alley',
+  nn: 'rain_alley',
+  hkg: 'rain_alley',
+  fz: 'coastal_wind',
+  hk: 'coastal_wind',
+  tb: 'coastal_wind',
+  wh: 'coastal_wind',
+  bj: 'coastal_wind',
+  tj: 'coastal_wind',
+  ty: 'coastal_wind',
+  hhht: 'coastal_wind',
+  sy: 'icy_snow',
+  cc: 'icy_snow',
+  heb: 'icy_snow',
+  wlmq: 'icy_snow',
+  lz: 'sand_gale',
+  yc: 'sand_gale',
+};
+
+export function getCityRoadTrait(city: CityZoneDef): CityRoadTraitDef {
+  const override = CITY_ROAD_TRAIT_OVERRIDES[city.id];
+  if (override) return CITY_ROAD_TRAITS[override];
+  if (city.weather === 'snowy') return CITY_ROAD_TRAITS.icy_snow;
+  if (city.weather === 'sandstorm') return CITY_ROAD_TRAITS.sand_gale;
+  if (city.weather === 'rainy') return CITY_ROAD_TRAITS.rain_alley;
+  if (city.weather === 'gale') return CITY_ROAD_TRAITS.coastal_wind;
+  return CITY_ROAD_TRAITS.night_rush;
+}
+
+export interface CityStampRecord {
+  firstClearDay: string;
+  clears: number;
+  bestTier: 1 | 2 | 3;
+}
+
+export interface CityStampMilestoneDef {
+  needCount: number;
+  title: string;
+  rewardCoins: number;
+  tipBonusRate: number;
+  bonusLabel: string;
+}
+
+export const CITY_STAMP_FIRST_CLEAR_COINS = 120;
+
+export const CITY_STAMP_MILESTONES: CityStampMilestoneDef[] = [
+  { needCount: 1, title: '初出茅庐', rewardCoins: 150, tipBonusRate: 0, bonusLabel: '首城纪念' },
+  { needCount: 3, title: '跨省驿使', rewardCoins: 300, tipBonusRate: 0.05, bonusLabel: '城市赛小费+5%' },
+  { needCount: 6, title: '纵横南北', rewardCoins: 500, tipBonusRate: 0.1, bonusLabel: '城市赛小费+10%' },
+  { needCount: 12, title: '九州镖师', rewardCoins: 800, tipBonusRate: 0.15, bonusLabel: '城市赛小费+15%' },
+  { needCount: 20, title: '万里行者', rewardCoins: 1200, tipBonusRate: 0.2, bonusLabel: '城市赛小费+20%' },
+  { needCount: 35, title: '神州单王', rewardCoins: 2500, tipBonusRate: 0.25, bonusLabel: '城市赛小费+25%' },
+];
+
+export type CityWeeklyAffixId =
+  | 'gale_week'
+  | 'fragile_bounty'
+  | 'express_sprint'
+  | 'low_bridge'
+  | 'rain_rush'
+  | 'heavy_haul_week';
+
+export interface CityWeeklyAffixDef {
+  id: CityWeeklyAffixId;
+  name: string;
+  shortTag: string;
+  effectText: string;
+  accentColor: string;
+  bgTint: string;
+  windMult: number;
+  forceCrosswind?: boolean;
+  tractionDelta: number;
+  puddleBoost: number;
+  bumpBoost: number;
+  clearanceDelta: number;
+  urgencyBoost?: boolean;
+  fragileBoost?: boolean;
+  heavyMixBoost?: boolean;
+  tipBonusRate: number;
+  seasonScoreMult: number;
+}
+
+export const CITY_WEEKLY_AFFIXES: CityWeeklyAffixDef[] = [
+  {
+    id: 'gale_week',
+    name: '强侧风周',
+    shortTag: '🌪️强侧风周',
+    effectText: '侧风增强35% · 稳塔小费+25%',
+    accentColor: '#0369A1',
+    bgTint: '#E0F2FE',
+    windMult: 1.35,
+    forceCrosswind: true,
+    tractionDelta: -0.04,
+    puddleBoost: 0,
+    bumpBoost: 0,
+    clearanceDelta: 0,
+    tipBonusRate: 0.25,
+    seasonScoreMult: 1.0,
+  },
+  {
+    id: 'fragile_bounty',
+    name: '易碎高赏周',
+    shortTag: '💎易碎高赏周',
+    effectText: '易碎件大增 · 护脆小费+30%',
+    accentColor: '#BE123C',
+    bgTint: '#FFE4E6',
+    windMult: 1.0,
+    tractionDelta: 0,
+    puddleBoost: 0,
+    bumpBoost: 0.12,
+    clearanceDelta: 0,
+    fragileBoost: true,
+    tipBonusRate: 0.3,
+    seasonScoreMult: 1.0,
+  },
+  {
+    id: 'express_sprint',
+    name: '急送竞速周',
+    shortTag: '⚡急送竞速周',
+    effectText: '急件密集 · 赛季分+15% · 小费+20%',
+    accentColor: '#B45309',
+    bgTint: '#FEF3C7',
+    windMult: 1.0,
+    tractionDelta: 0,
+    puddleBoost: 0,
+    bumpBoost: 0,
+    clearanceDelta: 0,
+    urgencyBoost: true,
+    tipBonusRate: 0.2,
+    seasonScoreMult: 1.15,
+  },
+  {
+    id: 'low_bridge',
+    name: '限高特训周',
+    shortTag: '🚧限高特训周',
+    effectText: '限高收紧1格 · 控高小费+25%',
+    accentColor: '#C2410C',
+    bgTint: '#FFEDD5',
+    windMult: 1.0,
+    tractionDelta: 0,
+    puddleBoost: 0,
+    bumpBoost: 0.04,
+    clearanceDelta: -1,
+    tipBonusRate: 0.25,
+    seasonScoreMult: 1.0,
+  },
+  {
+    id: 'rain_rush',
+    name: '雨夜急行周',
+    shortTag: '🌧️雨夜急行周',
+    effectText: '积水增多略滑 · 控速小费+28%',
+    accentColor: '#1D4ED8',
+    bgTint: '#DBEAFE',
+    windMult: 1.1,
+    tractionDelta: -0.06,
+    puddleBoost: 0.16,
+    bumpBoost: 0,
+    clearanceDelta: 0,
+    tipBonusRate: 0.28,
+    seasonScoreMult: 1.0,
+  },
+  {
+    id: 'heavy_haul_week',
+    name: '重装大件周',
+    shortTag: '📦重装大件周',
+    effectText: '大件长件增多 · 赛季分+15% · 小费+20%',
+    accentColor: '#6D28D9',
+    bgTint: '#EDE9FE',
+    windMult: 1.0,
+    tractionDelta: 0,
+    puddleBoost: 0,
+    bumpBoost: 0.06,
+    clearanceDelta: 0,
+    heavyMixBoost: true,
+    tipBonusRate: 0.2,
+    seasonScoreMult: 1.15,
+  },
+];
+
+export function getCityWeeklyAffix(seasonKey: string): CityWeeklyAffixDef {
+  let hash = 0;
+  for (let i = 0; i < seasonKey.length; i++) {
+    hash = (hash * 31 + seasonKey.charCodeAt(i)) >>> 0;
+  }
+  return CITY_WEEKLY_AFFIXES[hash % CITY_WEEKLY_AFFIXES.length];
+}
+
 export const CITY_CONTRIBUTION_THRESHOLDS = [0, 300, 900];
 
 export function getCityCourierTitle(
@@ -1384,9 +1707,9 @@ export interface AccessoryUpgrade {
 
 export const ACCESSORY_UPGRADES: AccessoryUpgrade[] = [
   { id: 'a0', name: '基础帆布袋', freshBonusSec: 0, fragileExtraDurability: 0, hornCooldown: 1.2, price: 0, desc: '标准耐磨帆布配送袋基础配置，\n车载喇叭鸣笛冷却时间为1.2秒。' },
-  { id: 'a1', name: '冰袋保温层', freshBonusSec: 6, fragileExtraDurability: 0, hornCooldown: 1.2 , price: 160, desc: '内嵌加厚蓄冷冰袋锁住冷链温度，\n生鲜与冰饮保鲜倒计时额外+6秒。' },
-  { id: 'a2', name: '气泡防撞垫', freshBonusSec: 6, fragileExtraDurability: 1, hornCooldown: 1.0 , price: 900, desc: '生鲜保鲜+6秒且易碎品耐久+1，\n改装清脆喇叭令鸣笛冷却缩至1秒。' },
-  { id: 'a3', name: '单王全能套装', freshBonusSec: 10, fragileExtraDurability: 1, hornCooldown: 0.8 , price: 1800, desc: '生鲜保鲜+10秒且易碎品耐久+1，\n高频气动喇叭鸣笛冷却仅需0.8秒。' },
+  { id: 'a1', name: '冰袋保温层', freshBonusSec: 6, fragileExtraDurability: 0, hornCooldown: 1.2 , price: 150, desc: '内嵌加厚蓄冷冰袋锁住冷链温度，\n生鲜与冰饮保鲜倒计时额外+6秒。' },
+  { id: 'a2', name: '气泡防撞垫', freshBonusSec: 6, fragileExtraDurability: 1, hornCooldown: 1.0 , price: 560, desc: '生鲜保鲜+6秒且易碎品耐久+1，\n改装清脆喇叭令鸣笛冷却缩至1秒。' },
+  { id: 'a3', name: '单王全能套装', freshBonusSec: 10, fragileExtraDurability: 1, hornCooldown: 0.8 , price: 1400, desc: '生鲜保鲜+10秒且易碎品耐久+1，\n高频气动喇叭鸣笛冷却仅需0.8秒。' },
   {
     id: 'a4',
     name: '巅峰陀螺稳塔仪',
@@ -1417,6 +1740,20 @@ export interface CitySeasonRewardTier {
   bgTint: string;
 }
 
+export interface CityWeeklyCrateDef {
+  id: number;
+  needClears: number;
+  label: string;
+  coins: number;
+  straps: number;
+}
+
+export const CITY_WEEKLY_CRATES: CityWeeklyCrateDef[] = [
+  { id: 0, needClears: 2, label: '2胜补给箱', coins: 150, straps: 1 },
+  { id: 1, needClears: 5, label: '5胜进阶箱', coins: 320, straps: 1 },
+  { id: 2, needClears: 10, label: '10胜满勤箱', coins: 600, straps: 2 },
+];
+
 export const CITY_SEASON_REWARD_TIERS: CitySeasonRewardTier[] = [
   {
     key: 'top3',
@@ -1425,11 +1762,11 @@ export const CITY_SEASON_REWARD_TIERS: CitySeasonRewardTier[] = [
     maxRank: 3,
     badgeTitle: '三甲至尊',
     rankLabel: '全国第 1–3 名',
-    minScore: 1680,
+    minScore: 2400,
     rewardCoins: 880,
     canUnlockRareAccessory: true,
     canUnlockSeasonCosmetic: true,
-    rewardDesc: '每周限解锁1件：按序解锁货塔➔涂装➔压轴稀有配件「巅峰陀螺稳塔仪」+ 880币',
+    rewardDesc: '每周限解锁1件：按序解锁货塔→涂装→压轴稀有配件「巅峰陀螺稳塔仪」+ 880币',
     accentColor: '#DC2626',
     bgTint: '#FEE2E2',
   },
@@ -1440,11 +1777,11 @@ export const CITY_SEASON_REWARD_TIERS: CitySeasonRewardTier[] = [
     maxRank: 10,
     badgeTitle: '全国十强',
     rankLabel: '全国第 4–10 名',
-    minScore: 1120,
+    minScore: 1400,
     rewardCoins: 560,
     canUnlockRareAccessory: false,
     canUnlockSeasonCosmetic: true,
-    rewardDesc: '每周限解锁1件：按序解锁限定货塔➔涂装（累计3周十强可解锁稀有配件）+ 560币',
+    rewardDesc: '每周限解锁1件：按序解锁限定货塔→涂装（累计3周十强可解锁稀有配件）+ 560币',
     accentColor: '#D97706',
     bgTint: '#FEF3C7',
   },
@@ -1455,7 +1792,7 @@ export const CITY_SEASON_REWARD_TIERS: CitySeasonRewardTier[] = [
     maxRank: 50,
     badgeTitle: '战区精英',
     rankLabel: '全国第 11–50 名',
-    minScore: 560,
+    minScore: 600,
     rewardCoins: 280,
     rewardDesc: '赛季冲榜奖金 +280金币（仅全国前10名发放限定涂装与稀有货塔配件）',
     accentColor: '#0284C7',
@@ -1470,7 +1807,7 @@ export const CITY_SEASON_REWARD_TIERS: CitySeasonRewardTier[] = [
     rankLabel: '全国第 51+ 名',
     minScore: 1,
     rewardCoins: 120,
-    rewardDesc: '赛季参赛津贴 +120金币（每周末结算全国前10名，每周限领1件稀有装扮/配件）',
+    rewardDesc: '赛季参赛津贴 +120金币（每周一0点重置积分 · 周末结算全国排名）',
     accentColor: '#78553A',
     bgTint: '#F5EFE4',
   },
@@ -1594,6 +1931,50 @@ export function getNeighborsForLevel<T extends { id: NeighborId }>(neighbors: T[
   const available = neighbors.filter((n) => level >= (NEIGHBOR_UNLOCK_LEVEL[n.id] ?? 1));
   return available.length > 0 ? available : neighbors.slice(0, 4);
 }
+
+export interface CodexDistrictPerkDef {
+  page: number;
+  tabLabel: string;
+  perkName: string;
+  shortDesc: string;
+  accentColor: string;
+  bgTint: string;
+}
+
+export const CODEX_DISTRICT_PERKS: CodexDistrictPerkDef[] = [
+  {
+    page: 0,
+    tabLabel: '老街坊',
+    perkName: '老街护脆',
+    shortDesc: '易碎耐摔+1',
+    accentColor: '#DB2777',
+    bgTint: '#FCE7F3',
+  },
+  {
+    page: 1,
+    tabLabel: '老巷 CBD',
+    perkName: '冷链保鲜',
+    shortDesc: '生鲜保鲜+2秒',
+    accentColor: '#0284C7',
+    bgTint: '#E0F2FE',
+  },
+  {
+    page: 2,
+    tabLabel: '码头山城',
+    perkName: '稳塔护航',
+    shortDesc: '货塔防晃+10%',
+    accentColor: '#D97706',
+    bgTint: '#FEF3C7',
+  },
+  {
+    page: 3,
+    tabLabel: '新街区',
+    perkName: '联单小费',
+    shortDesc: '全单小费+15%',
+    accentColor: '#7C3AED',
+    bgTint: '#EDE9FE',
+  },
+];
 
 /**
  * Each neighbour's "心头好": only this exact type + urgency counts toward familiarity.
@@ -3371,44 +3752,142 @@ export function getLevelFocus(level: number): LevelFocus | null {
       weights: { pedestrian: 0.22, dog: 0.15, speed_bump: 0.21, puddle: 0.16, cone: 0.14, slow_cart: 0.12 },
     };
   }
-  // L10-L12 (Old Street District 2): introduce weather -> sudden events -> pedals & horn one at a time
+  // L10-L12 (Old Street District 2): introduce weather -> sudden events -> pedals & horn one at a time without overlapping distractions
   if (level === 10) {
     return {
       title: '雨路与风冷',
-      tip: '开启雨天与进阶联动：电扇贴生鲜「风冷保鲜」，普通件垫易碎「缓冲护脆」',
-      mix: ['fresh', 'fragile', 'normal', 'long'],
-      awkward: 0.48,
+      tip: '单题专注：雨天路滑 · 电扇贴生鲜触发「风冷保鲜」',
+      mix: ['fresh', 'fan', 'normal', 'long'],
+      awkward: 0.46,
       blocked: 1,
       urgency: { priority: 0.32, express: 0.12 },
-      weights: { puddle: 0.3, cone: 0.22 },
-      mechanics: { weather: true },
+      weights: { puddle: 0.36, cone: 0.2, pedestrian: 0.2, speed_bump: 0.14, dog: 0.1, slow_cart: 0 },
+      mechanics: { weather: true, suddenEvent: false },
     };
   }
   if (level === 11) {
     return {
-      title: '突发与流派',
-      tip: '开启路面突发与高阶配装：左右「对称配平」与低重「重装压路」',
-      mix: ['fresh', 'normal', 'long', 'fragile'],
-      awkward: 0.5,
-      blocked: 2,
-      urgency: { priority: 0.34, express: 0.14 },
-      weights: { puddle: 0.22 },
-      mechanics: { suddenEvent: true },
+      title: '突发与护脆',
+      tip: '单题专注：路面突发事件 · 普通件垫易碎触发「缓冲护脆」',
+      mix: ['fragile', 'normal', 'fresh', 'long'],
+      awkward: 0.48,
+      blocked: 1,
+      urgency: { priority: 0.3, express: 0.12 },
+      weights: { pedestrian: 0.24, dog: 0.22, speed_bump: 0.24, cone: 0.18, puddle: 0.12, slow_cart: 0 },
+      mechanics: { weather: false, suddenEvent: true },
     };
   }
   if (level === 12) {
     return {
       title: '油门与喇叭',
-      tip: '解锁油门刹车与喇叭！慢车堵路按喇叭清道',
+      tip: '单题专注：解锁油门刹车与喇叭 · 慢车堵路按喇叭清道',
       mix: ['long', 'fan', 'normal', 'fragile'],
-      awkward: 0.52,
+      awkward: 0.5,
       blocked: 2,
-      weights: { slow_cart: 0.28, pedestrian: 0.26, cone: 0.18 },
-      mechanics: { pedals: true, horn: true },
+      urgency: { priority: 0.32, express: 0.14 },
+      weights: { slow_cart: 0.34, pedestrian: 0.28, cone: 0.2, speed_bump: 0.1, dog: 0.08, puddle: 0 },
+      mechanics: { weather: false, suddenEvent: false, pedals: true, horn: true },
     };
   }
-  // L13+: showcase combinations & terrain geometry
-  const band = Math.floor((level - 13) / 3);
+  // L13-L20: handcrafted single-focus tactical puzzles (one clear theme per level)
+  if (level === 13) {
+    return {
+      title: '窄巷穿行',
+      tip: '单题专注：老街窄巷 · 少用侧挂外探，贴中线畅穿加速',
+      mix: ['long', 'normal', 'fresh', 'fragile'],
+      awkward: 0.48,
+      blocked: 1,
+      urgency: { priority: 0.28, express: 0.12 },
+      weights: { pedestrian: 0.26, cone: 0.24, slow_cart: 0.18, dog: 0.16, speed_bump: 0.16, puddle: 0 },
+      mechanics: { weather: false, suddenEvent: false },
+    };
+  }
+  if (level === 14) {
+    return {
+      title: '限高天桥',
+      tip: '单题专注：限高4格 · 横摆压低塔高，或把高件放顶先卸',
+      mix: ['long', 'fan', 'normal', 'fragile'],
+      awkward: 0.5,
+      blocked: 2,
+      urgency: { priority: 0.3, express: 0.12 },
+      weights: { cone: 0.24, speed_bump: 0.24, pedestrian: 0.22, slow_cart: 0.16, dog: 0.14, puddle: 0 },
+      mechanics: { weather: false, suddenEvent: false },
+    };
+  }
+  if (level === 15) {
+    return {
+      title: '急件抢时',
+      tip: '单题专注：高密急送 · 急件与冰鲜放塔顶第1顺位抢零超时',
+      mix: ['fresh', 'normal', 'fragile', 'long'],
+      awkward: 0.48,
+      blocked: 1,
+      urgency: { priority: 0.46, express: 0.26 },
+      weights: { slow_cart: 0.26, pedestrian: 0.24, cone: 0.2, dog: 0.16, speed_bump: 0.14, puddle: 0 },
+      mechanics: { weather: false, suddenEvent: true },
+    };
+  }
+  if (level === 16) {
+    return {
+      title: '颠簸护脆',
+      tip: '单题专注：减速带护脆 · 普通件垫易碎下方，过坎提前点刹',
+      mix: ['fragile', 'normal', 'fan', 'long'],
+      awkward: 0.52,
+      blocked: 2,
+      urgency: { priority: 0.3, express: 0.14 },
+      weights: { speed_bump: 0.4, puddle: 0.16, cone: 0.16, pedestrian: 0.16, slow_cart: 0.12, dog: 0 },
+      mechanics: { weather: false, suddenEvent: true },
+    };
+  }
+  if (level === 17) {
+    return {
+      title: '联单爆薪',
+      tip: '单题专注：同站联单 · 同街坊包裹贴靠叠放激活顺路暴击',
+      mix: ['normal', 'fresh', 'fragile', 'fan'],
+      awkward: 0.46,
+      blocked: 1,
+      urgency: { priority: 0.36, express: 0.16 },
+      weights: { pedestrian: 0.24, slow_cart: 0.22, cone: 0.2, dog: 0.18, speed_bump: 0.16, puddle: 0 },
+      mechanics: { weather: true, suddenEvent: false },
+    };
+  }
+  if (level === 18) {
+    return {
+      title: '老街毕业考',
+      tip: '老街收官：限高与窄巷同台 · 控高收宽，稳取全星进军CBD',
+      mix: ['fragile', 'fresh', 'long', 'fan'],
+      awkward: 0.56,
+      blocked: 2,
+      urgency: { priority: 0.38, express: 0.18 },
+      weights: { pedestrian: 0.2, slow_cart: 0.2, speed_bump: 0.2, puddle: 0.18, cone: 0.14, dog: 0.08 },
+      mechanics: { weather: true, suddenEvent: true },
+    };
+  }
+  if (level === 19) {
+    return {
+      title: '霓虹高架',
+      tip: 'CBD首战：高架限高 + 车流穿插 · 鸣笛清道压低塔高',
+      mix: ['fresh', 'long', 'normal', 'fragile'],
+      awkward: 0.52,
+      blocked: 2,
+      urgency: { priority: 0.36, express: 0.18 },
+      weights: { slow_cart: 0.32, cone: 0.26, pedestrian: 0.16, speed_bump: 0.14, puddle: 0.12, dog: 0 },
+      mechanics: { weather: false, suddenEvent: true },
+    };
+  }
+  if (level === 20) {
+    return {
+      title: '双门淘金',
+      tip: '单题专注：高价外单与双门博弈 · 先算顺位再贪高赏单',
+      mix: ['fragile', 'fresh', 'fan', 'long'],
+      awkward: 0.55,
+      blocked: 2,
+      urgency: { priority: 0.42, express: 0.2 },
+      weights: { slow_cart: 0.24, cone: 0.22, speed_bump: 0.2, puddle: 0.16, pedestrian: 0.18, dog: 0 },
+      mechanics: { weather: true, suddenEvent: true },
+    };
+  }
+  // L21+: showcase combinations & terrain geometry
+  const band = Math.floor((level - 21) / 3);
   return LEVEL_FOCUS[(8 + band) % LEVEL_FOCUS.length];
 }
 
@@ -3489,10 +3968,14 @@ export function getLevelConfig(level: number): LevelConfig {
     const clearanceHeight = 4;
     if (lv === 13) {
       kinds = ['narrow_alley'];
-    } else if (lv === 14) {
+    } else if (lv === 14 || lv === 15) {
       kinds = ['height_bar'];
-    } else if (lv === 15) {
+    } else if (lv === 16 || lv === 17) {
+      kinds = ['narrow_alley'];
+    } else if (lv === 18) {
       kinds = ['height_bar', 'narrow_alley'];
+    } else if (lv === 19 || lv === 20) {
+      kinds = ['height_bar'];
     } else if (district === 'old_street') {
       kinds = tier % 3 === 2 ? ['height_bar', 'narrow_alley'] : ['narrow_alley'];
     } else if (district === 'cbd_night') {
@@ -3548,7 +4031,7 @@ export function getLevelConfig(level: number): LevelConfig {
       guaranteeFirstPickupSec: lv <= 5 ? 0 : 4.5,
     },
     suddenEvent: {
-      enabled: lv >= 11,
+      enabled: mechanics.suddenEvent,
       firstDelaySec: Math.max(4.0, 6.5 - tier * 0.3),
       intervalSec: Math.max(6.5, 11.0 - tier * 0.5),
       warningSec: Math.max(0.8, 1.1 - tier * 0.03),

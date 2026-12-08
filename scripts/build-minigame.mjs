@@ -17,6 +17,8 @@ const shellDir = path.join(root, 'minigame-shell');
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
+const isDebugBuild = process.env.MINIGAME_DEBUG === '1';
+
 await build({
   entryPoints: [path.join(root, 'src/minigame/main.ts')],
   bundle: true,
@@ -24,7 +26,8 @@ await build({
   format: 'iife',
   platform: 'neutral',
   target: 'es2017',
-  minify: false,
+  minify: !isDebugBuild,
+  drop: isDebugBuild ? [] : ['debugger'],
   sourcemap: false,
   legalComments: 'none',
   logLevel: 'info',
@@ -63,6 +66,26 @@ if (fs.existsSync(privateCfgSrc)) {
 // Native Game Circle button artwork must live in the mini-game package.
 fs.copyFileSync(path.join(root, 'public', 'game-club-button.png'), path.join(outDir, 'game-club-button.png'));
 
-const size = fs.statSync(path.join(outDir, 'game.js')).size;
-console.log(`[minigame] game.js ${(size / 1024).toFixed(1)} KB`);
+function calcDirBytes(dir) {
+  let total = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    total += entry.isDirectory() ? calcDirBytes(full) : fs.statSync(full).size;
+  }
+  return total;
+}
+
+const gameJsSize = fs.statSync(path.join(outDir, 'game.js')).size;
+const totalPkgBytes = calcDirBytes(outDir);
+const wxMainPkgLimitBytes = 4 * 1024 * 1024;
+const pctOfLimit = ((totalPkgBytes / wxMainPkgLimitBytes) * 100).toFixed(1);
+console.log(
+  `[minigame] game.js ${(gameJsSize / 1024).toFixed(1)} KB (${isDebugBuild ? 'debug' : 'minified'})`
+);
+console.log(
+  `[minigame] package total ${(totalPkgBytes / 1024).toFixed(1)} KB / 4096 KB (${pctOfLimit}% of WeChat main package cap)`
+);
+if (totalPkgBytes > 3500 * 1024) {
+  console.warn('[minigame] WARNING: package size is approaching the 4MB WeChat main package limit!');
+}
 console.log(`[minigame] import folder: ${outDir}`);

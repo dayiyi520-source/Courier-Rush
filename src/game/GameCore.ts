@@ -17669,15 +17669,20 @@ export class GameCore {
     const cb = ll.challengeBtnRect;
     this.drawLobbyDockButton(ctx, cb.x, cb.y, cb.w, cb.h, 'challenge', '每日挑战', '#FCE7F3', '#DB2777');
     if (this.hasDailyChallengeNotif()) {
-      const cbx = cb.x + cb.w - ll.s(6);
-      const cby = cb.y + ll.s(6);
+      const cbx = cb.x + cb.w - ll.s(5);
+      const cby = cb.y + ll.s(5);
       ctx.fillStyle = '#DC2626';
       ctx.strokeStyle = '#FFFDF5';
       ctx.lineWidth = ll.lw(1.6);
       ctx.beginPath();
-      ctx.arc(cbx, cby, ll.s(5.5), 0, Math.PI * 2);
+      ctx.arc(cbx, cby, ll.s(6.5), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `bold ${ll.font(8, 7)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '!', cbx, cby + ll.s(0.5));
     }
 
     if (this.maxUnlockedLevel < 4) {
@@ -25607,21 +25612,15 @@ export class GameCore {
     packedParcels: ParcelInstance[],
     outline: string
   ): void {
-    const stack = this.getTowerStack(packedParcels);
+    const rawItems = this.packing.placed.length > 0
+      ? this.packing.placed
+      : packedParcels.map((p, idx) => ({ parcel: p, x: p.towerX ?? 0, y: p.towerY ?? (idx * 2) }));
     const risk = this.towerRisk;
     const strap = this.strapBound;
     const drop = this.towerDrop;
     const sway = this.towerSway || swayOffset;
     const pitch = this.towerPitch;
     const towerSkin = this.getTowerSkin();
-
-    const palettes: Record<ParcelType, { top: string; front: string }> = {
-      normal: { top: '#F3D3A4', front: '#C99A62' },
-      fresh: { top: '#BFE4FA', front: '#5DAEE8' },
-      fragile: { top: '#F9B6C4', front: '#E86A7A' },
-      long: { top: '#E0B27C', front: '#A9743F' },
-      fan: { top: '#D7DEE8', front: '#8FA1B5' },
-    };
 
     ctx.save();
     ctx.translate(sway * 0.45, -15 + pitch * 4.5);
@@ -25642,20 +25641,24 @@ export class GameCore {
       }
     }
 
-    let yCursor = 0;
-    let topCX = 0;
-
-    if (stack.length === 0) {
+    if (rawItems.length === 0) {
       ctx.restore();
       return;
     }
 
-    for (let i = 0; i < stack.length; i++) {
-      const parcel = stack[i];
-      const pal = palettes[parcel.type];
+    let maxHeight = 0;
+    let maxTopX = 0;
+
+    for (let i = 0; i < rawItems.length; i++) {
+      const item = rawItems[i];
+      const parcel = item.parcel;
+      const px = item.x ?? 0;
+      const py = item.y ?? 0;
+      maxHeight = Math.max(maxHeight, py + parcel.h);
+
       const bw = 30 + (parcel.w - 1) * 7;
       const bh = 12 + (parcel.h - 1) * 7;
-      const isUpperTier = i >= Math.max(0, stack.length - 2);
+      const isUpperTier = py >= 2.0;
       const tiltExag =
         this.physicalExaggerateTimer > 0
           ? isUpperTier
@@ -25668,14 +25671,15 @@ export class GameCore {
         this.physicalExaggerateTimer > 0
           ? Math.sin(this.animTime * 28 + i * 0.9) * Math.min(1, this.physicalExaggerateTimer * 2) * (0.5 + i * 0.35)
           : 0;
-      const tierWhip = sway * (0.12 + i * 0.16) * tiltExag;
-      const pitchWhip = pitch * i * 1.4;
-      const jitterX = Math.sin(i * 2.3) * 3;
+      const tierWhip = sway * (0.12 + py * 0.12) * tiltExag;
+      const pitchWhip = pitch * py * 1.2;
+      const jitterX = Math.sin(i * 2.3) * 2;
       const shake = risk > 0.5 ? Math.sin(this.animTime * 42 + i * 1.7) * (0.6 + risk * 2.4) : 0;
-      const baseOffset = (parcel.towerX ?? 0) * 7;
-      const bx = -bw / 2 + jitterX + tierWhip + shake + baseOffset;
-      const by = -yCursor - bh + pitchWhip + springBounce;
-      topCX = bx + bw / 2;
+      
+      // Exact 2D spatial coordinate mapping (px is half-grid x offset, py is bottom height in units)
+      const renderX = px * 14 + jitterX + tierWhip + shake;
+      const renderY = -py * 14 - bh + pitchWhip + springBounce;
+      maxTopX = renderX;
 
       const matchingOrder = this.activeDeliveryOrders.find(
         (o) => o.parcelId === parcel.id && !o.delivered
@@ -25717,12 +25721,12 @@ export class GameCore {
                           ? { top: '#FCA5A5', front: '#DC2626' }
                           : styleKey === 'beijing_hotpot' || styleKey === 'steamed_bun' || styleKey === 'gramophone'
                             ? { top: '#FDE68A', front: '#D97706' }
-                            : pal;
+                            : { top: '#F3D3A4', front: '#C99A62' };
 
       ctx.save();
-      ctx.translate(topCX, by + bh / 2);
+      ctx.translate(renderX, renderY + bh / 2);
       ctx.rotate(
-        (i % 2 === 0 ? 1 : -1) * 0.05 + (sway * (0.28 + i * 0.14) * tiltExag * Math.PI) / 180
+        (i % 2 === 0 ? 1 : -1) * 0.05 + (sway * (0.28 + py * 0.12) * tiltExag * Math.PI) / 180
       );
       spriteManager.drawCelPanel(ctx, -bw / 2, -bh / 2, bw, bh, 3.5, customPal.top, customPal.front, 2.1);
 
@@ -25745,17 +25749,15 @@ export class GameCore {
         outline
       );
       ctx.restore();
-
-      yCursor += bh + 1.5;
     }
 
     // Cosmetic rack pennant
-    const flagX = topCX + 18;
-    const flagTop = -yCursor - 20;
+    const flagX = maxTopX + 18;
+    const flagTop = -maxHeight * 14 - 20;
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(flagX, -yCursor + 1);
+    ctx.moveTo(flagX, -maxHeight * 14 + 1);
     ctx.lineTo(flagX, flagTop);
     ctx.stroke();
     ctx.fillStyle = towerSkin.accentColor;
@@ -25775,64 +25777,64 @@ export class GameCore {
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(-16, 9);
-      ctx.lineTo(-13 + topCX * 0.55, -yCursor + 2);
+      ctx.lineTo(-13 + maxTopX * 0.55, -maxHeight * 14 + 2);
       ctx.moveTo(16, 9);
-      ctx.lineTo(13 + topCX * 0.55, -yCursor + 2);
+      ctx.lineTo(13 + maxTopX * 0.55, -maxHeight * 14 + 2);
       ctx.stroke();
 
       ctx.strokeStyle = 'rgba(47, 104, 67, 0.85)';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(-(30 + topCX * 0.2) / 2, -yCursor * 0.5);
-      ctx.lineTo((30 + topCX * 0.2) / 2, -yCursor * 0.5);
+      ctx.moveTo(-(30 + maxTopX * 0.2) / 2, -maxHeight * 7);
+      ctx.lineTo((30 + maxTopX * 0.2) / 2, -maxHeight * 7);
       ctx.stroke();
 
       ctx.fillStyle = '#16A34A';
       ctx.strokeStyle = outline;
       ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.roundRect(-14, -yCursor - 9, 28, 8, 3);
+      ctx.roundRect(-14, -maxHeight * 14 - 9, 28, 8, 3);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
       ctx.font = 'bold 6px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, '已绑', 0, -yCursor - 4.6);
+      ResourceManager.drawText(ctx, '已绑', 0, -maxHeight * 14 - 4.6);
     }
 
     // Stability pips (塔稳) floating above the tower
-    const gaugeY = -yCursor - (strap ? 20 : 15);
+    const gaugeY = -maxHeight * 14 - (strap ? 20 : 15);
     const gaugeW = 32;
     const filled = Math.round(risk * 3);
     ctx.fillStyle = 'rgba(42, 26, 16, 0.6)';
     ctx.beginPath();
-    ctx.roundRect(topCX - gaugeW / 2 - 2, gaugeY - 3, gaugeW + 4, 7.5, 3.5);
+    ctx.roundRect(maxTopX - gaugeW / 2 - 2, gaugeY - 3, gaugeW + 4, 7.5, 3.5);
     ctx.fill();
     for (let s = 0; s < 3; s++) {
       const on = s < Math.max(1, 3 - filled);
       const segColor = risk > 0.62 ? '#DC2626' : risk > 0.3 ? '#F59E0B' : '#22C55E';
       ctx.fillStyle = on ? segColor : 'rgba(255, 253, 245, 0.25)';
       ctx.beginPath();
-      ctx.roundRect(topCX - gaugeW / 2 + s * 10.5, gaugeY - 1, 9, 4, 2);
+      ctx.roundRect(maxTopX - gaugeW / 2 + s * 10.5, gaugeY - 1, 9, 4, 2);
       ctx.fill();
     }
 
     // Live comic quip speech bubble from top parcel when braking, leaning, or sprinting tall load
-    const topParcel = stack[stack.length - 1];
+    const topParcel = rawItems[rawItems.length - 1]?.parcel;
     let liveQuip = '';
-    if (!drop) {
+    if (!drop && topParcel) {
       if (risk > 0.58) {
-        liveQuip = PARCEL_QUIPS[topParcel.type].stress;
+        liveQuip = PARCEL_QUIPS[topParcel.type]?.stress ?? '好晃啊!';
       } else if (pitch > 0.65) {
         liveQuip = '急刹别甩我!';
-      } else if (this.driving.isAccelerating && stack.length >= 4 && Math.floor(this.visualTime * 2) % 3 === 0) {
-        liveQuip = PARCEL_QUIPS[topParcel.type].normal;
+      } else if (this.driving.isAccelerating && rawItems.length >= 4 && Math.floor(this.visualTime * 2) % 3 === 0) {
+        liveQuip = PARCEL_QUIPS[topParcel.type]?.normal ?? '加速冲!';
       }
     }
-    if (liveQuip) {
+    if (liveQuip && topParcel) {
       const qw = Math.max(46, liveQuip.length * 8.5 + 10);
-      const qx = topCX + (sway >= 0 ? -qw - 14 : 16);
+      const qx = maxTopX + (sway >= 0 ? -qw - 14 : 16);
       const qy = gaugeY - 10;
       spriteManager.drawCelPanel(ctx, qx, qy, qw, 14, 6, '#FFFDF5', '#F59E0B', 1.4);
       ctx.fillStyle = risk > 0.58 ? '#DC2626' : INK;
@@ -25850,14 +25852,14 @@ export class GameCore {
       ctx.strokeStyle = '#FFFDF5';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(topCX + 20, gaugeY + 1, 7.5, 0, Math.PI * 2);
+      ctx.arc(maxTopX + 20, gaugeY + 1, 7.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
       ctx.font = 'bold 10px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, '!', topCX + 20, gaugeY + 1.5);
+      ResourceManager.drawText(ctx, '!', maxTopX + 20, gaugeY + 1.5);
       ctx.globalAlpha = 1;
     }
 
@@ -25867,8 +25869,16 @@ export class GameCore {
       const catchable = drop.timer > TOWER_PHYSICS.slipDuration - TOWER_PHYSICS.catchWindow;
       const teeter = Math.min(0.5, t) * drop.side * 0.9;
       const fallT = Math.max(0, t - 0.58);
-      let dropYCursor = yCursor;
+      let dropYCursor = maxHeight * 14;
       let topDropH = 14;
+
+      const palettes: Record<ParcelType, { top: string; front: string }> = {
+        normal: { top: '#F3D3A4', front: '#C99A62' },
+        fresh: { top: '#BFE4FA', front: '#5DAEE8' },
+        fragile: { top: '#F9B6C4', front: '#E86A7A' },
+        long: { top: '#E0B27C', front: '#A9743F' },
+        fan: { top: '#D7DEE8', front: '#8FA1B5' },
+      };
 
       for (let di = 0; di < drop.items.length; di++) {
         const dropItem = drop.items[di];
@@ -25879,7 +25889,7 @@ export class GameCore {
         const dy = catchable ? 0 : fallT * fallT * (210 + di * 35);
 
         ctx.save();
-        ctx.translate(topCX + dx + di * drop.side * 3, -dropYCursor - bh / 2 + dy);
+        ctx.translate(maxTopX + dx + di * drop.side * 3, -dropYCursor - bh / 2 + dy);
         ctx.rotate(teeter * (1 + di * 0.2) + (catchable ? 0 : fallT * (2.4 + di * 0.5)));
         spriteManager.drawCelPanel(ctx, -bw / 2, -bh / 2, bw, bh, 3.5, pal.top, pal.front, 2.1);
         ResourceManager.drawParcelFace(ctx, 0, 0, Math.min(bw * 0.7, bh), 'cry', outline);
@@ -25898,33 +25908,33 @@ export class GameCore {
         ctx.strokeStyle = outline;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.roundRect(topCX - 36, -dropYCursor - 20 + (topDropH * 0.1), 72, 15, 7);
+        ctx.roundRect(maxTopX - 36, -dropYCursor - 20 + (topDropH * 0.1), 72, 15, 7);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#B91C1C';
         ctx.font = 'bold 8px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, dropLine, topCX, -dropYCursor - 12.2 + (topDropH * 0.1), 66);
+        ResourceManager.drawText(ctx, dropLine, maxTopX, -dropYCursor - 12.2 + (topDropH * 0.1), 66);
         ctx.globalAlpha = 1;
       }
     }
 
     // Accessory a3: flashing amber strobe on the tower top
     if (this.currentAccessoryId === 'a3') {
-      const poleTopY = -yCursor - 16;
+      const poleTopY = -maxHeight * 14 - 16;
       ctx.fillStyle = '#475569';
-      ctx.fillRect(-2 + topCX * 0.7, poleTopY + 8, 4, 12);
+      ctx.fillRect(-2 + maxTopX * 0.7, poleTopY + 8, 4, 12);
       const strobeAlpha = platform.getReducedMotion() ? 0.5 : 0.5 + Math.sin(this.visualTime * 14) * 0.45;
       ctx.fillStyle = `rgba(245, 158, 11, ${strobeAlpha * 0.45})`;
       ctx.beginPath();
-      ctx.arc(topCX * 0.7, poleTopY + 4, 13, 0, Math.PI * 2);
+      ctx.arc(maxTopX * 0.7, poleTopY + 4, 13, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#F59E0B';
       ctx.strokeStyle = outline;
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.roundRect(-5 + topCX * 0.7, poleTopY, 10, 9, 3);
+      ctx.roundRect(-5 + maxTopX * 0.7, poleTopY, 10, 9, 3);
       ctx.fill();
       ctx.stroke();
     }

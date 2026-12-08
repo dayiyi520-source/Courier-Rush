@@ -10898,13 +10898,15 @@ export class GameCore {
       platform.setGameClubButtonVisible(false);
       return;
     }
-    const size = Math.max(34, Math.min(42, viewportAdapter.s(36)));
-    const rightPad = viewportAdapter.s(14);
+    // Anchor the native button to the sound capsule: same column, 10px below it.
+    const lobby = this.getLobbyLayout();
+    const mute = lobby.muteRect;
+    const size = mute.w;
     platform.setGameClubButtonVisible(
       true,
       {
-        left: surface.width - rightPad - size,
-        top: surface.safeTop + viewportAdapter.s(84),
+        left: mute.x,
+        top: mute.y + mute.h + viewportAdapter.s(10),
         width: size,
         height: size,
       },

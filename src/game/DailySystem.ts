@@ -7,6 +7,7 @@ import {
   DAILY_CHALLENGE_FIRST_CLEAR_COINS,
   DAILY_MODE_INRUN_COIN_CAP,
   ENDLESS_MODE_INRUN_COIN_CAP,
+  CITY_MODE_INRUN_COIN_CAP,
   SPECIAL_QUEST_DAILY_LIMIT,
 } from './GameConfig';
 
@@ -48,6 +49,8 @@ export interface DailyState {
   endlessRuns: number;
   /** In-run fare-converted coins earned in 无尽冲分 today (capped at 300). */
   endlessInRunCoins: number;
+  /** In-run repeat coins earned in 城市快递赛 today (tier reward + streak bonus + fare conversion, capped at 300). */
+  cityChallengeInRunCoins: number;
   /** Completed 街坊特需 missions today (max 2/day; failed attempts do not consume). */
   specialQuestsCompleted: number;
   /** Today's active special quest neighbor roster (max 2, reset daily at 00:00, never accumulates). */
@@ -132,6 +135,7 @@ const EMPTY_STATE = (): DailyState => ({
   dailyChallengeInRunCoins: 0,
   endlessRuns: 0,
   endlessInRunCoins: 0,
+  cityChallengeInRunCoins: 0,
   specialQuestsCompleted: 0,
   dailySpecialQuestIds: [],
 });
@@ -174,6 +178,7 @@ class DailySystem {
     this.state.dailyChallengeInRunCoins = 0;
     this.state.endlessRuns = 0;
     this.state.endlessInRunCoins = 0;
+    this.state.cityChallengeInRunCoins = 0;
     this.state.specialQuestsCompleted = 0;
     this.state.dailySpecialQuestIds = [];
     this.save();
@@ -255,6 +260,27 @@ class DailySystem {
       cappedBefore,
       cappedAfter: this.state.endlessInRunCoins >= cap,
       rate,
+    };
+  }
+
+  /** Records one cleared 城市快递赛 run's repeatable coins (tier reward + streak bonus + fare conversion) against today's 300 cap. */
+  public recordCityChallengeInRunCoins(earnedCoins: number): ModeInRunCoinGrant {
+    this.ensureToday();
+    const cap = CITY_MODE_INRUN_COIN_CAP;
+    const prev = Math.min(cap, Math.max(0, this.state.cityChallengeInRunCoins));
+    const cappedBefore = prev >= cap;
+    const raw = Math.max(0, Math.round(earnedCoins));
+    const remaining = Math.max(0, cap - prev);
+    const granted = Math.min(remaining, raw);
+    this.state.cityChallengeInRunCoins = Math.min(cap, prev + granted);
+    this.save();
+    return {
+      granted,
+      totalToday: this.state.cityChallengeInRunCoins,
+      cap,
+      cappedBefore,
+      cappedAfter: this.state.cityChallengeInRunCoins >= cap,
+      rate: 0.1,
     };
   }
 

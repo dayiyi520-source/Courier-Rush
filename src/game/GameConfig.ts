@@ -2962,7 +2962,9 @@ export const SPECIAL_QUEST_DAILY_LIMIT = 2;
 export const DAILY_CHALLENGE_FIRST_CLEAR_COINS = 180;
 export const DAILY_MODE_INRUN_COIN_CAP = 300;
 export const ENDLESS_MODE_INRUN_COIN_CAP = 300;
-export const AD_DOUBLE_MODE_COIN_CAP = 300;
+export const CITY_MODE_WEEKLY_INRUN_COIN_CAP = 1000;
+export const CITY_MODE_INRUN_COIN_CAP = 1000;
+export const AD_DOUBLE_MODE_COIN_CAP = 200;
 export const FESTIVAL_FIRST_CLEAR_COINS = 100;
 export const WALLET_EMPTY_NOTICE = '街坊的钱包都被你掏空了，明日再来';
 
@@ -2971,9 +2973,10 @@ export const STARTER_PACK_COINS = 30;
 /** Starter-zone graduation coin bonus granted upon first-clearing Lv.9 to fund wide-rack progression into Old Street. */
 export const STARTER_GRADUATION_COINS = 180;
 
-/** Tiered fare-to-coin rate: keeps Lv.1-9 economy tightly paced around b1 (Lv.5->6) and b2 (Lv.9->10), restoring full 0.25 at Lv.10+ and repeatable modes. */
+/** Tiered fare-to-coin rate: special modes return 0.10 (secondary income), while Lv.10+ main campaign gets full 0.25. */
 export function getRunCoinRate(level: number, isSpecialMode: boolean = false): number {
-  if (isSpecialMode || level >= 10) return RUN_COIN_RATE;
+  if (isSpecialMode) return 0.1;
+  if (level >= 10) return RUN_COIN_RATE;
   if (level <= 4) return 0.03;
   if (level === 5) return 0.05;
   if (level <= 8) return 0.06;

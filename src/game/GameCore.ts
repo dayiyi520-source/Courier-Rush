@@ -78,6 +78,8 @@ import {
   DAILY_CHALLENGE_FIRST_CLEAR_COINS,
   DAILY_MODE_INRUN_COIN_CAP,
   ENDLESS_MODE_INRUN_COIN_CAP,
+  CITY_MODE_INRUN_COIN_CAP,
+  CITY_MODE_WEEKLY_INRUN_COIN_CAP,
   AD_DOUBLE_MODE_COIN_CAP,
   FESTIVAL_FIRST_CLEAR_COINS,
   WALLET_EMPTY_NOTICE,
@@ -4785,6 +4787,7 @@ export class GameCore {
   public festivalCoopBadges: string[] = [];
   private runModeInRunGrant: ModeInRunCoinGrant | null = null;
   private runDailyFirstClearCoins: number = 0;
+  private runCityFirstStampCoins: number = 0;
   private runFestivalTierUpTo: '' | '铜章' | '银章' | '金章' = '';
   private festivalCoopClaimRect: { x: number; y: number; w: number; h: number } | null = null;
   private riderCityId: CityId = 'sh';
@@ -4803,6 +4806,7 @@ export class GameCore {
   private cityWeeklyBestStreak: number = 0;
   private cityWeeklyScore: number = 0;
   private cityWeeklyClaimedCrates: number[] = [];
+  private cityWeeklyInRunCoins: number = 0;
   private selectedCityChallengeTier: 1 | 2 | 3 | null = null;
   private runCityChallengeTier: 1 | 2 | 3 = 1;
   private runCityLeagueReward: number = 0;
@@ -5163,6 +5167,7 @@ export class GameCore {
       this.cityWeeklyBestStreak = 0;
       this.cityWeeklyScore = 0;
       this.cityWeeklyClaimedCrates = [];
+      this.cityWeeklyInRunCoins = 0;
       if (persist) {
         platform.saveData('citySeasonWeekKey', this.citySeasonWeekKey);
         platform.saveData('cityWeeklyClears', 0);
@@ -5171,9 +5176,30 @@ export class GameCore {
         platform.saveData('cityWeeklyBestStreak', 0);
         platform.saveData('cityWeeklyScore', 0);
         platform.saveData('cityWeeklyClaimedCrates', []);
+        platform.saveData('cityWeeklyInRunCoins', 0);
       }
     }
     return curWeek;
+  }
+
+  private recordCityChallengeWeeklyInRunCoins(earnedCoins: number): ModeInRunCoinGrant {
+    this.ensureCitySeasonWeek();
+    const cap = CITY_MODE_WEEKLY_INRUN_COIN_CAP;
+    const prev = Math.min(cap, Math.max(0, this.cityWeeklyInRunCoins));
+    const cappedBefore = prev >= cap;
+    const raw = Math.max(0, Math.round(earnedCoins));
+    const remaining = Math.max(0, cap - prev);
+    const granted = Math.min(remaining, raw);
+    this.cityWeeklyInRunCoins = Math.min(cap, prev + granted);
+    platform.saveData('cityWeeklyInRunCoins', this.cityWeeklyInRunCoins);
+    return {
+      granted,
+      totalToday: this.cityWeeklyInRunCoins,
+      cap,
+      cappedBefore,
+      cappedAfter: this.cityWeeklyInRunCoins >= cap,
+      rate: 0.1,
+    };
   }
 
   /** One shared weekly gift across all neighbours (only 2-heart+ regulars qualify). */
@@ -6416,6 +6442,7 @@ export class GameCore {
       platform.loadData<number>('cityWeeklyBestStreak', 0)
     );
     this.cityWeeklyScore = Math.max(0, platform.loadData<number>('cityWeeklyScore', 0));
+    this.cityWeeklyInRunCoins = Math.max(0, platform.loadData<number>('cityWeeklyInRunCoins', 0));
     const savedCrates = platform.loadData<number[]>('cityWeeklyClaimedCrates', []);
     this.cityWeeklyClaimedCrates = Array.isArray(savedCrates)
       ? savedCrates.filter((id) => typeof id === 'number')
@@ -6851,9 +6878,9 @@ export class GameCore {
         goalDeliveries: 6,
         timeLimitSec: 110,
         clearanceHeight: 3,
-        rewardCoins: 420,
+        rewardCoins: 320,
         rewardContrib: 300,
-        streakStepCoins: 65,
+        streakStepCoins: 50,
         seasonPointsBase: 260,
         seasonScoreMult: 0.24,
         scoreRateLabel: '2.4×积分',
@@ -6873,9 +6900,9 @@ export class GameCore {
         goalDeliveries: 5,
         timeLimitSec: 115,
         clearanceHeight: 3,
-        rewardCoins: 280,
+        rewardCoins: 220,
         rewardContrib: 210,
-        streakStepCoins: 45,
+        streakStepCoins: 35,
         seasonPointsBase: 180,
         seasonScoreMult: 0.18,
         scoreRateLabel: '1.6×积分',
@@ -6894,9 +6921,9 @@ export class GameCore {
       goalDeliveries: 4,
       timeLimitSec: 120,
       clearanceHeight: 4,
-      rewardCoins: 160,
+      rewardCoins: 120,
       rewardContrib: 140,
-      streakStepCoins: 30,
+      streakStepCoins: 20,
       seasonPointsBase: 110,
       seasonScoreMult: 0.12,
       scoreRateLabel: '1.0×积分',
@@ -8488,7 +8515,7 @@ export class GameCore {
       !this.isFestivalChallenge &&
       !this.activeSpecialQuestNeighborId;
     const showModeCapNotice =
-      (this.challengeMode === 'daily' || this.challengeMode === 'endless') &&
+      (this.challengeMode === 'daily' || this.challengeMode === 'endless' || this.challengeMode === 'city') &&
       !!this.runModeInRunGrant?.cappedAfter;
     const showFestivalBadgeStrip = this.isFestivalChallenge && !!this.activeFestival;
     const showBadge =
@@ -10355,6 +10382,7 @@ export class GameCore {
     this.runFestivalReward = 0;
     this.runFestivalTierUpTo = '';
     this.runDailyFirstClearCoins = 0;
+    this.runCityFirstStampCoins = 0;
     this.runModeInRunGrant = null;
     this.runCityLeagueReward = 0;
     this.runCargoLoss = 0;
@@ -17090,6 +17118,7 @@ export class GameCore {
     }
     this.runModeInRunGrant = null;
     this.runDailyFirstClearCoins = 0;
+    this.runCityFirstStampCoins = 0;
     if (isSpecialQuestMission) {
       // Special quest: zero in-run fare conversion; fixed 100 coins already credited upon quest parcel delivery.
       const questCoinsPaid = this.runSpecialQuestCompleted.reduce((s, q) => s + q.rewardCoins, 0);
@@ -17152,6 +17181,38 @@ export class GameCore {
         };
         this.lastCoinReward = 0;
       }
+    } else if (this.challengeMode === 'city') {
+      // 城市快递赛: 纳入每周 1000 局内金币上限（含档位奖励 + 连胜加成 + 运费折算 10%），首通印章(120)为终身一次性独立发放；周排位积分与胜场照常累计
+      this.ensureCitySeasonWeek();
+      if (this.levelPassed) {
+        const coinRate = getRunCoinRate(lvl, true); // 0.10
+        const inRunFareCoins = totalRun > 0 ? Math.max(MIN_RUN_COINS, Math.round(totalRun * coinRate)) : 0;
+        const firstStampCoins = newCityStampEarned ? CITY_STAMP_FIRST_CLEAR_COINS : 0;
+        this.runCityFirstStampCoins = firstStampCoins;
+        const repeatableReward = Math.max(0, this.runCityLeagueReward - firstStampCoins);
+        const grant = this.recordCityChallengeWeeklyInRunCoins(inRunFareCoins + repeatableReward);
+        this.runModeInRunGrant = grant;
+        this.lastCoinReward = grant.granted + firstStampCoins;
+        if (this.lastCoinReward > 0) {
+          this.addEarnedCoins(this.lastCoinReward);
+        }
+        if (firstStampCoins > 0) {
+          this.showNotice(`新城市印章首通 +${firstStampCoins} 金币`);
+        } else if (grant.cappedBefore) {
+          this.showNotice(WALLET_EMPTY_NOTICE);
+        }
+      } else {
+        const totalWk = Math.min(CITY_MODE_WEEKLY_INRUN_COIN_CAP, this.cityWeeklyInRunCoins);
+        this.runModeInRunGrant = {
+          granted: 0,
+          totalToday: totalWk,
+          cap: CITY_MODE_WEEKLY_INRUN_COIN_CAP,
+          cappedBefore: totalWk >= CITY_MODE_WEEKLY_INRUN_COIN_CAP,
+          cappedAfter: totalWk >= CITY_MODE_WEEKLY_INRUN_COIN_CAP,
+          rate: 0.1,
+        };
+        this.lastCoinReward = 0;
+      }
     } else {
       const coinRate = getRunCoinRate(lvl, isSpecialMode);
       const canEarnCoins = !this.runNoCoinReplay && this.levelPassed;
@@ -17159,8 +17220,7 @@ export class GameCore {
         ? 0
         : this.runDeliveries > 0 && totalRun > 0
           ? Math.max(MIN_RUN_COINS, Math.round(totalRun * coinRate)) +
-            this.runFirstClearCoins +
-            (this.challengeMode === 'city' && this.levelPassed ? this.runCityLeagueReward : 0)
+            this.runFirstClearCoins
           : this.runDeliveries > 0
             ? 5 + this.runFirstClearCoins
             : 0;
@@ -19946,13 +20006,15 @@ export class GameCore {
           const doubleBonus = Math.max(60, baseRunTotal);
           this.runAdDoubleBonus += doubleBonus;
           let extraCoins: number;
-          if (this.challengeMode === 'daily' || this.challengeMode === 'endless') {
-            // Daily/Endless ad double is independent of the 300 in-run cap, capped at 300 coins per ad watch.
+          if (this.challengeMode === 'daily' || this.challengeMode === 'endless' || this.challengeMode === 'city') {
+            // Mode ad double is independent of the 300 in-run cap, capped at 300 coins per ad watch.
             const modeRate =
               this.runModeInRunGrant?.rate ??
               (this.challengeMode === 'daily'
                 ? dailySystem.getDailyChallengeCoinRate()
-                : dailySystem.getEndlessCoinRate());
+                : this.challengeMode === 'endless'
+                ? dailySystem.getEndlessCoinRate()
+                : 0.1);
             extraCoins = Math.min(
               AD_DOUBLE_MODE_COIN_CAP,
               Math.max(MIN_RUN_COINS, Math.round(doubleBonus * modeRate))
@@ -20909,9 +20971,10 @@ export class GameCore {
           ? 'Ⅱ银印'
           : 'Ⅰ铜印'
       : '';
+    const dailyInRunCoins = dailySystem.snapshot.cityChallengeInRunCoins;
     const stampLine = stampRec
-      ? `印章：${stampTierLabel} · 通关+${profile.rewardCoins}币 · 本周${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分`
-      : `印章：首通+${CITY_STAMP_FIRST_CLEAR_COINS}币 · 通关+${profile.rewardCoins}币 · 本周${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分`;
+      ? `印章：${stampTierLabel} · 通关+${profile.rewardCoins}币(今日局内${dailyInRunCoins}/${CITY_MODE_INRUN_COIN_CAP}) · 本周${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分`
+      : `印章：首通+${CITY_STAMP_FIRST_CLEAR_COINS}币 · 通关+${profile.rewardCoins}币(今日局内${dailyInRunCoins}/${CITY_MODE_INRUN_COIN_CAP}) · 本周${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分`;
     ctx.fillStyle = stampRec ? '#6B4226' : '#B45309';
     ctx.font = `${stampRec ? '' : 'bold '}${vm.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(
@@ -33794,12 +33857,17 @@ export class GameCore {
         : this.runFestivalReward > 0
           ? `首通奖励 +${displayCoins} 金币 (无局内转化)`
           : '本轮已首通 · 冲刺节日徽章升阶';
-    } else if ((this.challengeMode === 'daily' || this.challengeMode === 'endless') && modeGrant) {
-      const capTag = `今日局内 ${modeGrant.totalToday}/${modeGrant.cap}`;
+    } else if ((this.challengeMode === 'daily' || this.challengeMode === 'endless' || this.challengeMode === 'city') && modeGrant) {
+      const capTag =
+        this.challengeMode === 'city'
+          ? `本周局内 ${modeGrant.totalToday}/${modeGrant.cap}`
+          : `今日局内 ${modeGrant.totalToday}/${modeGrant.cap}`;
       if (failedNoCoins) {
         coinText = `未达标 · ${capTag}`;
       } else if (this.runDailyFirstClearCoins > 0) {
         coinText = `金币 +${displayCoins}(含首通+${this.runDailyFirstClearCoins}) · ${capTag}`;
+      } else if (this.challengeMode === 'city' && this.runCityFirstStampCoins > 0) {
+        coinText = `金币 +${displayCoins}(含首印+${this.runCityFirstStampCoins}) · ${capTag}`;
       } else {
         coinText = `金币 +${displayCoins} · ${capTag}`;
       }
@@ -34155,7 +34223,7 @@ export class GameCore {
         ResourceManager.drawText(ctx, namesLine, sm.cx, badgeY + badgeH * 0.72, badgeMaxW);
       }
     } else if (
-      (this.challengeMode === 'daily' || this.challengeMode === 'endless') &&
+      (this.challengeMode === 'daily' || this.challengeMode === 'endless' || this.challengeMode === 'city') &&
       this.runModeInRunGrant?.cappedAfter
     ) {
       const badgeH = Math.max(18, sm.s(26));
@@ -34396,7 +34464,7 @@ export class GameCore {
 
     if (sm.adEnabled) {
       const adBtnLabel =
-        this.challengeMode === 'daily' || this.challengeMode === 'endless'
+        this.challengeMode === 'daily' || this.challengeMode === 'endless' || this.challengeMode === 'city'
           ? `🎬 看视频 · 额外领翻倍金币 (最高+${AD_DOUBLE_MODE_COIN_CAP})`
           : '🎬 看视频 · 本局收益直接翻倍 (×2)';
       ResourceManager.drawCandyButton(
@@ -34683,12 +34751,41 @@ export class GameCore {
       ctx.drawImage(qrImg, -innerR, -innerR, innerR * 2, innerR * 2);
       ctx.restore();
     } else {
-      // Minimal loading placeholder (never draws a fake unscannable code)
-      ctx.fillStyle = '#9A7856';
-      ctx.font = `bold ${Math.max(8, Math.round(r * 0.26))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, '小程序码', 0, 0, r * 1.6);
+      // Procedural vector WeChat Mini-Program Sun Code (太阳码) fallback
+      const innerR = r * 0.88;
+      const petalCount = 28;
+      ctx.fillStyle = '#07C160';
+      for (let i = 0; i < petalCount; i++) {
+        const angle = (i * Math.PI * 2) / petalCount;
+        const lengthMod = ((i * 37) % 5) * 0.05 + 0.8;
+        const pR1 = innerR * 0.58;
+        const pR2 = innerR * lengthMod;
+        const pW = ((Math.PI * 2 * pR1) / petalCount) * 0.48;
+        ctx.save();
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.roundRect(-pW * 0.5, pR1, pW, pR2 - pR1, pW * 0.5);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, 0, innerR * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#07C160';
+      ctx.lineWidth = Math.max(1.2, r * 0.04);
+      ctx.stroke();
+
+      const boxS = innerR * 0.38;
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.roundRect(-boxS * 0.5, -boxS * 0.5, boxS, boxS, boxS * 0.18);
+      ctx.fill();
+      ctx.strokeStyle = '#B45309';
+      ctx.lineWidth = Math.max(1, r * 0.03);
+      ctx.stroke();
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(-boxS * 0.1, -boxS * 0.5, boxS * 0.2, boxS);
     }
 
     ctx.restore();
@@ -38443,12 +38540,13 @@ export class GameCore {
     );
     ctx.fillStyle = cityZone.color;
     ctx.font = `bold ${fl.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const cityDailyCoins = dailySystem.snapshot.cityChallengeInRunCoins;
     const streakInfo =
       seasonSt.hasClaimableCrate
-        ? `🎁 本周进度箱可领 · ${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分`
+        ? `🎁 进度箱可领 · ${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分 · 局内${cityDailyCoins}/${CITY_MODE_INRUN_COIN_CAP}`
         : seasonSt.seasonScore > 0
-          ? `本周${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分 · 第${seasonSt.nationalRank}名`
-          : `周一0点重置 · 2胜领补给箱 · 通关+${cityTierProf.rewardCoins}币`;
+          ? `本周${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分 · 局内${cityDailyCoins}/${CITY_MODE_INRUN_COIN_CAP}`
+          : `周一0点重置 · 通关+${cityTierProf.rewardCoins}币 · 局内${cityDailyCoins}/${CITY_MODE_INRUN_COIN_CAP}`;
     ResourceManager.drawText(
       ctx,
       this.hasSelectedCity ? `称号「${cityTitle.title}」· ${streakInfo}` : `选定城市后开启周循环赛冲榜 · 通关+${cityTierProf.rewardCoins}币`,

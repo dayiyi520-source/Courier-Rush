@@ -9,6 +9,9 @@ coverage/
 
 dist-minigame/
 
+public/mp-qrcode.png
+dist-minigame/mp-qrcode.png
+
 server/data/
 
 .workbuddy/

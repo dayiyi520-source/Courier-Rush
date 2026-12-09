@@ -5042,7 +5042,7 @@ export class ResourceManager {
     '🛡': 'shield', '🪢': 'hook', '💪': 'shield', '🎂': 'cake', '🧋': 'cup',
     '🏮': 'lantern', '🎓': 'star', '🐱': 'cat', '🐶': 'dog', '🐾': 'paw',
     '🔗': 'link', '🚚': 'truck', '🚜': 'truck', '⚖': 'balance', '🚀': 'bolt',
-    '🪶': 'sparkle', '🚧': 'warning', '🧱': 'box',
+    '🪶': 'sparkle', '🚧': 'warning', '🧱': 'box', '💰': 'coin', '🪙': 'coin',
   };
 
   private static readonly EMOJI_RE =
@@ -5499,6 +5499,18 @@ export class ResourceManager {
         for (let i = 0; i < 3; i++) {
           path(); ctx.arc(-0.45 + i * 0.45, -0.45, 0.22, 0, Math.PI * 2); fill('#FDBA74');
         }
+        break;
+      case 'coin':
+        path(); ctx.arc(0, 0, 0.88, 0, Math.PI * 2); fill(gold);
+        path(); ctx.arc(0, 0, 0.56, 0, Math.PI * 2);
+        ctx.strokeStyle = goldLight; ctx.lineWidth = 0.14; ctx.stroke();
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.14;
+        path();
+        ctx.moveTo(-0.26, -0.34); ctx.lineTo(0, 0); ctx.lineTo(0.26, -0.34);
+        ctx.moveTo(0, 0); ctx.lineTo(0, 0.44);
+        ctx.moveTo(-0.28, 0.06); ctx.lineTo(0.28, 0.06);
+        ctx.moveTo(-0.28, 0.25); ctx.lineTo(0.28, 0.25);
+        ctx.stroke();
         break;
       default:
         path(); ctx.arc(0, 0, 0.28, 0, Math.PI * 2); fill(gold);

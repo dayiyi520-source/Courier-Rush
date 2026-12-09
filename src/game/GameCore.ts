@@ -22485,7 +22485,7 @@ export class GameCore {
             `${cDef.shortLabel} +¥${cDef.bonusCoins}`,
             px + pillW * 0.5,
             py + tr.h * 0.52,
-            pillW - pl.s(8)
+            pillW - pl.s(4)
           );
         });
       } else {
@@ -23238,44 +23238,53 @@ export class GameCore {
       const bottomY = r.y + r.h - vm.s(10);
       let lineStartX = r.x + vm.s(10);
 
-      // Area / role pill on Lv.5+ (外单 for optional detour bonus orders, 近/中/远 for neighborhood zone)
+      // Parcel attribute tag pill (保鲜/重载/易碎/急件/标准) instead of misleading routing predictions
       const stopOrd = parcel.stopOrder ?? 0;
-      const totalStops = Math.max(1, this.pickup.routeOrder.length);
-      if (this.pickup.unlimitedSelect && (isBonusCard || stopOrd > 0)) {
-        let distLabel = '中';
-        let distBg = '#CCFBF1';
-        let distBorder = '#0F766E';
-        let distTxt = '#0F766E';
+      if (this.pickup.unlimitedSelect && (isBonusCard || parcel.type)) {
+        let attrLabel = '标准';
+        let attrBg = '#F3E8D2';
+        let attrBorder = '#B88A52';
+        let attrTxt = '#6B4226';
         if (isBonusCard) {
-          distLabel = '外单';
-          distBg = '#FEF3C7';
-          distBorder = '#D97706';
-          distTxt = '#92400E';
-        } else if (stopOrd === 1) {
-          distLabel = '近';
-          distBg = '#E0F2FE';
-          distBorder = '#0284C7';
-          distTxt = '#0369A1';
-        } else if (totalStops === 2 || stopOrd >= totalStops) {
-          distLabel = '远';
-          distBg = '#EDE9FE';
-          distBorder = '#7C3AED';
-          distTxt = '#5B21B6';
+          attrLabel = '外单';
+          attrBg = '#FEF3C7';
+          attrBorder = '#D97706';
+          attrTxt = '#92400E';
+        } else if ((parcel.freshTimer ?? 0) > 0) {
+          attrLabel = '保鲜';
+          attrBg = '#CCFBF1';
+          attrBorder = '#0F766E';
+          attrTxt = '#0F766E';
+        } else if ((parcel.weight ?? 1) >= 2 || (parcel.widthPenalty ?? 0) >= 2) {
+          attrLabel = '重载';
+          attrBg = '#FFEDD5';
+          attrBorder = '#C2410C';
+          attrTxt = '#9A3412';
+        } else if ((parcel.durability ?? 3) < 3) {
+          attrLabel = '易碎';
+          attrBg = '#FCE7F3';
+          attrBorder = '#DB2777';
+          attrTxt = '#9D174D';
+        } else if (parcel.urgency === 'express' || parcel.urgency === 'priority') {
+          attrLabel = '急件';
+          attrBg = '#E0F2FE';
+          attrBorder = '#0284C7';
+          attrTxt = '#0369A1';
         }
-        const dpW = vm.s(isBonusCard ? 26 : 18);
+        const dpW = vm.s(isBonusCard ? 26 : 22);
         const dpH = vm.s(13);
-        ctx.fillStyle = distBg;
-        ctx.strokeStyle = distBorder;
+        ctx.fillStyle = attrBg;
+        ctx.strokeStyle = attrBorder;
         ctx.lineWidth = vm.lw(1);
         ctx.beginPath();
         ctx.roundRect(lineStartX, bottomY - dpH * 0.5, dpW, dpH, vm.s(4));
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = distTxt;
+        ctx.fillStyle = attrTxt;
         ctx.font = `bold ${vm.font(7.6, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, distLabel, lineStartX + dpW * 0.5, bottomY + vm.s(0.4));
+        ResourceManager.drawText(ctx, attrLabel, lineStartX + dpW * 0.5, bottomY + vm.s(0.4));
         lineStartX += dpW + vm.s(4);
       }
 

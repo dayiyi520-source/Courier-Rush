@@ -500,6 +500,32 @@ export class PlatformAdapter {
     }
   }
 
+  public clearAllSaveData(): void {
+    const prefix = 'courier_rush_v2_';
+    try {
+      if (this.isWxGame && WX) {
+        const info = WX.getStorageInfoSync?.();
+        const keys: string[] = Array.isArray(info?.keys) ? info.keys : [];
+        for (const k of keys) {
+          if (typeof k === 'string' && k.startsWith(prefix)) {
+            WX.removeStorageSync?.(k);
+          }
+        }
+        return;
+      }
+      const toRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (k && k.startsWith(prefix)) toRemove.push(k);
+      }
+      for (const k of toRemove) {
+        window.localStorage.removeItem(k);
+      }
+    } catch {
+      // Ignore storage clear errors
+    }
+  }
+
   /** Master switch: false = sound on, true = muted. Both tracks share this state. */
   public setMuted(muted: boolean): void {
     this.isMuted = muted;

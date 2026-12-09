@@ -634,6 +634,21 @@ export class DrivingSystem {
     }
   }
 
+  /** Spawns the next gate pair immediately if ready and resets spawnTimer. */
+  public triggerGatePairNow(): boolean {
+    let hasActiveGate = false;
+    this.entityPool.forEachActive((ent) => {
+      if (ent.gate && !ent.cleared) hasActiveGate = true;
+    });
+    if (hasActiveGate) return false;
+    this.spawnGatePair();
+    if (this.gateBanner) {
+      this.spawnTimer = PHASE_CONFIGS.phase1.spawnInterval * 2.2 * this.gateGapScale;
+      return true;
+    }
+    return false;
+  }
+
   public switchLane(dir: -1 | 1): boolean {
     const next = Math.max(0, Math.min(2, this.targetLane + dir));
     if (next === this.targetLane) return false;

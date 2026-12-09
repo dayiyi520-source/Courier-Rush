@@ -2953,8 +2953,22 @@ export const GAME_CIRCLE_OPENLINK = '-SSEykJvFV3pORt5kTNpS6okFp0fP33AapEEwOmsHzs
 /** One parcel can be "必须带上" but the box can not fit everything: players pick at most this many. */
 export const PICKUP_MAX_SELECT = 10;
 
-/** Settlement fare (¥) -> wallet coin conversion. Keeps one run from buying the whole garage. */
+/** Settlement fare (¥) -> wallet coin conversion for Lv.10+ and challenge modes. */
 export const RUN_COIN_RATE = 0.25;
+
+/** One-time neighbor advance granted after clearing Lv.1 so new players grasp coin progression without breaking Lv.5 rack pacing. */
+export const STARTER_PACK_COINS = 30;
+/** Starter-zone graduation coin bonus granted upon first-clearing Lv.9 to fund wide-rack progression into Old Street. */
+export const STARTER_GRADUATION_COINS = 180;
+
+/** Tiered fare-to-coin rate: keeps Lv.1-9 economy tightly paced around b1 (Lv.5->6) and b2 (Lv.9->10), restoring full 0.25 at Lv.10+ and repeatable modes. */
+export function getRunCoinRate(level: number, isSpecialMode: boolean = false): number {
+  if (isSpecialMode || level >= 10) return RUN_COIN_RATE;
+  if (level <= 4) return 0.03;
+  if (level === 5) return 0.05;
+  if (level <= 8) return 0.06;
+  return 0.08;
+}
 
 /** Profit grade targets: S/A/B reflects efficiency + high-value packing, gated by passing & low crashes. */
 export const PROFIT_GRADE_TARGET_PER_ORDER = 180;
@@ -3308,6 +3322,8 @@ export interface LevelMechanics {
   weather: boolean;
   /** Enable sudden events (dropped box / pet / traffic control). */
   suddenEvent: boolean;
+  /** Show the boost button. */
+  boost?: boolean;
   /** Show the brake + accelerate pedals. */
   pedals: boolean;
   /** Show the horn button. */
@@ -3380,6 +3396,7 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       urgency: false,
       weather: false,
       suddenEvent: false,
+      boost: false,
       pedals: false,
       horn: false,
       gateMode: 'single',
@@ -3436,6 +3453,7 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       urgency: true,
       weather: false,
       suddenEvent: false,
+      boost: false,
       pedals: false,
       horn: false,
       gateMode: 'single',
@@ -3483,7 +3501,7 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
     district: 'starter_zone',
     goalDeliveries: 3,
     blockedCellCount: 0,
-    shelfMix: ['fan', 'fragile', 'fresh', 'normal'],
+    shelfMix: ['fan', 'fresh', 'fresh', 'normal'],
     awkwardParcelRate: 0,
     forcedUrgencyOdds: { priority: 0.45, express: 0.2 },
     mechanics: {
@@ -3492,6 +3510,7 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       urgency: true,
       weather: false,
       suddenEvent: false,
+      boost: false,
       pedals: false,
       horn: false,
       gateMode: 'single',
@@ -3550,6 +3569,7 @@ const TUTORIAL_LEVELS: Record<number, LevelConfig> = {
       urgency: true,
       weather: false,
       suddenEvent: false,
+      boost: false,
       pedals: false,
       horn: false,
       gateMode: 'pair',
@@ -3711,7 +3731,7 @@ export function getLevelFocus(level: number): LevelFocus | null {
   if (level === 6) {
     return {
       title: '淘金外单',
-      tip: '解锁淘金线与路边顺路抢单！自由搭外单与同站连送冲高薪',
+      tip: '货架升至6格可多带外单！解锁喇叭鸣笛开路与顺路抢单',
       mix: ['fresh', 'fragile', 'normal', 'long'],
       awkward: 0.4,
       blocked: 0,
@@ -3779,8 +3799,8 @@ export function getLevelFocus(level: number): LevelFocus | null {
   }
   if (level === 12) {
     return {
-      title: '油门与喇叭',
-      tip: '单题专注：解锁油门刹车与喇叭 · 慢车堵路按喇叭清道',
+      title: '油门与刹车',
+      tip: '单题专注：解锁油门刹车 · 慢车堵路稳刹避让或鸣笛清道',
       mix: ['long', 'fan', 'normal', 'fragile'],
       awkward: 0.5,
       blocked: 2,
@@ -3954,8 +3974,9 @@ export function getLevelConfig(level: number): LevelConfig {
     urgency: lv >= 5,
     weather: lv >= 10,
     suddenEvent: lv >= 11,
+    boost: lv >= 5,
     pedals: lv >= 12,
-    horn: lv >= 12,
+    horn: lv >= 6,
     gateMode: 'pair',
     lifoTower: true,
   };

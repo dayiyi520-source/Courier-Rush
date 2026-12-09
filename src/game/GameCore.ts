@@ -72,6 +72,9 @@ import {
   FAMILIARITY_HEARTS,
   FIFTH_CHAPTERS,
   RUN_COIN_RATE,
+  STARTER_PACK_COINS,
+  STARTER_GRADUATION_COINS,
+  getRunCoinRate,
   PROFIT_GRADE_TARGET_PER_ORDER,
   PROFIT_GRADE_TARGET_PER_LEVEL,
   PROFIT_GRADE_S_MULT,
@@ -119,7 +122,7 @@ import {
   getFestivalStatuses,
 } from './Festivals';
 import { PickupSystem, VehicleCapacityProfile } from './PickupSystem';
-import { BoundingBox, DrivingSystem, HazardType, RoadPickupOffer } from './DrivingSystem';
+import { BoundingBox, DrivingSystem, GateBannerSide, HazardType, RoadPickupOffer } from './DrivingSystem';
 import { spriteManager } from './SpriteManager';
 import { GameParticleSystem } from './GameParticleSystem';
 import { viewportAdapter } from './ViewportAdapter';
@@ -1553,6 +1556,10 @@ export class ObstacleManager {
 
   public getSafeRemaining(): number {
     return this.safeGraceTimer;
+  }
+
+  public holdSafeGrace(minSec: number): void {
+    this.safeGraceTimer = Math.max(this.safeGraceTimer, minSec);
   }
 
   public getDynamicSpawnInterval(
@@ -4367,9 +4374,13 @@ interface TutorialHint {
   bubbleY?: number;
 }
 
-/** A neighbor enters the codex after two successful deliveries from Level 5 onward. */
+/** Progressive lobby & meta unlock thresholds (aligned with Lv.1-9 pacing). */
 const CODEX_UNLOCK_DELIVERIES = 2;
-const CODEX_UNLOCK_LEVEL = 5;
+const GARAGE_PREVIEW_LEVEL = 5; // Unlocked after clearing Lv.4 (preview only)
+const GARAGE_BUY_LEVEL = 6; // Unlocked after clearing Lv.5 (buy b1 tall rack)
+const CODEX_UNLOCK_LEVEL = 6; // Unlocked after clearing Lv.5 (prepare for Lv.6 gold detour)
+const DAILY_UNLOCK_LEVEL = 8; // Unlocked after clearing Lv.7 (Daily Challenge + Leaderboard + Medals)
+const MODES_UNLOCK_LEVEL = 10; // Unlocked after clearing Lv.9 (Endless / City League / Festival)
 
 export class GameCore {
   public stateManager: StateManager = new StateManager('LOBBY');
@@ -4385,10 +4396,10 @@ export class GameCore {
   }
 
   // Persistent Player Progression
-  public coins: number = 280;
+  public coins: number = 0;
   /** Cumulative coins earned across the player's career (never reduced by spending). */
   public totalEarnedCoins: number = 0;
-  /** Coins credited by the last run (fare total x RUN_COIN_RATE). */
+  /** Coins credited by the last run (fare total x getRunCoinRate). */
   private lastCoinReward: number = 0;
   /** Previous rank level when a run triggers a courier rank-up. */
   private runRankUpFrom: number | null = null;
@@ -4812,6 +4823,8 @@ export class GameCore {
   private leaderboardSameCityOnly: boolean = false;
   private profileCityBtnRect: { x: number; y: number; w: number; h: number } | null = null;
   private profileBadgeBtnRect: { x: number; y: number; w: number; h: number } | null = null;
+  private profileResetBtnRect: { x: number; y: number; w: number; h: number } | null = null;
+  private profileResetConfirm: boolean = false;
   private equippedBadgeNeighborId: NeighborProfile['id'] | '' = '';
   private medalCabinetMode: 'medals' | 'perks' = 'medals';
   private medalCabinetPage: number = 0;
@@ -4891,6 +4904,28 @@ export class GameCore {
   private lv5ContractHintSeen: boolean = false;
   private lv5ContractHintDismissRect: { x: number; y: number; w: number; h: number } | null = null;
   private lv5CollisionGuideSeen: boolean = false;
+  private lv5BoostGuideSeen: boolean = false;
+  private lv5DualGateGuideSeen: boolean = false;
+  private lv5DriveGuide: {
+    stage:
+      | 'wait_boost'
+      | 'prompt_boost'
+      | 'boosting'
+      | 'post_boost'
+      | 'wait_gate_vis'
+      | 'dual_gate_modal'
+      | 'done';
+    timer: number;
+    pulseTime: number;
+    cooldownBlock: number;
+  } | null = null;
+  private lv6HornGuideSeen: boolean = false;
+  private lv6HornGuide: {
+    stage: 'wait_crowd' | 'approach_crowd' | 'prompt_horn' | 'done';
+    timer: number;
+    pulseTime: number;
+    cooldownBlock: number;
+  } | null = null;
   private lv5CrashRescueGuide: {
     active: boolean;
     parcelName: string;
@@ -4995,24 +5030,26 @@ export class GameCore {
         candidates.push({ tab: 'box', id: b.id, name: b.name, price: b.price });
       }
     }
-    for (const a of ACCESSORY_UPGRADES) {
-      if (
-        !a.citySeasonReward &&
-        a.price > 0 &&
-        !this.unlockedAccessories.includes(a.id) &&
-        this.coins >= a.price
-      ) {
-        candidates.push({ tab: 'accessory', id: a.id, name: a.name, price: a.price });
+    if (this.hasUpgradedTallRack()) {
+      for (const a of ACCESSORY_UPGRADES) {
+        if (
+          !a.citySeasonReward &&
+          a.price > 0 &&
+          !this.unlockedAccessories.includes(a.id) &&
+          this.coins >= a.price
+        ) {
+          candidates.push({ tab: 'accessory', id: a.id, name: a.name, price: a.price });
+        }
       }
-    }
-    for (const v of VEHICLE_UPGRADES) {
-      if (
-        !v.requiredFiveHearts &&
-        v.price > 0 &&
-        !this.unlockedVehicles.includes(v.id) &&
-        this.coins >= v.price
-      ) {
-        candidates.push({ tab: 'vehicle', id: v.id, name: v.name, price: v.price });
+      for (const v of VEHICLE_UPGRADES) {
+        if (
+          !v.requiredFiveHearts &&
+          v.price > 0 &&
+          !this.unlockedVehicles.includes(v.id) &&
+          this.coins >= v.price
+        ) {
+          candidates.push({ tab: 'vehicle', id: v.id, name: v.name, price: v.price });
+        }
       }
     }
     // Prefer high-impact core upgrades (box -> vehicle -> accessory) within the same price tier
@@ -5249,11 +5286,11 @@ export class GameCore {
 
   /** True when Daily Challenge Hub has any pending sign-in, daily challenge, or neighbor Special Request quest. */
   private hasDailyChallengeNotif(): boolean {
-    // Keep Lv.1-4 tutorials clutter-free: reveal daily challenge & sign-in badge from Lv.5 onward
-    if (this.maxUnlockedLevel < CODEX_UNLOCK_LEVEL) return false;
+    // Daily Challenge & Leaderboard unlock together after clearing Lv.7 (DAILY_UNLOCK_LEVEL = 8)
+    if (this.maxUnlockedLevel < DAILY_UNLOCK_LEVEL) return false;
     const signInPending = dailySystem.needsSignIn();
     const dailyChallengePending =
-      this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL && !dailySystem.snapshot.challengeDone;
+      this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL && !dailySystem.snapshot.challengeDone;
     const specialQuestPending = this.neighbors.some((n) => this.isNeighborDailyQuestReady(n));
     return signInPending || dailyChallengePending || specialQuestPending;
   }
@@ -5651,6 +5688,7 @@ export class GameCore {
           urgency: true,
           weather: false,
           suddenEvent: true,
+          boost: true,
           pedals: true,
           horn: true,
           gateMode: 'pair',
@@ -5678,6 +5716,7 @@ export class GameCore {
           urgency: true,
           weather: true,
           suddenEvent: true,
+          boost: true,
           pedals: true,
           horn: true,
           gateMode: 'pair',
@@ -5744,6 +5783,7 @@ export class GameCore {
           urgency: true,
           weather: true,
           suddenEvent: true,
+          boost: true,
           pedals: true,
           horn: true,
           gateMode: 'pair',
@@ -5777,6 +5817,7 @@ export class GameCore {
           urgency: true,
           weather: true,
           suddenEvent: true,
+          boost: true,
           pedals: true,
           horn: true,
           gateMode: 'pair',
@@ -6055,16 +6096,21 @@ export class GameCore {
   }
 
   private loadSave(): void {
+    const freshResetMarker = 'fresh_reset_onboarding_v1';
+    if (!platform.loadData<boolean>(freshResetMarker, false)) {
+      platform.clearAllSaveData();
+      platform.saveData(freshResetMarker, true);
+    }
     this.splashSeen = platform.loadData('splashSeen', false);
     this.splashDuration = this.splashSeen ? 0.6 : 1.35;
     this.splashTimer = this.splashDuration;
-    this.coins = platform.loadData('coins', 280);
+    this.coins = platform.loadData('coins', 0);
     this.totalDeliveries = platform.loadData('totalDeliveries', 0);
     const savedEarnedCoins = platform.loadData<number>('totalEarnedCoins', -1);
     this.totalEarnedCoins =
       savedEarnedCoins >= 0
         ? savedEarnedCoins
-        : Math.max(Math.max(0, this.coins - 280), this.totalDeliveries * 18);
+        : Math.max(this.coins, this.totalDeliveries * 18);
     this.bestReward = platform.loadData('bestReward', 0);
     this.currentLevel = Math.max(1, platform.loadData('currentLevel', 1));
     this.maxUnlockedLevel = Math.max(this.currentLevel, platform.loadData('maxUnlockedLevel', 1));
@@ -6136,6 +6182,9 @@ export class GameCore {
     this.tutorialSkipLevels = platform.loadData<number[]>('tutorialSkipLevels', []);
     this.lv5ContractHintSeen = platform.loadData<boolean>('lv5ContractHintSeen', false);
     this.lv5CollisionGuideSeen = platform.loadData<boolean>('lv5CollisionGuideSeen', false);
+    this.lv5BoostGuideSeen = platform.loadData<boolean>('lv5BoostGuideSeen', false);
+    this.lv5DualGateGuideSeen = platform.loadData<boolean>('lv5DualGateGuideSeen', false);
+    this.lv6HornGuideSeen = platform.loadData<boolean>('lv6HornGuideSeen', false);
     this.failStreak = platform.loadData('failStreak', 0);
     this.failStreakLevel = platform.loadData('failStreakLevel', this.currentLevel);
     if (this.failStreakLevel !== this.currentLevel) {
@@ -6209,9 +6258,46 @@ export class GameCore {
           specialQuestDoneCount: typeof found?.specialQuestDoneCount === 'number' ? found.specialQuestDoneCount : 0,
         };
       });
+    } else {
+      this.neighbors = INITIAL_NEIGHBORS.map((def) => {
+        const fifth = FIFTH_CHAPTERS[def.id];
+        return {
+          ...def,
+          storyChapters: fifth ? [...def.storyChapters, fifth] : def.storyChapters,
+          claimedGifts: [],
+          feedbackLog: [],
+        };
+      });
     }
     this.equippedBadgeNeighborId = platform.loadData<NeighborProfile['id'] | ''>('equippedBadgeNeighborId', '');
     this.syncPhaseWithLevel();
+  }
+
+  public resetAllProgressToFresh(): void {
+    platform.clearAllSaveData();
+    platform.saveData('fresh_reset_onboarding_v1', true);
+    platform.saveData('splashSeen', true);
+    dailySystem.reset();
+    this.showProfile = false;
+    this.profileCityBtnRect = null;
+    this.profileBadgeBtnRect = null;
+    this.profileResetBtnRect = null;
+    this.profileResetConfirm = false;
+    this.showMedalPanel = false;
+    this.lv5ContractHintSeen = false;
+    this.lv5CollisionGuideSeen = false;
+    this.lv5BoostGuideSeen = false;
+    this.lv5DualGateGuideSeen = false;
+    this.lv5DriveGuide = null;
+    this.lv6HornGuideSeen = false;
+    this.lv6HornGuide = null;
+    this.lv5ContractHintDismissRect = null;
+    this.tutorialTracked.clear();
+    this.selectedContract = 'express_rush';
+    this.state = 'LOBBY';
+    this.loadSave();
+    this.saveProgress();
+    this.showNotice('已清空存档 · 从第 1 关重新开始体验！');
   }
 
   private saveProgress(): void {
@@ -6274,6 +6360,9 @@ export class GameCore {
     platform.saveData('tutorialSkipLevels', this.tutorialSkipLevels);
     platform.saveData('lv5ContractHintSeen', this.lv5ContractHintSeen);
     platform.saveData('lv5CollisionGuideSeen', this.lv5CollisionGuideSeen);
+    platform.saveData('lv5BoostGuideSeen', this.lv5BoostGuideSeen);
+    platform.saveData('lv5DualGateGuideSeen', this.lv5DualGateGuideSeen);
+    platform.saveData('lv6HornGuideSeen', this.lv6HornGuideSeen);
     platform.saveData('failStreak', this.failStreak);
     platform.saveData('failStreakLevel', this.failStreakLevel);
     platform.saveData('strapDailyDate', this.strapDailyDate || todayKey());
@@ -6285,11 +6374,28 @@ export class GameCore {
     return BOX_UPGRADES.find((b) => b.id === this.currentBoxId) || BOX_UPGRADES[0];
   }
 
-  /** Teaching levels use a small rack that visibly expands; L5+ returns the owned box. */
+  private isGarageBuyUnlocked(): boolean {
+    return this.maxUnlockedLevel >= GARAGE_BUY_LEVEL;
+  }
+
+  /** True once the player has upgraded to the tall rack (b1 or higher), unlocking all other garage tabs. */
+  private hasUpgradedTallRack(): boolean {
+    return (
+      this.unlockedBoxes.includes('b1') ||
+      this.unlockedBoxes.includes('b2') ||
+      this.unlockedBoxes.includes('b3')
+    );
+  }
+
+  private isGarageTabUnlocked(tab: GarageTab): boolean {
+    return tab === 'box' || this.hasUpgradedTallRack();
+  }
+
+  /** Teaching levels use a small rack that visibly expands: Lv.1-3=4 rows, Lv.4=5 rows; Lv.5+ returns the owned box. */
   private getRunBox() {
     const lv = this.getActiveLevelConfig().level;
     if (lv <= 4) {
-      const rows = lv <= 2 ? 4 : 5;
+      const rows = lv <= 3 ? 4 : 5;
       return {
         id: 'tutorial_box',
         name: '教学货架',
@@ -7096,10 +7202,11 @@ export class GameCore {
     // vertical breathing room below mobile notches / mini-game capsule bars.
     const topBarY = Math.max(vm.s(42), vm.topPad + vm.s(28));
     const topBarH = vm.s(32);
+    const showDock = this.maxUnlockedLevel >= GARAGE_PREVIEW_LEVEL;
     const dockH = vm.s(66);
     const dockY = vm.h - vm.botPad - dockH - vm.s(20);
     const ctaH = vm.s(54);
-    const ctaY = dockY - ctaH - vm.s(16);
+    const ctaY = showDock ? dockY - ctaH - vm.s(16) : vm.h - vm.botPad - ctaH - vm.s(36);
     const pillH = vm.s(38);
     const pillY = ctaY - pillH - vm.s(12);
     const minTitleY = topBarY + topBarH + vm.s(18);
@@ -7138,8 +7245,8 @@ export class GameCore {
       (sum, ch) => sum + (/[\u4e00-\u9fa5]/.test(ch) ? 11.8 : 6),
       0
     );
-    // Reserve horizontal space for muteRect (and medalPillRect once unlocked at Lv.5+) so top capsules never overlap
-    const reserveMedalW = this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL ? medalW + medalGap : 0;
+    // Reserve horizontal space for muteRect (and medalPillRect once unlocked at Lv.8+) so top capsules never overlap
+    const reserveMedalW = this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL ? medalW + medalGap : 0;
     const maxRankW = Math.max(
       vm.s(132),
       vm.stageWidth - padX * 2 - muteW - reserveMedalW - vm.s(10)
@@ -7174,14 +7281,32 @@ export class GameCore {
     const dockGap = vm.s(12);
     const dockBtnW = (vm.stageWidth - dockPadX * 2 - dockGap * 2) / 3;
     const dockStartX = vm.stageLeft + dockPadX;
-    const garageRect = { x: dockStartX, y: dockY, w: dockBtnW, h: dockH };
-    const codexRect = { x: dockStartX + dockBtnW + dockGap, y: dockY, w: dockBtnW, h: dockH };
-    const leaderboardRect = {
-      x: dockStartX + (dockBtnW + dockGap) * 2,
-      y: dockY,
-      w: dockBtnW,
-      h: dockH,
-    };
+    const showGarageDock = this.maxUnlockedLevel >= GARAGE_PREVIEW_LEVEL;
+    const showCodexDock = this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL;
+    const showLbDock = this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL;
+    const visibleDockCount = (showGarageDock ? 1 : 0) + (showCodexDock ? 1 : 0) + (showLbDock ? 1 : 0);
+    const zeroRect = { x: -9999, y: -9999, w: 0, h: 0 };
+    let garageRect = zeroRect;
+    let codexRect = zeroRect;
+    let leaderboardRect = zeroRect;
+    if (visibleDockCount === 1) {
+      const singleW = Math.min(vm.s(140), vm.stageWidth - dockPadX * 2);
+      garageRect = { x: vm.cx - singleW * 0.5, y: dockY, w: singleW, h: dockH };
+    } else if (visibleDockCount === 2) {
+      const pairW = Math.min(vm.s(118), (vm.stageWidth - dockPadX * 2 - dockGap) * 0.5);
+      const pairStartX = vm.cx - (pairW * 2 + dockGap) * 0.5;
+      garageRect = { x: pairStartX, y: dockY, w: pairW, h: dockH };
+      codexRect = { x: pairStartX + pairW + dockGap, y: dockY, w: pairW, h: dockH };
+    } else if (visibleDockCount === 3) {
+      garageRect = { x: dockStartX, y: dockY, w: dockBtnW, h: dockH };
+      codexRect = { x: dockStartX + dockBtnW + dockGap, y: dockY, w: dockBtnW, h: dockH };
+      leaderboardRect = {
+        x: dockStartX + (dockBtnW + dockGap) * 2,
+        y: dockY,
+        w: dockBtnW,
+        h: dockH,
+      };
+    }
 
     return {
       ...vm,
@@ -7735,6 +7860,7 @@ export class GameCore {
     const pauseX = vm.stageRight - vm.s(10) - pauseW;
     const pauseY = vm.topPad + vm.s(6);
     const pauseRect = { x: pauseX, y: pauseY, w: pauseW, h: pauseH };
+    const hasPedals = this.getActiveLevelConfig().mechanics.pedals;
     const brakeR = vm.s(40);
     const brakeCx = vm.stageRight - vm.s(54);
     const brakeCy = vm.h - vm.botPad - vm.s(58);
@@ -7743,9 +7869,9 @@ export class GameCore {
     const hornCx = vm.stageRight - vm.s(132);
     const hornCy = vm.h - vm.botPad - vm.s(58);
     const hornRect = { x: hornCx - hornR, y: hornCy - hornR, w: hornR * 2, h: hornR * 2 };
-    const boostR = vm.s(26);
+    const boostR = hasPedals ? vm.s(26) : vm.s(30);
     const boostCx = vm.stageRight - vm.s(54);
-    const boostCy = vm.h - vm.botPad - vm.s(142);
+    const boostCy = hasPedals ? vm.h - vm.botPad - vm.s(142) : vm.h - vm.botPad - vm.s(58);
     const boostRect = { x: boostCx - boostR, y: boostCy - boostR, w: boostR * 2, h: boostR * 2 };
     const cruiseY = vm.h - vm.botPad - vm.s(156);
     const strapR = vm.s(30);
@@ -8068,8 +8194,16 @@ export class GameCore {
       vm.safeHeight - vm.topPad - vm.botPad - bottomH - vm.s(22)
     );
     // Compact receipt: height follows the actual row count so there is no dead space.
+    const showFailTipBadge =
+      !this.levelPassed &&
+      activeLvl >= 5 &&
+      !this.challengeMode &&
+      !this.isFestivalChallenge &&
+      !this.activeSpecialQuestNeighborId;
     const showBadge =
       this.newlyUnlockedNames.length > 0 ||
+      this.runNoCoinReplay ||
+      showFailTipBadge ||
       (this.levelPassed &&
         !this.runNoCoinReplay &&
         !this.isFestivalChallenge &&
@@ -8656,6 +8790,43 @@ export class GameCore {
     return false;
   }
 
+  private getFirstActiveDeliveryZoneScreen(): {
+    x: number;
+    y: number;
+    lane: number;
+    scale: number;
+  } | null {
+    const ws = viewportAdapter.worldScale;
+    const horizonY = this.driving.horizonY;
+    const playerY = this.driving.getPlayerScreenY();
+    const spanY = Math.max(1, this.driving.roadHeight - horizonY);
+    const camX = this.driving.getCameraOffsetX();
+    let best: { x: number; y: number; lane: number; scale: number } | null = null;
+    this.driving.entityPool.forEachActive((ent) => {
+      if (
+        ent.cleared ||
+        ent.kind !== 'zone' ||
+        ent.zoneType !== 'delivery_zone' ||
+        ent.y <= horizonY + 14 * ws ||
+        ent.y > playerY + 28 * ws
+      ) {
+        return;
+      }
+      if (!best || ent.y > best.y) {
+        const center = this.driving.getEntityScreenCenter(ent);
+        const t = Math.max(0.15, Math.min(1.15, (ent.y - horizonY) / spanY));
+        const scale = (0.34 + 0.78 * t) * ws;
+        best = {
+          x: center.x + camX,
+          y: center.y,
+          lane: ent.lane,
+          scale,
+        };
+      }
+    });
+    return best;
+  }
+
   private getTutorialHint(): TutorialHint | null {
     if (!this.tutorialActive()) return null;
     const level = this.currentLevel;
@@ -8869,14 +9040,32 @@ export class GameCore {
     if (this.state === 'DRIVING') {
       const vm = this.getViewportMetrics();
       const hintY = Math.round(vm.h * 0.45);
+      const camX = this.driving.getCameraOffsetX();
       const driveTarget = {
-        x: vm.cx,
+        x: this.driving.renderLaneX + camX,
         y: vm.playerY - 12 * vm.ws,
         w: 120 * vm.ws,
         h: 120 * vm.ws,
       };
       const goal = this.getActiveLevelConfig().goalDeliveries;
       if (level === 1) {
+        const firstZone = this.runDeliveries === 0 ? this.getFirstActiveDeliveryZoneScreen() : null;
+        if (firstZone) {
+          const playerLane = Math.max(0, Math.min(2, Math.round(this.playerPos.interpolatedX + 1)));
+          const zoneTarget = {
+            x: firstZone.x,
+            y: firstZone.y - 24 * firstZone.scale,
+            w: 84 * firstZone.scale,
+            h: 72 * firstZone.scale,
+          };
+          const dirText =
+            firstZone.lane < playerLane
+              ? '向左滑切道 · 驶入绿色门面送达'
+              : firstZone.lane > playerLane
+                ? '向右滑切道 · 驶入绿色门面送达'
+                : '保持当前车道 · 驶入绿色门面送达';
+          return { text: dirText, y: hintY, target: zoneTarget };
+        }
         if (!this.tutorialSwiped) return { text: '① 左右滑动切换车道', y: hintY, target: driveTarget };
         return this.runDeliveries < goal
           ? { text: '② 驶入绿色门面，送达 2 单', y: hintY, target: driveTarget }
@@ -9673,7 +9862,7 @@ export class GameCore {
       !this.challengeMode &&
       !this.isFestivalChallenge &&
       !this.activeSpecialQuestNeighborId &&
-      levelCfg.level <= 4 &&
+      levelCfg.level <= 5 &&
       this.packing.placed.length + this.packing.mounts.length < levelCfg.goalDeliveries
     ) {
       this.showGuide(
@@ -9874,6 +10063,36 @@ export class GameCore {
     this.towerBurstCooldown = 0;
     this.towerDrop = null;
     this.lv5CrashRescueGuide = null;
+    const isLv5StandardGuideRun =
+      levelCfg.level === 5 &&
+      !this.challengeMode &&
+      !this.isFestivalChallenge &&
+      !this.activeSpecialQuestNeighborId;
+    if (isLv5StandardGuideRun && (!this.lv5BoostGuideSeen || !this.lv5DualGateGuideSeen)) {
+      this.lv5DriveGuide = {
+        stage: !this.lv5BoostGuideSeen ? 'wait_boost' : 'post_boost',
+        timer: 0,
+        pulseTime: 0,
+        cooldownBlock: 0,
+      };
+    } else {
+      this.lv5DriveGuide = null;
+    }
+    const isLv6StandardGuideRun =
+      levelCfg.level === 6 &&
+      !this.challengeMode &&
+      !this.isFestivalChallenge &&
+      !this.activeSpecialQuestNeighborId;
+    if (isLv6StandardGuideRun && !this.lv6HornGuideSeen) {
+      this.lv6HornGuide = {
+        stage: 'wait_crowd',
+        timer: 0,
+        pulseTime: 0,
+        cooldownBlock: 0,
+      };
+    } else {
+      this.lv6HornGuide = null;
+    }
     this.towerLostCount = 0;
     this.towerLostPenalty = 0;
     this.towerCatchCount = 0;
@@ -10184,6 +10403,12 @@ export class GameCore {
     const paceGates = levelCfg.level >= 5;
     this.driving.getGateReady = paceGates
       ? () => {
+          if (this.lv5DriveGuide && this.lv5DriveGuide.stage !== 'done') {
+            return this.lv5DriveGuide.stage === 'wait_gate_vis' && this.gateSpawnCount === 0;
+          }
+          if (this.lv6HornGuide && this.lv6HornGuide.stage !== 'done') {
+            return false;
+          }
           const limit = this.runTimeLimit > 0 ? this.runTimeLimit : this.maxDrivingTime;
           const progress = limit > 0 ? 1 - this.drivingTime / limit : 1;
           const idx = Math.min(this.gateSpawnCount, this.gateTargets.length - 1);
@@ -11463,7 +11688,11 @@ export class GameCore {
   }
 
   public triggerHorn(): void {
-    if (this.state !== 'DRIVING' || this.hornCooldown > 0) return;
+    const inHornGuide =
+      this.lv6HornGuide &&
+      (this.lv6HornGuide.stage === 'approach_crowd' || this.lv6HornGuide.stage === 'prompt_horn');
+    if (this.state !== 'DRIVING' || (this.hornCooldown > 0 && !inHornGuide)) return;
+    if (!this.getActiveLevelConfig().mechanics.horn) return;
     this.hornCooldown = this.maxHornCooldown;
     platform.playSound('horn');
 
@@ -11485,6 +11714,27 @@ export class GameCore {
       this.combo += totalScattered;
       this.maxCombo = Math.max(this.maxCombo, this.combo);
       platform.playSound('combo');
+    }
+
+    if (inHornGuide && this.lv6HornGuide) {
+      this.lv6HornGuideSeen = true;
+      platform.saveData('lv6HornGuideSeen', true);
+      this.lv6HornGuide = null;
+      const cfg = PHASE_CONFIGS[this.phase];
+      const district = this.getActiveDistrict();
+      const veh = this.getCurrentVehicle();
+      this.driving.speed = Math.max(
+        this.driving.speed,
+        cfg.cruiseSpeed * district.speedScale * veh.speedMult * this.getTowerDragMult() * 0.85
+      );
+      const ws = viewportAdapter.worldScale;
+      this.driving.spawnText(
+        '🔊 鸣笛开路成功！前方人群已散开',
+        this.driving.renderLaneX,
+        this.driving.getPlayerScreenY() - 58 * ws,
+        '#FACC15',
+        1.12
+      );
     }
   }
 
@@ -11605,30 +11855,82 @@ export class GameCore {
 
   /** Fixed boost button: a short burst, never auto-selected by context. */
   private triggerBoost(): void {
-    if (this.state !== 'DRIVING' || this.contextCooldown > 0 || this.crashTimer > 0) return;
-    this.contextBoostTimer = 0.8;
+    if (this.state !== 'DRIVING' || this.crashTimer > 0) return;
+    const mech = this.getActiveLevelConfig().mechanics;
+    const hasBoost = mech.boost ?? !this.getActiveLevelConfig().isTutorial;
+    if (!hasBoost) return;
+    const inBoostGuide =
+      this.lv5DriveGuide &&
+      (this.lv5DriveGuide.stage === 'wait_boost' || this.lv5DriveGuide.stage === 'prompt_boost');
+    if (this.contextCooldown > 0 && !inBoostGuide) return;
+
+    this.contextBoostTimer = inBoostGuide ? 0.9 : 0.8;
     this.contextCooldown = 1.1;
     platform.playSound('combo');
     platform.vibrateShort();
     const ws = viewportAdapter.worldScale;
-    this.driving.spawnText(
-      '冲刺!',
-      this.driving.renderLaneX,
-      this.driving.getPlayerScreenY() - 34 * ws,
-      '#FACC15',
-      0.98
+    if (inBoostGuide && this.lv5DriveGuide) {
+      this.lv5BoostGuideSeen = true;
+      platform.saveData('lv5BoostGuideSeen', true);
+      this.lv5DriveGuide.stage = 'boosting';
+      this.lv5DriveGuide.timer = 0;
+      this.driving.spawnBurst(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 20 * ws, '#4ADE80', 14);
+      this.driving.spawnText(
+        '⚡ 冲刺提速! 短时爆发抢时间',
+        this.driving.renderLaneX,
+        this.driving.getPlayerScreenY() - 56 * ws,
+        '#4ADE80',
+        1.14
+      );
+    } else {
+      this.driving.spawnText(
+        '冲刺!',
+        this.driving.renderLaneX,
+        this.driving.getPlayerScreenY() - 34 * ws,
+        '#FACC15',
+        0.98
+      );
+    }
+  }
+
+  private isLv5DriveGuideModalBlocking(): boolean {
+    return (
+      this.lv5DriveGuide?.stage === 'prompt_boost' ||
+      this.lv5DriveGuide?.stage === 'dual_gate_modal' ||
+      this.lv6HornGuide?.stage === 'prompt_horn'
     );
+  }
+
+  private getLv5DualGateModalLayout(dl = this.getDrivingControlsLayout()) {
+    const mw = Math.min(dl.stageWidth - dl.s(26), dl.s(314));
+    const mh = dl.s(292);
+    const mx = dl.cx - mw * 0.5;
+    const my = Math.max(
+      dl.topPad + dl.s(162),
+      Math.min(dl.h - dl.botPad - mh - dl.s(96), Math.round(dl.h * 0.25))
+    );
+    const btnW = mw - dl.s(32);
+    const btnH = dl.s(44);
+    const continueRect = {
+      x: mx + dl.s(16),
+      y: my + mh - btnH - dl.s(12),
+      w: btnW,
+      h: btnH,
+    };
+    return { mw, mh, mx, my, continueRect };
   }
 
   /** Human-readable suggestion for the hint pill; it never executes anything. */
   private getContextHint(): string | null {
     if (this.crashTimer > 0 || this.contextCooldown > 0) return null;
+    const mech = this.getActiveLevelConfig().mechanics;
     const action = this.getContextAction();
-    if (action === 'horn') return '鸣笛让路';
-    if (action === 'brake') return '点刹避让';
-    if (this.hookParcels.length > 0 && this.hookRisk >= 0.52) return '松刹护钩';
+    if (action === 'horn' && mech.horn) return '鸣笛让路';
+    if (action === 'brake' && mech.pedals) return '点刹避让';
+    if (this.hookParcels.length > 0 && this.hookRisk >= 0.52 && mech.pedals) return '松刹护钩';
     if (
-      this.getActiveLevelConfig().mechanics.towerPhysics &&
+      mech.pedals &&
+      mech.towerPhysics &&
       Math.abs(this.getLiveComNorm()) > 0.3 &&
       this.driving.speed > 136
     ) {
@@ -11728,7 +12030,12 @@ export class GameCore {
     platform.tickBgm(dt, bgmMode);
     platform.tickScooterHum(
       dt,
-      this.state === 'DRIVING' && this.departCountdown <= 0 && !this.pendingPickup.active && !this.adShowing,
+      this.state === 'DRIVING' &&
+        this.departCountdown <= 0 &&
+        !this.pendingPickup.active &&
+        !this.adShowing &&
+        !this.lv5CrashRescueGuide?.active &&
+        !this.isLv5DriveGuideModalBlocking(),
       this.driving.speed,
       this.driving.isAccelerating
     );
@@ -11880,6 +12187,135 @@ export class GameCore {
       this.particleSystem.update(dt);
       return;
     }
+    if (this.lv5DriveGuide && this.lv5DriveGuide.stage !== 'done') {
+      const dg = this.lv5DriveGuide;
+      dg.pulseTime += dt;
+      dg.cooldownBlock = Math.max(0, dg.cooldownBlock - dt);
+      if (dg.stage === 'prompt_boost' || dg.stage === 'dual_gate_modal') {
+        this.driving.speed = 0;
+        this.driving.isAccelerating = false;
+        this.driving.isBraking = false;
+        if (this.driving.gateBanner) {
+          this.driving.gateBanner.timer = 6.0;
+        }
+        this.particleSystem.update(dt);
+        return;
+      }
+      // Keep the tutorial stretch obstacle-free until the dual-gate lesson is shown
+      this.obstacleManager.holdSafeGrace(0.9);
+      if (dg.stage === 'wait_boost') {
+        dg.timer += dt;
+        if (dg.timer >= 3.0) {
+          dg.stage = 'prompt_boost';
+          dg.timer = 0;
+          dg.pulseTime = 0;
+          dg.cooldownBlock = 0.2;
+          this.driving.speed = 0;
+          this.driving.isAccelerating = false;
+          platform.playSound('alert');
+          return;
+        }
+      } else if (dg.stage === 'boosting') {
+        dg.timer += dt;
+        if (this.contextBoostTimer <= 0) {
+          dg.stage = 'post_boost';
+          dg.timer = 0;
+        }
+      } else if (dg.stage === 'post_boost') {
+        dg.timer += dt;
+        if (dg.timer >= 3.0) {
+          dg.stage = 'wait_gate_vis';
+          dg.timer = 0;
+          this.driving.triggerGatePairNow();
+          if (!this.driving.gateBanner) {
+            this.lv5DualGateGuideSeen = true;
+            platform.saveData('lv5DualGateGuideSeen', true);
+            this.lv5DriveGuide = null;
+          }
+        }
+      } else if (dg.stage === 'wait_gate_vis') {
+        dg.timer += dt;
+        if (this.driving.gateBanner) {
+          this.driving.gateBanner.timer = 6.0;
+        }
+        let minGateY = Infinity;
+        this.driving.entityPool.forEachActive((ent) => {
+          if (ent.gate && !ent.cleared && ent.y < minGateY) {
+            minGateY = ent.y;
+          }
+        });
+        if (minGateY >= vm.horizonY + 62 * vm.ws || dg.timer >= 1.15) {
+          dg.stage = 'dual_gate_modal';
+          dg.timer = 0;
+          dg.pulseTime = 0;
+          dg.cooldownBlock = 0.25;
+          this.driving.speed = 0;
+          platform.playSound('alert');
+          return;
+        }
+      }
+    }
+    if (this.lv6HornGuide && this.lv6HornGuide.stage !== 'done') {
+      const hg = this.lv6HornGuide;
+      hg.pulseTime += dt;
+      hg.cooldownBlock = Math.max(0, hg.cooldownBlock - dt);
+      if (hg.stage === 'prompt_horn') {
+        this.driving.speed = 0;
+        this.driving.isAccelerating = false;
+        this.driving.isBraking = false;
+        this.hornCooldown = 0;
+        this.particleSystem.update(dt);
+        return;
+      }
+      // Keep the opening stretch free of random hazards until the scripted crowd appears
+      this.obstacleManager.holdSafeGrace(0.9);
+      if (hg.stage === 'wait_crowd') {
+        hg.timer += dt;
+        if (hg.timer >= 2.2) {
+          hg.stage = 'approach_crowd';
+          hg.timer = 0;
+          const crowdY = vm.horizonY + 18 * vm.ws;
+          const lanes: LanePosition[] = [-1, 0, 1];
+          lanes.forEach((lane, i) => {
+            this.obstacleManager.spawnObstacle(
+              crowdY + (i === 1 ? 14 : i === 2 ? 6 : 0) * vm.ws,
+              'pedestrian',
+              lane,
+              this.weather
+            );
+          });
+        }
+      } else if (hg.stage === 'approach_crowd') {
+        hg.timer += dt;
+        let maxCrowdY = 0;
+        this.obstacleManager.pool.forEachActive((obs) => {
+          if (!obs.cleared && obs.type === 'pedestrian' && obs.y > maxCrowdY) {
+            maxCrowdY = obs.y;
+          }
+        });
+        const playerY = this.driving.getPlayerScreenY();
+        if (
+          hg.timer >= 0.8 ||
+          maxCrowdY >= Math.min(playerY - 180 * vm.ws, vm.horizonY + 115 * vm.ws)
+        ) {
+          this.obstacleManager.pool.forEachActive((obs) => {
+            if (!obs.cleared && obs.type === 'pedestrian' && obs.y > playerY - 175 * vm.ws) {
+              obs.y = playerY - 175 * vm.ws;
+            }
+          });
+          hg.stage = 'prompt_horn';
+          hg.timer = 0;
+          hg.pulseTime = 0;
+          hg.cooldownBlock = 0.2;
+          this.hornCooldown = 0;
+          this.driving.speed = 0;
+          this.driving.isAccelerating = false;
+          this.driving.isBraking = false;
+          platform.playSound('alert');
+          return;
+        }
+      }
+    }
     if (this.hitStop > 0) {
       this.hitStop = Math.max(0, this.hitStop - dt);
       simDt *= 0.55;
@@ -11961,10 +12397,14 @@ export class GameCore {
     this.crashTimer = Math.max(0, this.crashTimer - simDt);
     this.crashInvulnTimer = Math.max(0, this.crashInvulnTimer - simDt);
     if (this.repairOfferTimer > 0) this.repairOfferTimer = Math.max(0, this.repairOfferTimer - simDt);
+    const driveMechNow = this.getActiveLevelConfig().mechanics;
+    const hasBoostNow = driveMechNow.boost ?? !this.getActiveLevelConfig().isTutorial;
     this.driving.isAccelerating =
+      hasBoostNow &&
       this.crashTimer <= 0 &&
       (this.contextBoostTimer > 0 || this.heldKeys.has('w') || this.heldKeys.has('W') || this.heldKeys.has('ArrowUp'));
     this.driving.isBraking =
+      driveMechNow.pedals &&
       !this.driving.isAccelerating &&
       (this.contextBrakeTimer > 0 || this.heldKeys.has('s') || this.heldKeys.has('S') || this.heldKeys.has('ArrowDown'));
 
@@ -13785,14 +14225,8 @@ export class GameCore {
 
       if (ent.kind === 'zone') {
         if (this.checkAABBOverlap(playerBox, entityBox)) {
-          if (
-            ent.zoneType === 'delivery_zone' &&
-            this.tutorialActive() &&
-            this.currentLevel === 1 &&
-            !this.tutorialSwiped
-          ) {
-            this.showNotice('先左右滑动切一次道，再回到中间门面送达');
-            return;
+          if (ent.zoneType === 'delivery_zone' && this.currentLevel === 1) {
+            this.tutorialSwiped = true;
           }
           ent.cleared = true;
           if (ent.zoneType === 'delivery_zone') {
@@ -15323,13 +15757,36 @@ export class GameCore {
       }
     }
     const isMainCampaign = !this.isFestivalChallenge && !isChallenge && !isSpecialQuestMission;
+    const isSpecialMode = !isMainCampaign;
     this.runNoCoinReplay = isMainCampaign && this.currentLevel < this.maxUnlockedLevel;
     const firstClear =
       isMainCampaign &&
       this.levelPassed &&
       this.currentLevel >= this.maxUnlockedLevel;
     this.runFirstClearBonus = firstClear ? 80 + Math.min(60, lvl * 4) : 0;
-    this.runFirstClearCoins = firstClear ? (lvl <= 4 ? 30 : lvl <= 9 ? 45 : 60) : 0;
+    this.runFirstClearCoins = firstClear
+      ? lvl <= 4
+        ? 12
+        : lvl === 5
+          ? 35
+          : lvl <= 8
+            ? 45
+            : 60
+      : 0;
+    let milestoneBonusCoins = 0;
+    if (isMainCampaign && firstClear && lvl === 1 && !platform.loadData<boolean>('starterPackClaimed', false)) {
+      milestoneBonusCoins = STARTER_PACK_COINS;
+      platform.saveData('starterPackClaimed', true);
+    } else if (
+      isMainCampaign &&
+      firstClear &&
+      lvl === 9 &&
+      !platform.loadData<boolean>('starterGradClaimed', false)
+    ) {
+      milestoneBonusCoins = STARTER_GRADUATION_COINS;
+      platform.saveData('starterGradClaimed', true);
+    }
+    this.runFirstClearCoins += milestoneBonusCoins;
     if (
       !this.isFestivalChallenge &&
       !isChallenge &&
@@ -15339,13 +15796,15 @@ export class GameCore {
     ) {
       this.maxUnlockedLevel = this.currentLevel + 1;
       if (lvl === 4) {
-        if (dailySystem.needsSignIn()) {
-          this.showNotice('🎁 第4关解锁「每日挑战」7日签到！下关起开启路线契约');
-        } else {
-          this.showNotice('🔓 第5关即将开启「路线契约」，回老街也可升级货架！');
-        }
+        this.showNotice('🔧 【车库】已开放预览！过第 5 关解锁购买「加高货架」');
+      } else if (lvl === 5) {
+        this.showNotice('🎉 车库购买与【街坊图鉴】开启！快买「加高货架」备战第 6 关');
+      } else if (lvl === 7) {
+        this.showNotice('🏆 【今日单王】与【每日挑战】开启！可攒每日外快金币');
       } else if (lvl === 9) {
-        this.showNotice('🏆 通关新手街区！城市赛全国十强榜已开启');
+        this.showNotice(
+          `🎓 新手街区毕业 +${STARTER_GRADUATION_COINS} 币！【玩法中心】与城市赛已开启`
+        );
         this.checkCitySeasonAutoPopup();
       }
     }
@@ -15524,10 +15983,11 @@ export class GameCore {
         this.checkCitySeasonAutoPopup();
       }
     }
+    const coinRate = getRunCoinRate(lvl, isSpecialMode);
     this.lastCoinReward = this.runNoCoinReplay
       ? 0
       : this.runDeliveries > 0 && totalRun > 0
-        ? Math.max(MIN_RUN_COINS, Math.round(totalRun * RUN_COIN_RATE)) +
+        ? Math.max(MIN_RUN_COINS, Math.round(totalRun * coinRate)) +
           this.runFirstClearCoins +
           (this.challengeMode === 'city' && this.levelPassed ? this.runCityLeagueReward : 0)
         : this.runDeliveries > 0
@@ -15546,6 +16006,7 @@ export class GameCore {
       !isChallenge &&
       !isSpecialQuestMission &&
       this.levelPassed &&
+      this.isGarageBuyUnlocked() &&
       lvl <= 8 &&
       firstAff
     ) {
@@ -16092,9 +16553,10 @@ export class GameCore {
       }
     }
 
-    // 2) Otherwise if player can afford a counter-upgrade in Garage -> 1-tap open Garage on that tab!
-    if (!cta && levelCfg.level >= 3) {
+    // 2) Otherwise if Garage buying is unlocked and player can afford a counter-upgrade -> 1-tap open Garage on that tab!
+    if (!cta && this.isGarageBuyUnlocked()) {
       for (const group of preferredIdsByAxis[axis]) {
+        if (!this.isGarageTabUnlocked(group.tab)) continue;
         // Prefer lowest affordable upgrade in the matching category
         const ordered = [...group.ids].reverse();
         for (const id of ordered) {
@@ -16397,6 +16859,8 @@ export class GameCore {
       this.departCountdown <= 0 &&
       !this.pendingPickup.active &&
       !this.reviveOfferActive &&
+      !this.lv5CrashRescueGuide?.active &&
+      !this.isLv5DriveGuideModalBlocking() &&
       !this.swipeHandled
     ) {
       const dx = pos.x - this.pointerStart.x;
@@ -16445,7 +16909,7 @@ export class GameCore {
       if (this.holdBrakePointer) this.contextBrakeTimer = Math.min(this.contextBrakeTimer, 0.12);
       this.holdAccelPointer = false;
       this.holdBrakePointer = false;
-      const tapThreshold = this.reviveOfferActive ? 22 * sf : 14 * sf;
+      const tapThreshold = this.reviveOfferActive || this.isLv5DriveGuideModalBlocking() ? 22 * sf : 14 * sf;
       if (!this.swipeHandled && dist < tapThreshold) {
         this.handleDrivingTap(pos.x, pos.y);
       }
@@ -16544,6 +17008,27 @@ export class GameCore {
         }
         return;
       }
+      if (this.lv5DriveGuide?.stage === 'prompt_boost') {
+        if (key === 'w' || key === 'W' || key === 'ArrowUp' || key === 'Enter' || key === ' ') {
+          this.triggerBoost();
+        }
+        return;
+      }
+      if (this.lv5DriveGuide?.stage === 'dual_gate_modal') {
+        if (
+          this.lv5DriveGuide.cooldownBlock <= 0 &&
+          (key === 'Enter' || key === ' ')
+        ) {
+          this.dismissLv5DualGateModal();
+        }
+        return;
+      }
+      if (this.lv6HornGuide?.stage === 'prompt_horn') {
+        if (key === ' ' || key === 'Enter') {
+          this.triggerHorn();
+        }
+        return;
+      }
       if (this.reviveOfferActive) {
         if (key === 'Enter' || key === ' ') {
           this.showRepairAd(true);
@@ -16562,6 +17047,7 @@ export class GameCore {
         }
         return;
       }
+      const keyMech = this.getActiveLevelConfig().mechanics;
       if (key === 'a' || key === 'A' || key === 'ArrowLeft') {
         const countered = this.tryResolveCounterLeanByDir(-1);
         if (this.switchPlayerLane(-1, countered) && !countered) platform.playSound('tap');
@@ -16569,14 +17055,16 @@ export class GameCore {
         const countered = this.tryResolveCounterLeanByDir(1);
         if (this.switchPlayerLane(1, countered) && !countered) platform.playSound('tap');
       } else if (key === ' ') {
-        this.triggerHorn();
+        if (keyMech.horn) this.triggerHorn();
       } else if (key === 'e' || key === 'E') {
-        if (this.getActiveLevelConfig().mechanics.strap) {
+        if (keyMech.strap) {
           this.triggerDrivingStrapAction();
         }
       } else if (key === 's' || key === 'S' || key === 'ArrowDown') {
-        if (this.counterLeanChallenge.active) this.resolveCounterLeanSuccess();
-        platform.playSound('brake');
+        if (keyMech.pedals) {
+          if (this.counterLeanChallenge.active) this.resolveCounterLeanSuccess();
+          platform.playSound('brake');
+        }
       } else if (key === 'Escape' || key === 'p' || key === 'P') {
         this.state = 'PAUSED';
         platform.playSound('tap');
@@ -17214,6 +17702,21 @@ export class GameCore {
     return true;
   }
 
+  private dismissLv5DualGateModal(): void {
+    if (this.lv5DriveGuide?.stage !== 'dual_gate_modal') return;
+    this.lv5DualGateGuideSeen = true;
+    platform.saveData('lv5DualGateGuideSeen', true);
+    this.lv5DriveGuide = null;
+    if (this.driving.gateBanner) {
+      this.driving.gateBanner.timer = 6.0;
+    }
+    const cfg = PHASE_CONFIGS[this.phase];
+    const district = this.getActiveDistrict();
+    const veh = this.getCurrentVehicle();
+    this.driving.speed = cfg.cruiseSpeed * district.speedScale * veh.speedMult * this.getTowerDragMult();
+    platform.playSound('tap');
+  }
+
   private handleDrivingStart(x: number, y: number): void {
     if (this.adShowing) return;
     if (this.lv5CrashRescueGuide?.active) {
@@ -17222,6 +17725,37 @@ export class GameCore {
       return;
     }
     const dl = this.getDrivingControlsLayout();
+    if (this.lv5DriveGuide?.stage === 'prompt_boost') {
+      const hitBoost =
+        x >= dl.boostRect.x - dl.s(14) &&
+        x <= dl.boostRect.x + dl.boostRect.w + dl.s(14) &&
+        y >= dl.boostRect.y - dl.s(14) &&
+        y <= dl.boostRect.y + dl.boostRect.h + dl.s(14);
+      if (hitBoost) {
+        this.triggerBoost();
+      } else {
+        platform.playSound('tap');
+      }
+      this.swipeHandled = true;
+      return;
+    }
+    if (this.lv5DriveGuide?.stage === 'dual_gate_modal') {
+      return;
+    }
+    if (this.lv6HornGuide?.stage === 'prompt_horn') {
+      const hitHorn =
+        x >= dl.hornRect.x - dl.s(14) &&
+        x <= dl.hornRect.x + dl.hornRect.w + dl.s(14) &&
+        y >= dl.hornRect.y - dl.s(14) &&
+        y <= dl.hornRect.y + dl.hornRect.h + dl.s(14);
+      if (hitHorn) {
+        this.triggerHorn();
+      } else {
+        platform.playSound('tap');
+      }
+      this.swipeHandled = true;
+      return;
+    }
     const hitStrapCircle =
       this.departCountdown <= 0 &&
       !this.pendingPickup.active &&
@@ -17260,21 +17794,23 @@ export class GameCore {
       return;
     }
 
-    // L4+: fixed brake (hold), horn and boost buttons. No context button decides for the player.
+    // Progressive driving controls: Lv.5 opens Boost only; Pedals (brake) & Horn unlock later.
     const levelCfg = this.getActiveLevelConfig();
-    if (!levelCfg.isTutorial) {
+    const mech = levelCfg.mechanics;
+    const hasBoost = mech.boost ?? !levelCfg.isTutorial;
+    if (hasBoost || mech.pedals || mech.horn) {
       const hit = (r: { x: number; y: number; w: number; h: number }, pad: number) =>
         x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
-      if (hit(dl.brakeRect, dl.s(6))) {
+      if (mech.pedals && hit(dl.brakeRect, dl.s(6))) {
         this.holdBrakePointer = true;
         this.contextBrakeTimer = Math.max(this.contextBrakeTimer, 0.6);
         if (this.counterLeanChallenge.active) this.resolveCounterLeanSuccess();
         platform.playSound('brake');
         this.swipeHandled = true;
-      } else if (hit(dl.hornRect, dl.s(4))) {
+      } else if (mech.horn && hit(dl.hornRect, dl.s(4))) {
         this.triggerHorn();
         this.swipeHandled = true;
-      } else if (hit(dl.boostRect, dl.s(4))) {
+      } else if (hasBoost && hit(dl.boostRect, dl.s(6))) {
         this.triggerBoost();
         this.swipeHandled = true;
       }
@@ -17284,8 +17820,20 @@ export class GameCore {
   private handleDrivingTap(x: number, y: number): void {
     if (this.adShowing) return;
     if (this.lv5CrashRescueGuide?.active) return;
-    if (this.checkTutorialSkip(x, y)) return;
     const dl = this.getDrivingControlsLayout();
+    if (this.lv5DriveGuide?.stage === 'prompt_boost') return;
+    if (this.lv5DriveGuide?.stage === 'dual_gate_modal') {
+      if (this.lv5DriveGuide.cooldownBlock > 0) return;
+      const modalLayout = this.getLv5DualGateModalLayout(dl);
+      const r = modalLayout.continueRect;
+      const pad = dl.s(8);
+      if (x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad) {
+        this.dismissLv5DualGateModal();
+      }
+      return;
+    }
+    if (this.lv6HornGuide?.stage === 'prompt_horn') return;
+    if (this.checkTutorialSkip(x, y)) return;
     // Emergency accident rescue revive modal (check before pause/drive controls)
     if (this.reviveOfferActive) {
       const pad = dl.s(6);
@@ -17390,7 +17938,14 @@ export class GameCore {
     }
 
     // Tap left/right lanes to steer cleanly with one thumb
-    if (y < dl.brakeRect.y - dl.s(30)) {
+    const steerMech = this.getActiveLevelConfig().mechanics;
+    const steerHasBoost = steerMech.boost ?? !this.getActiveLevelConfig().isTutorial;
+    const steerBottomLimit = steerMech.pedals
+      ? dl.brakeRect.y - dl.s(30)
+      : steerHasBoost
+        ? dl.boostRect.y - dl.s(22)
+        : dl.strapRect.y - dl.s(22);
+    if (y < steerBottomLimit) {
       if (x < dl.cx - dl.s(57.5)) {
         if (this.switchPlayerLane(-1)) platform.playSound('tap');
       } else if (x > dl.cx + dl.s(57.5)) {
@@ -17467,9 +18022,23 @@ export class GameCore {
     if (this.state === 'LOBBY') {
       const ll = this.getLobbyLayout();
       if (this.showProfile) {
+        if (this.profileResetBtnRect) {
+          const rr = this.profileResetBtnRect;
+          if (x >= rr.x - ll.s(4) && x <= rr.x + rr.w + ll.s(4) && y >= rr.y - ll.s(4) && y <= rr.y + rr.h + ll.s(4)) {
+            if (!this.profileResetConfirm) {
+              this.profileResetConfirm = true;
+              platform.playSound('tap');
+            } else {
+              platform.playSound('upgrade');
+              this.resetAllProgressToFresh();
+            }
+            return;
+          }
+        }
         if (this.profileCityBtnRect) {
           const r = this.profileCityBtnRect;
           if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
+            this.profileResetConfirm = false;
             this.openCityPickerModal(false);
             platform.playSound('tap');
             return;
@@ -17478,6 +18047,7 @@ export class GameCore {
         if (this.profileBadgeBtnRect) {
           const br = this.profileBadgeBtnRect;
           if (x >= br.x && x <= br.x + br.w && y >= br.y && y <= br.y + br.h) {
+            this.profileResetConfirm = false;
             this.showMedalPanel = true;
             platform.playSound('tap');
             return;
@@ -17486,6 +18056,8 @@ export class GameCore {
         this.showProfile = false;
         this.profileCityBtnRect = null;
         this.profileBadgeBtnRect = null;
+        this.profileResetBtnRect = null;
+        this.profileResetConfirm = false;
         platform.playSound('tap');
         return;
       }
@@ -17494,7 +18066,7 @@ export class GameCore {
         const gr = this.getLobbyGreetingRect(ll);
         if (x >= gr.x && x <= gr.x + gr.w && y >= gr.y && y <= gr.y + gr.h) {
           platform.saveData('greetingSeen', true);
-          if (this.isNeighborDailyQuestReady(gNb)) {
+          if (this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL && this.isNeighborDailyQuestReady(gNb)) {
             const readyList = this.neighbors.filter((n) => this.isNeighborDailyQuestReady(n));
             const rIdx = readyList.findIndex((n) => n.id === gNb.id);
             if (rIdx >= 0) this.dailySpecialQuestIdx = rIdx;
@@ -17520,9 +18092,9 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Collection medal next to the rank pill (shown once Lv.5 unlocks Codex/Medals)
+      // Collection medal next to the rank pill (shown once Lv.7 clear unlocks Leaderboard & Daily)
       if (
-        this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL &&
+        this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL &&
         x >= ll.medalPillRect.x - ll.s(2) &&
         x <= ll.medalPillRect.x + ll.medalPillRect.w + ll.s(2) &&
         y >= ll.medalPillRect.y - ll.s(4) &&
@@ -17543,19 +18115,14 @@ export class GameCore {
         platform.setMuted(!platform.getMuted());
         return;
       }
-      // Festival Icon Button on the upper-left (visible from Lv.4 onward)
+      // Mode Hub Icon Button on the upper-left (visible once Lv.9 graduation unlocks Endless/City/Festival)
       if (
-        this.maxUnlockedLevel >= 4 &&
+        this.maxUnlockedLevel >= MODES_UNLOCK_LEVEL &&
         x >= ll.festivalBtnRect.x - ll.s(4) &&
         x <= ll.festivalBtnRect.x + ll.festivalBtnRect.w + ll.s(4) &&
         y >= ll.festivalBtnRect.y - ll.s(4) &&
         y <= ll.festivalBtnRect.y + ll.festivalBtnRect.h + ll.s(4)
       ) {
-        if (this.maxUnlockedLevel < 5) {
-          this.showNotice('通过第 4 关解锁「玩法」');
-          platform.playSound('tap');
-          return;
-        }
         this.isFestivalChallenge = false;
         this.activeFestival = null;
         void leaderboard.refreshChallengePercentile(
@@ -17592,9 +18159,9 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Challenge hub top-right (visible from Lv.4 onward)
+      // Challenge hub top-right (visible from Lv.7 clear onward)
       if (
-        this.maxUnlockedLevel >= 4 &&
+        this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL &&
         x >= ll.challengeBtnRect.x - ll.s(4) &&
         x <= ll.challengeBtnRect.x + ll.challengeBtnRect.w + ll.s(4) &&
         y >= ll.challengeBtnRect.y - ll.s(4) &&
@@ -17614,10 +18181,14 @@ export class GameCore {
         this.startPicking();
         return;
       }
-      // Symmetrical 3-column bottom dock: 车库升级 / 街坊图鉴 / 练习榜
-      if (y >= ll.dockY - ll.s(4) && y <= ll.dockY + ll.garageRect.h + ll.s(8)) {
+      // Progressive bottom dock: Garage (Lv.4 clear) -> Codex (Lv.5 clear) -> Leaderboard (Lv.7 clear)
+      if (
+        this.maxUnlockedLevel >= GARAGE_PREVIEW_LEVEL &&
+        y >= ll.dockY - ll.s(4) &&
+        y <= ll.dockY + ll.garageRect.h + ll.s(8)
+      ) {
         if (x >= ll.garageRect.x - ll.s(2) && x <= ll.garageRect.x + ll.garageRect.w + ll.s(2)) {
-          const aff = this.getFirstAffordableGarageUpgrade();
+          const aff = this.isGarageBuyUnlocked() ? this.getFirstAffordableGarageUpgrade() : null;
           if (
             aff &&
             this.unlockedBoxes.length <= 1 &&
@@ -17627,12 +18198,20 @@ export class GameCore {
             this.garageTab = aff.tab;
             this.garagePage = 0;
           }
+          if (!this.isGarageTabUnlocked(this.garageTab)) {
+            this.garageTab = 'box';
+            this.garagePage = 0;
+          }
           this.state = 'GARAGE';
           track('screen_open', { screen: 'garage' });
           platform.playSound('tap');
           return;
         }
-        if (x >= ll.codexRect.x - ll.s(2) && x <= ll.codexRect.x + ll.codexRect.w + ll.s(2)) {
+        if (
+          this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL &&
+          x >= ll.codexRect.x - ll.s(2) &&
+          x <= ll.codexRect.x + ll.codexRect.w + ll.s(2)
+        ) {
           this.state = 'CODEX';
           this.codexSelectedIdx = -1;
           this.ensureWeeklyGift();
@@ -17642,6 +18221,7 @@ export class GameCore {
           return;
         }
         if (
+          this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL &&
           x >= ll.leaderboardRect.x - ll.s(2) &&
           x <= ll.leaderboardRect.x + ll.leaderboardRect.w + ll.s(2)
         ) {
@@ -17672,6 +18252,11 @@ export class GameCore {
         for (let idx = 0; idx < tabKeys.length; idx++) {
           const tx = gl.tabStartX + idx * (gl.tabW + gl.tabGap);
           if (x >= tx && x <= tx + gl.tabW) {
+            if (!this.isGarageTabUnlocked(tabKeys[idx])) {
+              this.showNotice('升级加高货架货箱后开启');
+              platform.playSound('tap');
+              return;
+            }
             this.garageTab = tabKeys[idx];
             this.garagePage = 0;
             platform.playSound('tap');
@@ -18071,7 +18656,8 @@ export class GameCore {
           this.activeFestival = null;
           this.challengeMode = null;
           this.activeSpecialQuestNeighborId = null;
-          this.garageTab = cta.tab;
+          this.garageTab = this.isGarageTabUnlocked(cta.tab) ? cta.tab : 'box';
+          this.garagePage = 0;
           this.state = 'GARAGE';
           platform.playSound('tap');
           return;
@@ -18104,7 +18690,12 @@ export class GameCore {
           const baseRunTotal = Math.max(0, this.getRunTotal() - this.runAdDoubleBonus);
           const doubleBonus = Math.max(60, baseRunTotal);
           this.runAdDoubleBonus += doubleBonus;
-          const extraCoins = Math.max(MIN_RUN_COINS, Math.round(doubleBonus * RUN_COIN_RATE));
+          const isSpecialMode =
+            this.challengeMode !== null ||
+            this.isFestivalChallenge ||
+            this.activeSpecialQuestNeighborId !== null;
+          const coinRate = getRunCoinRate(this.getActiveLevelConfig().level, isSpecialMode);
+          const extraCoins = Math.max(MIN_RUN_COINS, Math.round(doubleBonus * coinRate));
           const prevRank = getRiderRank(this.totalEarnedCoins).current;
           this.addEarnedCoins(extraCoins);
           const nextRank = getRiderRank(this.totalEarnedCoins).current;
@@ -18201,17 +18792,31 @@ export class GameCore {
   }
 
   private handleGarageItemClick(tab: GarageTab, id: string, price: number): void {
+    if (!this.isGarageTabUnlocked(tab)) {
+      this.showNotice('升级加高货架货箱后开启');
+      platform.playSound('tap');
+      return;
+    }
     let bought = false;
+    const buyAllowed = this.isGarageBuyUnlocked();
     if (tab === 'box') {
+      const hadTallRackBefore = this.hasUpgradedTallRack();
       if (this.unlockedBoxes.includes(id)) {
         this.currentBoxId = id;
         platform.playSound('tap');
+      } else if (!buyAllowed) {
+        this.showNotice('通关第 5 关解锁购买「加高货架」');
+        platform.playSound('tap');
+        return;
       } else if (this.coins >= price) {
         this.coins -= price;
         this.unlockedBoxes.push(id);
         this.currentBoxId = id;
         bought = true;
         platform.playSound('upgrade');
+        if (!hadTallRackBefore && this.hasUpgradedTallRack()) {
+          this.showNotice('🎉 已升级「加高货架」！货塔、座驾、保温、涂装页签已全部开启');
+        }
       } else {
         this.showNotice(`金币不足，还差 ${price - this.coins} `);
         return;
@@ -18237,6 +18842,10 @@ export class GameCore {
         this.currentVehicleId = id;
         this.showNotice(`已换乘：${vDef?.name ?? id}`);
         platform.playSound('tap');
+      } else if (!buyAllowed) {
+        this.showNotice('通关第 5 关即可解锁车库购买');
+        platform.playSound('tap');
+        return;
       } else if (this.coins >= price) {
         this.coins -= price;
         this.unlockedVehicles.push(id);
@@ -18262,6 +18871,10 @@ export class GameCore {
       if (this.unlockedAccessories.includes(id)) {
         this.currentAccessoryId = id;
         platform.playSound('tap');
+      } else if (!buyAllowed) {
+        this.showNotice('通关第 5 关即可解锁车库购买');
+        platform.playSound('tap');
+        return;
       } else if (this.coins >= price) {
         this.coins -= price;
         this.unlockedAccessories.push(id);
@@ -18299,6 +18912,10 @@ export class GameCore {
         this.currentSkinId = id;
         platform.playSound('tap');
         track('cosmetic_equip', { kind: 'scooter', id });
+      } else if (!buyAllowed) {
+        this.showNotice('通关第 5 关即可解锁车库购买');
+        platform.playSound('tap');
+        return;
       } else if (this.coins >= price) {
         this.coins -= price;
         this.unlockedSkins.push(id);
@@ -21047,8 +21664,8 @@ export class GameCore {
     ctx.fillStyle = '#B45309';
     ResourceManager.drawText(ctx, '›', rk.x + rk.w - ll.s(7), rk.y + rk.h * 0.5);
 
-    // Collection medal capsule (visible once Lv.5 unlocks Codex/Medals)
-    if (this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL) {
+    // Collection medal capsule (visible once Lv.7 clear opens Leaderboard & Daily)
+    if (this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL) {
       const medalTier = this.getFiveHeartTier();
       const qStats = this.getDailyQuestStats();
       const mp = ll.medalPillRect;
@@ -21090,15 +21707,15 @@ export class GameCore {
       ll.s(8.5)
     );
 
-    // Side challenge/festival buttons appear from Lv.4 onward so Lv.1-3 stays clutter-free.
-    if (this.maxUnlockedLevel >= 4) {
+    // Upper-left Mode Hub button (hidden until Lv.9 graduation so early lobby stays distraction-free)
+    if (this.maxUnlockedLevel >= MODES_UNLOCK_LEVEL) {
       const fb = ll.festivalBtnRect;
       this.drawLobbyDockButton(ctx, fb.x, fb.y, fb.w, fb.h, 'festival', '玩法', '#FEF08A', '#D97706');
       const activeFestival = getActiveFestival(
         new Date(),
         platform.loadData<string>('festivalOverride', '')
       );
-      if (activeFestival && this.maxUnlockedLevel >= 5) {
+      if (activeFestival) {
         const bx = fb.x + fb.w - ll.s(5);
         const by = fb.y + ll.s(5);
         ctx.fillStyle = '#DC2626';
@@ -21114,6 +21731,10 @@ export class GameCore {
         ctx.textBaseline = 'middle';
         ResourceManager.drawText(ctx, '!', bx, by + ll.s(0.5));
       }
+    }
+
+    // Upper-right Daily Challenge button (hidden until Lv.7 clear, zero locked icons)
+    if (this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL) {
       const cb = ll.challengeBtnRect;
       this.drawLobbyDockButton(ctx, cb.x, cb.y, cb.w, cb.h, 'challenge', '每日挑战', '#FCE7F3', '#DB2777');
       if (this.hasDailyChallengeNotif()) {
@@ -21131,20 +21752,6 @@ export class GameCore {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ResourceManager.drawText(ctx, '!', cbx, cby + ll.s(0.5));
-      }
-
-      if (this.maxUnlockedLevel < 5) {
-        ctx.fillStyle = 'rgba(74, 44, 24, 0.48)';
-        ctx.beginPath();
-        ctx.roundRect(fb.x, fb.y, fb.w, fb.h, ll.s(12));
-        ctx.fill();
-        ctx.fillStyle = '#FFFDF5';
-        ctx.font = `900 ${ll.font(14, 11)}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, '🔒', fb.x + fb.w * 0.5, fb.y + fb.h * 0.38);
-        ctx.font = `bold ${ll.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, '过第4关解锁', fb.x + fb.w * 0.5, fb.y + fb.h * 0.66, fb.w - ll.s(8));
       }
     }
 
@@ -21211,54 +21818,81 @@ export class GameCore {
     const cr = ll.ctaRect;
     ResourceManager.drawCandyButton(ctx, cr.x, cr.y, cr.w, cr.h, '准备接单', 'gold', ll.font(21, 15), false);
 
-    // Symmetrical 3-Column Bottom Tool Dock, always available.
+    // Progressive Bottom Dock: completely hidden on Lv.1-4, unlocks one-by-one from Lv.4 clear onward
     const gr = ll.garageRect;
     const cdr = ll.codexRect;
     const lbr = ll.leaderboardRect;
-    this.drawLobbyDockButton(ctx, gr.x, gr.y, gr.w, gr.h, 'garage', '车库升级', '#BAE6FD', '#0284C7');
-    const affordableUpgrade = this.getFirstAffordableGarageUpgrade();
-    if (affordableUpgrade) {
-      const bob = platform.getReducedMotion() ? 0 : Math.sin(this.visualTime * 5) * ll.s(1.6);
-      const pillW = ll.s(42);
-      const pillH = ll.s(16);
-      const pillX = gr.x + gr.w - pillW + ll.s(3);
-      const pillY = gr.y - ll.s(7) + bob;
-      ctx.save();
-      ctx.fillStyle = '#16A34A';
-      ctx.strokeStyle = '#FFFDF5';
-      ctx.lineWidth = ll.lw(1.6);
-      ctx.beginPath();
-      ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = `900 ${ll.font(8.5, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, '可升级', pillX + pillW * 0.5, pillY + pillH * 0.52);
-      ctx.restore();
+    if (this.maxUnlockedLevel >= GARAGE_PREVIEW_LEVEL) {
+      this.drawLobbyDockButton(ctx, gr.x, gr.y, gr.w, gr.h, 'garage', '车库升级', '#BAE6FD', '#0284C7');
+      if (!this.isGarageBuyUnlocked()) {
+        const pillW = ll.s(50);
+        const pillH = ll.s(16);
+        const pillX = gr.x + gr.w - pillW + ll.s(3);
+        const pillY = gr.y - ll.s(7);
+        ctx.save();
+        ctx.fillStyle = '#F59E0B';
+        ctx.strokeStyle = '#FFFDF5';
+        ctx.lineWidth = ll.lw(1.6);
+        ctx.beginPath();
+        ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `900 ${ll.font(8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, '过5关解锁', pillX + pillW * 0.5, pillY + pillH * 0.52, pillW - ll.s(6));
+        ctx.restore();
+      } else {
+        const affordableUpgrade = this.getFirstAffordableGarageUpgrade();
+        if (affordableUpgrade) {
+          const bob = platform.getReducedMotion() ? 0 : Math.sin(this.visualTime * 5) * ll.s(1.6);
+          const pillW = ll.s(42);
+          const pillH = ll.s(16);
+          const pillX = gr.x + gr.w - pillW + ll.s(3);
+          const pillY = gr.y - ll.s(7) + bob;
+          ctx.save();
+          ctx.fillStyle = '#16A34A';
+          ctx.strokeStyle = '#FFFDF5';
+          ctx.lineWidth = ll.lw(1.6);
+          ctx.beginPath();
+          ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `900 ${ll.font(8.5, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ResourceManager.drawText(ctx, '可升级', pillX + pillW * 0.5, pillY + pillH * 0.52);
+          ctx.restore();
+        }
+      }
     }
-    this.drawLobbyDockButton(
-      ctx,
-      cdr.x,
-      cdr.y,
-      cdr.w,
-      cdr.h,
-      'codex',
-      '街坊图鉴',
-      '#FCE7F3',
-      '#DB2777'
-    );
-    if (this.hasAnyCodexNotif()) {
-      ctx.fillStyle = '#DC2626';
-      ctx.strokeStyle = '#FFFDF5';
-      ctx.lineWidth = ll.lw(1.5);
-      ctx.beginPath();
-      ctx.arc(cdr.x + cdr.w - ll.s(8), cdr.y + ll.s(8), ll.s(5), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+    if (this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL) {
+      this.drawLobbyDockButton(
+        ctx,
+        cdr.x,
+        cdr.y,
+        cdr.w,
+        cdr.h,
+        'codex',
+        '街坊图鉴',
+        '#FCE7F3',
+        '#DB2777'
+      );
+      if (this.hasAnyCodexNotif()) {
+        ctx.fillStyle = '#DC2626';
+        ctx.strokeStyle = '#FFFDF5';
+        ctx.lineWidth = ll.lw(1.5);
+        ctx.beginPath();
+        ctx.arc(cdr.x + cdr.w - ll.s(8), cdr.y + ll.s(8), ll.s(5), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
     }
-    this.drawLobbyDockButton(ctx, lbr.x, lbr.y, lbr.w, lbr.h, 'leaderboard', '今日单王', '#FEF08A', '#D97706');
+    if (this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL) {
+      this.drawLobbyDockButton(ctx, lbr.x, lbr.y, lbr.w, lbr.h, 'leaderboard', '今日单王', '#FEF08A', '#D97706');
+    }
 
     const gNb = this.getActiveGreetingNeighbor();
     if (gNb) {
@@ -21301,7 +21935,9 @@ export class GameCore {
       ctx.textAlign = 'right';
       ResourceManager.drawText(
         ctx,
-        questReady ? '去每日挑战接单 ›' : '去图鉴看看 ›',
+        this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL && questReady
+          ? '去每日挑战接单 ›'
+          : '去图鉴看看 ›',
         gr.x + gr.w - ll.s(10),
         gr.y + gr.h - ll.s(9)
       );
@@ -22088,10 +22724,37 @@ export class GameCore {
       ResourceManager.drawText(ctx, '已达最高荣誉 · 货塔宗师', ll.cx, barY + ll.s(21));
     }
 
+    const resetW = ll.s(76);
+    const resetH = ll.s(19);
+    const resetRect = {
+      x: x + w - ll.s(16) - resetW,
+      y: y + h - resetH - ll.s(8),
+      w: resetW,
+      h: resetH,
+    };
+    this.profileResetBtnRect = resetRect;
+    ctx.fillStyle = this.profileResetConfirm ? '#FEE2E2' : '#F3E8D2';
+    ctx.strokeStyle = this.profileResetConfirm ? '#DC2626' : '#C9A87D';
+    ctx.lineWidth = ll.lw(1.1);
+    ctx.beginPath();
+    ctx.roundRect(resetRect.x, resetRect.y, resetRect.w, resetRect.h, ll.s(6));
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = this.profileResetConfirm ? '#B91C1C' : '#8C6239';
+    ctx.font = `bold ${ll.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(
+      ctx,
+      this.profileResetConfirm ? '确认清空?' : '清空重玩',
+      resetRect.x + resetRect.w * 0.5,
+      resetRect.y + resetRect.h * 0.53
+    );
+
     ctx.fillStyle = '#B07A45';
     ctx.font = `${ll.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ResourceManager.drawText(ctx, '点击任意处关闭', ll.cx, y + h - ll.s(11));
+    ctx.textAlign = 'left';
+    ResourceManager.drawText(ctx, '点击空白处关闭', x + ll.s(18), resetRect.y + resetRect.h * 0.53);
     ctx.restore();
   }
 
@@ -22593,7 +23256,7 @@ export class GameCore {
       };
       this.renderTutorialTarget(ctx, contractTarget);
       this.lv5ContractHintDismissRect = this.renderCoachCallout(ctx, {
-        text: '点上方切换「路线契约」再挑货',
+        text: '新增路线契约！点上方可自选急送/重载线',
         icon: '🧭',
         tone: 'tip',
         target: contractTarget,
@@ -27707,41 +28370,43 @@ export class GameCore {
       this.renderTutorialHint(ctx, { text: this.districtTutorialText, y: dl.playerY - viewportAdapter.ws(80) });
     }
 
-    // Dynamic Tutorial Obstacle Collision-Mapped Guidance Arrows (Level 1)
-    if (this.departCountdown <= 0 && this.currentLevel === 1 && this.tutorialActive() && !this.tutorialSwiped) {
+    // Dynamic Tutorial First-Delivery Guidance Arrow (Level 1): always tracks actual first delivery zone position
+    if (
+      this.departCountdown <= 0 &&
+      this.currentLevel === 1 &&
+      this.tutorialActive() &&
+      this.runDeliveries === 0
+    ) {
+      const firstZone = this.getFirstActiveDeliveryZoneScreen();
       const playerY = this.driving.getPlayerScreenY();
-      this.obstacleManager.pool.forEachActive((obs) => {
-        if (obs.cleared || obs.y > playerY + 40 || obs.y < dl.horizonY) return;
-        const pos = this.obstacleManager.getPerspectiveTransform(obs);
-        const dist = playerY - pos.y;
-        if (dist > 0 && dist < 320) {
-          const pulse = 0.8 + 0.35 * Math.sin(this.visualTime * 12);
-          const scale = (0.7 + 0.3 * Math.min(1, dist / 250)) * pulse;
-          ctx.save();
-          ctx.translate(pos.x, pos.y - 36 * scale);
-          ctx.scale(scale, scale);
-          ctx.fillStyle = '#DC2626';
-          ctx.strokeStyle = '#FFFDF5';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.moveTo(0, 16);
-          ctx.lineTo(-14, -6);
-          ctx.lineTo(-5, -6);
-          ctx.lineTo(-5, -20);
-          ctx.lineTo(5, -20);
-          ctx.lineTo(5, -6);
-          ctx.lineTo(14, -6);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
+      if (firstZone && firstZone.y < playerY + viewportAdapter.ws(28)) {
+        const pulse = 0.85 + 0.25 * Math.sin(this.visualTime * 11);
+        const arrowScale = Math.max(0.55, Math.min(1.05, firstZone.scale)) * pulse;
+        ctx.save();
+        ctx.translate(firstZone.x, firstZone.y - 94 * firstZone.scale);
+        ctx.scale(arrowScale, arrowScale);
+        ctx.fillStyle = '#DC2626';
+        ctx.strokeStyle = '#FFFDF5';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(0, 16);
+        ctx.lineTo(-14, -6);
+        ctx.lineTo(-5, -6);
+        ctx.lineTo(-5, -20);
+        ctx.lineTo(5, -20);
+        ctx.lineTo(5, -6);
+        ctx.lineTo(14, -6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
 
-          ctx.fillStyle = '#FFFDF5';
-          ctx.font = 'bold 9px sans-serif';
-          ctx.textAlign = 'center';
-          ResourceManager.drawText(ctx, '避让!', 0, -28);
-          ctx.restore();
-        }
-      });
+        ctx.fillStyle = '#FFFDF5';
+        ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, '去送达!', 0, -29);
+        ctx.restore();
+      }
     }
 
     // Starting grid checkered line while waiting on the departure countdown
@@ -27823,7 +28488,10 @@ export class GameCore {
     // First-second safe start pill (zero obstacles) + Level Tutorial / Level 3 roadside pickup prompt
     const levelCfg = this.getActiveLevelConfig();
     const safeRem = this.obstacleManager.getSafeRemaining();
-    if (this.departCountdown <= 0 && safeRem > 0) {
+    const hideSafePillForLv5Guide =
+      (!!this.lv5DriveGuide && this.lv5DriveGuide.stage !== 'done') ||
+      (!!this.lv6HornGuide && this.lv6HornGuide.stage !== 'done');
+    if (this.departCountdown <= 0 && safeRem > 0 && !hideSafePillForLv5Guide) {
       const sy = dl.topPad + dl.s(204);
       const sw = Math.min(dl.stageWidth - dl.s(40), dl.s(199));
       const sh = dl.s(22);
@@ -28338,7 +29006,10 @@ export class GameCore {
     }
 
     // Shared cel-shaded circular control button builder for both sides
-    const showControls = !levelCfg.isTutorial && this.departCountdown <= 0;
+    const hasBoost = driveMech.boost ?? !levelCfg.isTutorial;
+    const hasPedals = driveMech.pedals;
+    const hasHorn = driveMech.horn;
+    const showControls = this.departCountdown <= 0 && (hasBoost || hasPedals || hasHorn);
     const drawRoundBtn = (
       bcx: number,
       bcy: number,
@@ -28493,23 +29164,42 @@ export class GameCore {
     }
 
     if (showControls) {
-      drawRoundBtn(dl.brakeCx, dl.brakeCy, dl.brakeR, '刹车', '长按', '#DC2626', this.holdBrakePointer);
-      drawRoundBtn(dl.hornCx, dl.hornCy, dl.hornR, '喇叭', '', '#F59E0B', false);
-      drawRoundBtn(dl.boostCx, dl.boostCy, dl.boostR, '冲刺', '', '#16A34A', this.contextBoostTimer > 0);
-
-      if (this.contextCooldown > 0) {
-        const ready = 1 - Math.min(1, this.contextCooldown / 1.1);
-        ctx.strokeStyle = '#FFFDF5';
-        ctx.lineWidth = dl.lw(4);
-        ctx.beginPath();
-        ctx.arc(
-          dl.boostCx,
-          dl.boostCy,
-          Math.max(4, dl.boostR - dl.s(3)),
-          -Math.PI / 2,
-          -Math.PI / 2 + Math.PI * 2 * ready
-        );
-        ctx.stroke();
+      if (hasPedals) {
+        drawRoundBtn(dl.brakeCx, dl.brakeCy, dl.brakeR, '刹车', '长按', '#DC2626', this.holdBrakePointer);
+      }
+      if (hasHorn) {
+        drawRoundBtn(dl.hornCx, dl.hornCy, dl.hornR, '喇叭', '', '#F59E0B', false);
+        if (this.hornCooldown > 0) {
+          const ready = 1 - Math.min(1, this.hornCooldown / Math.max(0.1, this.maxHornCooldown));
+          ctx.strokeStyle = '#FFFDF5';
+          ctx.lineWidth = dl.lw(4);
+          ctx.beginPath();
+          ctx.arc(
+            dl.hornCx,
+            dl.hornCy,
+            Math.max(4, dl.hornR - dl.s(3)),
+            -Math.PI / 2,
+            -Math.PI / 2 + Math.PI * 2 * ready
+          );
+          ctx.stroke();
+        }
+      }
+      if (hasBoost) {
+        drawRoundBtn(dl.boostCx, dl.boostCy, dl.boostR, '冲刺', '', '#16A34A', this.contextBoostTimer > 0);
+        if (this.contextCooldown > 0) {
+          const ready = 1 - Math.min(1, this.contextCooldown / 1.1);
+          ctx.strokeStyle = '#FFFDF5';
+          ctx.lineWidth = dl.lw(4);
+          ctx.beginPath();
+          ctx.arc(
+            dl.boostCx,
+            dl.boostCy,
+            Math.max(4, dl.boostR - dl.s(3)),
+            -Math.PI / 2,
+            -Math.PI / 2 + Math.PI * 2 * ready
+          );
+          ctx.stroke();
+        }
       }
 
       // Suggestion pill: it tells, it never acts.
@@ -28540,15 +29230,24 @@ export class GameCore {
       }
     }
 
-    if (this.departCountdown <= 0 && !this.reviveOfferActive && !this.pendingPickup.active) {
+    if (
+      this.departCountdown <= 0 &&
+      !this.reviveOfferActive &&
+      !this.pendingPickup.active &&
+      !this.isLv5DriveGuideModalBlocking()
+    ) {
       ctx.font = `bold ${dl.font(12, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.lineWidth = dl.lw(3);
       ctx.strokeStyle = INK;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
-      const cruiseText = showControls
+      const cruiseText = hasPedals
         ? '自动巡航 · 左右滑切道 · 长按刹车'
-        : '自动巡航 · 左右滑切道';
+        : hasHorn && hasBoost
+          ? '自动巡航 · 左右滑切道 · 鸣笛开路 / 冲刺'
+          : hasBoost
+            ? '自动巡航 · 左右滑切道 · 右下冲刺'
+            : '自动巡航 · 左右滑切道';
       ResourceManager.drawStrokeText(ctx, cruiseText, dl.cx, dl.cruiseY, dl.stageWidth - dl.s(24));
       ctx.fillStyle = '#FFFDF5';
       ResourceManager.drawText(ctx, cruiseText, dl.cx, dl.cruiseY, dl.stageWidth - dl.s(24));
@@ -28740,6 +29439,291 @@ export class GameCore {
         ctx.font = `900 ${dl.font(8.5, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ResourceManager.drawText(ctx, done ? '✓' : `${i + 1}`, orbX, orbY + 0.5);
       }
+      ctx.restore();
+    }
+
+    // Lv.5 Stage 1: Spotlight Boost Intro Modal (3s open road -> tap Boost once)
+    if (this.lv5DriveGuide?.stage === 'prompt_boost') {
+      const dg = this.lv5DriveGuide;
+      ctx.save();
+      ctx.fillStyle = 'rgba(20, 12, 8, 0.56)';
+      ctx.fillRect(0, 0, dl.w, dl.h);
+
+      // Spotlight ring & re-drawn Boost button above the dim layer
+      const pulse = platform.getReducedMotion() ? 0 : Math.sin(dg.pulseTime * 7);
+      const ringR = dl.boostR + dl.s(8) + pulse * dl.s(4);
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = dl.lw(3.5);
+      ctx.beginPath();
+      ctx.arc(dl.boostCx, dl.boostCy, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      drawRoundBtn(dl.boostCx, dl.boostCy, dl.boostR, '冲刺', '', '#16A34A', false);
+
+      // Animated pointer arrow pointing down-right at Boost
+      const bounce = platform.getReducedMotion() ? 0 : Math.sin(dg.pulseTime * 8) * dl.s(5);
+      const tipX = dl.boostCx;
+      const tipY = dl.boostCy - dl.boostR - dl.s(14) + bounce;
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = dl.lw(2.2);
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX - dl.s(10), tipY - dl.s(14));
+      ctx.lineTo(tipX - dl.s(4), tipY - dl.s(14));
+      ctx.lineTo(tipX - dl.s(4), tipY - dl.s(26));
+      ctx.lineTo(tipX + dl.s(4), tipY - dl.s(26));
+      ctx.lineTo(tipX + dl.s(4), tipY - dl.s(14));
+      ctx.lineTo(tipX + dl.s(10), tipY - dl.s(14));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Guide card explaining Boost function
+      const cw = Math.min(dl.stageWidth - dl.s(30), dl.s(288));
+      const ch = dl.s(124);
+      const cxCard = Math.min(dl.stageRight - dl.s(14) - cw, Math.max(dl.stageLeft + dl.s(14), dl.boostCx - cw * 0.72));
+      const cyCard = Math.max(dl.topPad + dl.s(120), tipY - dl.s(32) - ch);
+      ResourceManager.drawCreamPanel(ctx, cxCard, cyCard, cw, ch, dl.s(16));
+
+      const hdrH = dl.s(32);
+      spriteManager.drawCelPanel(
+        ctx,
+        cxCard + dl.s(10),
+        cyCard + dl.s(10),
+        cw - dl.s(20),
+        hdrH,
+        dl.s(10),
+        '#DCFCE7',
+        '#BBF7D0',
+        dl.lw(1.8)
+      );
+      ctx.fillStyle = '#14532D';
+      ctx.font = `900 ${dl.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '⚡ 新增操作 · 冲刺加速', cxCard + cw * 0.5, cyCard + dl.s(10) + hdrH * 0.5, cw - dl.s(28));
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = INK;
+      ctx.font = `bold ${dl.font(11.5, 9.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '前方路段空旷，点击右下【冲刺】试试看！', cxCard + dl.s(14), cyCard + dl.s(57), cw - dl.s(28));
+
+      ctx.fillStyle = '#5C3A21';
+      ctx.font = `${dl.font(10.5, 8.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '作用：短时爆发提速，抢赶急件倒计时更省时', cxCard + dl.s(14), cyCard + dl.s(78), cw - dl.s(28));
+
+      ctx.fillStyle = '#15803D';
+      ctx.font = `bold ${dl.font(10.5, 8.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '👇 点击右下角绿色【冲刺】按钮即可体验', cxCard + dl.s(14), cyCard + dl.s(101), cw - dl.s(28));
+      ctx.restore();
+    }
+
+    // Lv.5 Stage 2: Paused Dual-Gate Choice Guide Modal (3s after Boost finishes)
+    if (this.lv5DriveGuide?.stage === 'dual_gate_modal') {
+      const { mw, mh, mx, my, continueRect } = this.getLv5DualGateModalLayout(dl);
+      const gateInfo = this.driving.gateBanner;
+      ctx.save();
+      ctx.fillStyle = 'rgba(20, 12, 8, 0.52)';
+      ctx.fillRect(0, 0, dl.w, dl.h);
+
+      ResourceManager.drawCreamPanel(ctx, mx, my, mw, mh, dl.s(18));
+
+      // Header banner (soft amber cel-panel with dark brown ink for high contrast)
+      const hdrH = dl.s(34);
+      spriteManager.drawCelPanel(ctx, mx + dl.s(12), my + dl.s(10), mw - dl.s(24), hdrH, dl.s(11), '#FEF3C7', '#FDE68A', dl.lw(1.8));
+      ctx.fillStyle = '#78350F';
+      ctx.font = `900 ${dl.font(13.5, 10.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '🛣️ 前方出现双门 · 认识双门抉择', dl.cx, my + dl.s(10) + hdrH * 0.5, mw - dl.s(36));
+
+      ctx.fillStyle = INK;
+      ctx.font = `bold ${dl.font(11, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        '同一路口出现两位收件人，左右切道二选一：',
+        dl.cx,
+        my + dl.s(57),
+        mw - dl.s(26)
+      );
+
+      // Two clean side-by-side recipient cards showing actual left & right doors
+      const cardGap = dl.s(8);
+      const cardW = (mw - dl.s(28) - cardGap) * 0.5;
+      const cardH = dl.s(62);
+      const cardY = my + dl.s(71);
+      const leftSide = gateInfo?.left;
+      const rightSide = gateInfo?.right;
+
+      const drawRecipientCard = (
+        cxBox: number,
+        sideTitle: string,
+        sideData: GateBannerSide | null | undefined,
+        bg: string,
+        border: string,
+        titleCol: string
+      ) => {
+        ctx.fillStyle = bg;
+        ctx.strokeStyle = border;
+        ctx.lineWidth = dl.lw(1.8);
+        ctx.beginPath();
+        ctx.roundRect(cxBox, cardY, cardW, cardH, dl.s(12));
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = titleCol;
+        ctx.font = `900 ${dl.font(10.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const who = sideData ? `${sideTitle} · ${sideData.customerName}` : `${sideTitle} · 收件人`;
+        ResourceManager.drawText(ctx, who, cxBox + cardW * 0.5, cardY + dl.s(16), cardW - dl.s(10));
+        ctx.fillStyle = INK;
+        ctx.font = `bold ${dl.font(10.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const detail = sideData ? `送「${sideData.parcelName}」` : '送出对应包裹';
+        ResourceManager.drawText(ctx, detail, cxBox + cardW * 0.5, cardY + dl.s(34), cardW - dl.s(10));
+        ctx.fillStyle = '#15803D';
+        ctx.font = `900 ${dl.font(10, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, sideData ? `运费 ¥${sideData.reward}` : '立即结算运费', cxBox + cardW * 0.5, cardY + dl.s(50), cardW - dl.s(10));
+      };
+
+      drawRecipientCard(mx + dl.s(14), '⬅ 左道门', leftSide, '#F0F9FF', '#0284C7', '#0369A1');
+      drawRecipientCard(mx + dl.s(14) + cardW + cardGap, '右道门 ➡', rightSide, '#FFFBEB', '#D97706', '#B45309');
+
+      // Choice & consequence explanation inset box (all 4 lines fit comfortably inside)
+      const expY = cardY + cardH + dl.s(9);
+      const expH = continueRect.y - expY - dl.s(10);
+      ctx.fillStyle = '#FFF8E7';
+      ctx.strokeStyle = '#D9C3A3';
+      ctx.lineWidth = dl.lw(1.5);
+      ctx.beginPath();
+      ctx.roundRect(mx + dl.s(14), expY, mw - dl.s(28), expH, dl.s(12));
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#92400E';
+      ctx.font = `bold ${dl.font(10.5, 8.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '选择结果：', mx + dl.s(24), expY + dl.s(14), mw - dl.s(48));
+
+      ctx.fillStyle = INK;
+      ctx.font = `${dl.font(9.8, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        '• 左右滑切入一侧，立刻送达该单并赚取运费',
+        mx + dl.s(24),
+        expY + dl.s(33),
+        mw - dl.s(48)
+      );
+      ResourceManager.drawText(
+        ctx,
+        '• 另一扇门包裹延后到下一波（走中间可双门跳过）',
+        mx + dl.s(24),
+        expY + dl.s(51),
+        mw - dl.s(48)
+      );
+      ctx.fillStyle = '#B45309';
+      ctx.font = `bold ${dl.font(9.6, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        '💡 优先选塔顶可卸、快超时或运费更高的那侧！',
+        mx + dl.s(24),
+        expY + dl.s(71),
+        mw - dl.s(48)
+      );
+
+      ResourceManager.drawCandyButton(
+        ctx,
+        continueRect.x,
+        continueRect.y,
+        continueRect.w,
+        continueRect.h,
+        '继续',
+        'green',
+        dl.font(14, 11.5),
+        false
+      );
+      ctx.restore();
+    }
+
+    // Lv.6 Crowd + Horn Guide Spotlight Modal (pauses before hitting the crowd, prompts one tap on Horn)
+    if (this.lv6HornGuide?.stage === 'prompt_horn') {
+      const hg = this.lv6HornGuide;
+      ctx.save();
+      ctx.fillStyle = 'rgba(20, 12, 8, 0.45)';
+      ctx.fillRect(0, 0, dl.w, dl.h);
+
+      // Spotlight ring & re-drawn Horn button above the dim layer
+      const pulse = platform.getReducedMotion() ? 0 : Math.sin(hg.pulseTime * 7);
+      const ringR = dl.hornR + dl.s(8) + pulse * dl.s(4);
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = dl.lw(3.5);
+      ctx.beginPath();
+      ctx.arc(dl.hornCx, dl.hornCy, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      drawRoundBtn(dl.hornCx, dl.hornCy, dl.hornR, '喇叭', '', '#F59E0B', false);
+
+      // Animated downward pointer arrow pointing directly at the Horn button
+      const bounce = platform.getReducedMotion() ? 0 : Math.sin(hg.pulseTime * 8) * dl.s(5);
+      const tipX = dl.hornCx;
+      const tipY = dl.hornCy - dl.hornR - dl.s(12) + bounce;
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = dl.lw(2.2);
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX - dl.s(10), tipY - dl.s(14));
+      ctx.lineTo(tipX - dl.s(4), tipY - dl.s(14));
+      ctx.lineTo(tipX - dl.s(4), tipY - dl.s(26));
+      ctx.lineTo(tipX + dl.s(4), tipY - dl.s(26));
+      ctx.lineTo(tipX + dl.s(4), tipY - dl.s(14));
+      ctx.lineTo(tipX + dl.s(10), tipY - dl.s(14));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Guide card sitting cleanly in mid-lower view so the crowd ahead on the road stays visible above
+      const cw = Math.min(dl.stageWidth - dl.s(30), dl.s(288));
+      const ch = dl.s(126);
+      const cxCard = Math.min(
+        dl.stageRight - dl.s(14) - cw,
+        Math.max(dl.stageLeft + dl.s(14), dl.hornCx - cw * 0.56)
+      );
+      const cyCard = Math.max(dl.topPad + dl.s(250), tipY - dl.s(30) - ch);
+      ResourceManager.drawCreamPanel(ctx, cxCard, cyCard, cw, ch, dl.s(16));
+
+      const hdrH = dl.s(32);
+      spriteManager.drawCelPanel(
+        ctx,
+        cxCard + dl.s(10),
+        cyCard + dl.s(10),
+        cw - dl.s(20),
+        hdrH,
+        dl.s(10),
+        '#FEF3C7',
+        '#FDE68A',
+        dl.lw(1.8)
+      );
+      ctx.fillStyle = '#78350F';
+      ctx.font = `900 ${dl.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '🔊 新增操作 · 鸣笛开路', cxCard + cw * 0.5, cyCard + dl.s(10) + hdrH * 0.5, cw - dl.s(28));
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = INK;
+      ctx.font = `bold ${dl.font(11.2, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '前方出现人群挡道，直接撞上会摔车扣时！', cxCard + dl.s(14), cyCard + dl.s(57), cw - dl.s(28));
+
+      ctx.fillStyle = '#5C3A21';
+      ctx.font = `${dl.font(10.4, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '作用：鸣笛瞬间驱散前方行人/小狗并赚取绩效', cxCard + dl.s(14), cyCard + dl.s(78), cw - dl.s(28));
+
+      ctx.fillStyle = '#B45309';
+      ctx.font = `bold ${dl.font(10.5, 8.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '⚡ 点击下方黄色【喇叭】按钮试试开路', cxCard + dl.s(14), cyCard + dl.s(102), cw - dl.s(28));
       ctx.restore();
     }
 
@@ -30811,7 +31795,7 @@ export class GameCore {
     ctx.fillStyle = this.runNoCoinReplay ? '#8C6239' : '#6B4226';
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
     const coinText = this.runNoCoinReplay
-      ? '已通关复玩 · 不转化金币'
+      ? `金币 +${displayCoins}`
       : this.runFirstClearCoins > 0
         ? `金币 +${displayCoins} (含首通+${this.runFirstClearCoins})`
         : this.isNewTowerRecord
@@ -31156,6 +32140,54 @@ export class GameCore {
         ctx.font = `${Math.max(8, Math.min(sm.font(9.5, 7.5), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ResourceManager.drawText(ctx, namesLine, sm.cx, badgeY + badgeH * 0.72, badgeMaxW);
       }
+    } else if (this.runNoCoinReplay) {
+      const badgeH = Math.max(18, sm.s(26));
+      const badgeY = barY - badgeH - sm.s(8);
+      rowsBottomLimit = badgeY - sm.s(8);
+      ctx.fillStyle = '#FEF3C7';
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = sm.lw(1.4);
+      ctx.beginPath();
+      ctx.roundRect(rx + sm.s(18), badgeY, rw - sm.s(36), badgeH, sm.s(8));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#92400E';
+      ctx.font = `bold ${Math.max(8, Math.min(sm.font(10, 8), 10 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const replayHint =
+        this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL
+          ? '已通关 · 攒金币请前往主页【每日挑战 / 玩法】'
+          : '已通关 · 继续推进新关卡';
+      ResourceManager.drawText(ctx, replayHint, sm.cx, badgeY + badgeH * 0.52, badgeMaxW);
+    } else if (
+      !this.levelPassed &&
+      levelCfg.level >= 5 &&
+      !this.isFestivalChallenge &&
+      !this.challengeMode &&
+      !this.activeSpecialQuestNeighborId
+    ) {
+      const badgeH = Math.max(18, sm.s(26));
+      const badgeY = barY - badgeH - sm.s(8);
+      rowsBottomLimit = badgeY - sm.s(8);
+      ctx.fillStyle = '#FFF7ED';
+      ctx.strokeStyle = '#EA580C';
+      ctx.lineWidth = sm.lw(1.4);
+      ctx.beginPath();
+      ctx.roundRect(rx + sm.s(18), badgeY, rw - sm.s(36), badgeH, sm.s(8));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#9A3412';
+      ctx.font = `bold ${Math.max(8, Math.min(sm.font(10, 8), 10 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const failHint =
+        this.maxUnlockedLevel >= MODES_UNLOCK_LEVEL
+          ? '💡 缺币升级？去主页【每日挑战 / 玩法】攒金币'
+          : this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL
+            ? '💡 缺金币？可先去每日挑战赚外快再冲'
+            : '💡 调整塔顶顺位重装，升级货架更稳';
+      ResourceManager.drawText(ctx, failHint, sm.cx, badgeY + badgeH * 0.52, badgeMaxW);
     } else if (
       this.levelPassed &&
       !this.runNoCoinReplay &&
@@ -31174,17 +32206,30 @@ export class GameCore {
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#92400E';
-      ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11, 8.5), 11 * ky))}px sans-serif`;
+      ctx.font = `bold ${Math.max(8, Math.min(sm.font(10.5, 8.2), 10.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       const unlockBadgeText =
-        levelCfg.level <= 3
-          ? `🔓 已解锁第 ${levelCfg.level + 1} 关`
-          : `🔓 已解锁第 ${levelCfg.level + 1} 关 · 挑战升级`;
+        levelCfg.level === 1
+          ? `🎁 街坊预支启动金 +${STARTER_PACK_COINS} 币 · 攒够 160 币可升加高货架`
+          : levelCfg.level === 3
+            ? '🔓 第 4 关货架扩至 5 格 · 通关后开放车库预览'
+            : levelCfg.level <= 2
+              ? `🔓 已解锁第 ${levelCfg.level + 1} 关`
+              : levelCfg.level === 4
+                ? '🔓 解锁第 5 关 · 主页开放【车库升级】预览'
+                : levelCfg.level === 5
+                  ? '🔓 解锁【车库购买】与【街坊图鉴】'
+                  : levelCfg.level === 7
+                    ? '🔓 解锁【每日挑战】与【今日单王】'
+                    : levelCfg.level === 9
+                      ? '🔓 解锁【玩法中心】· 新手街区毕业'
+                      : `🔓 已解锁第 ${levelCfg.level + 1} 关 · 挑战升级`;
       ResourceManager.drawText(
         ctx,
         unlockBadgeText,
         sm.cx,
-        badgeY + badgeH * 0.64,
+        badgeY + badgeH * 0.52,
         badgeMaxW
       );
     }
@@ -31327,6 +32372,7 @@ export class GameCore {
     );
     if (
       this.levelPassed &&
+      this.isGarageBuyUnlocked() &&
       this.unlockedBoxes.length <= 1 &&
       this.unlockedVehicles.length <= 1 &&
       this.unlockedAccessories.length <= 1 &&
@@ -32219,8 +33265,11 @@ export class GameCore {
     ctx.stroke();
     ctx.fillStyle = '#6B4226';
     ctx.font = `bold ${gl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, 
-      `当前: ${activeVehicle.name} · ${activeBox.cols}×${activeBox.rows}格 · ${this.getCurrentSkinName()}`,
+    ResourceManager.drawText(
+      ctx,
+      this.isGarageBuyUnlocked()
+        ? `当前: ${activeVehicle.name} · ${activeBox.cols}×${activeBox.rows}格 · ${this.getCurrentSkinName()}`
+        : `预览模式 · 通关第 5 关解锁购买（当前 ${activeBox.cols}×${activeBox.rows}格）`,
       tX + gl.s(17),
       tY + gl.s(49),
       infoW - gl.s(14)
@@ -32249,6 +33298,11 @@ export class GameCore {
     ctx.textAlign = 'left';
     ResourceManager.drawText(ctx, stampTxt, stampGx + stampR * 2 + gl.s(4), stampCy, stampMaxTw);
 
+    if (!this.isGarageTabUnlocked(this.garageTab)) {
+      this.garageTab = 'box';
+      this.garagePage = 0;
+    }
+
     const tabs: { key: GarageTab; label: string; tag: string }[] = [
       { key: 'box', label: '货箱', tag: 'BOX' },
       { key: 'tower', label: '货塔', tag: 'RACK' },
@@ -32258,21 +33312,28 @@ export class GameCore {
     ];
     tabs.forEach((t, i) => {
       const tx = gl.tabStartX + i * (gl.tabW + gl.tabGap);
-      const active = this.garageTab === t.key;
+      const tabUnlocked = this.isGarageTabUnlocked(t.key);
+      const active = tabUnlocked && this.garageTab === t.key;
+      const headerCol = !tabUnlocked ? '#94A3B8' : active ? '#FF6B1A' : '#D6C7AE';
       this.hudManager.drawLogisticsTicket(
         ctx,
         tx,
         gl.tabY,
         gl.tabW,
         gl.tabH,
-        active ? '#FF6B1A' : '#D6C7AE',
+        headerCol,
         gl.s(9)
       );
       if (active) {
         ctx.fillStyle = '#FEF3C7';
         ctx.fillRect(tx + gl.s(2), gl.tabY + gl.s(12), gl.tabW - gl.s(4), gl.tabH - gl.s(16));
+      } else if (!tabUnlocked) {
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.18)';
+        ctx.beginPath();
+        ctx.roundRect(tx + gl.s(2), gl.tabY + gl.s(12), gl.tabW - gl.s(4), gl.tabH - gl.s(15), gl.s(4));
+        ctx.fill();
       }
-      ctx.fillStyle = active ? '#FFFDF5' : '#57534E';
+      ctx.fillStyle = active ? '#FFFDF5' : !tabUnlocked ? '#F8FAFC' : '#57534E';
       ctx.font = `bold ${gl.font(6, 5)}px sans-serif`;
       ctx.textAlign = 'left';
       ResourceManager.drawText(ctx, t.tag, tx + gl.s(3), gl.tabY + gl.s(5.5), Math.max(gl.s(16), gl.tabW - gl.s(22)));
@@ -32284,10 +33345,29 @@ export class GameCore {
         active ? 'rgba(255, 253, 245, 0.9)' : 'rgba(87, 83, 78, 0.55)'
       );
 
-      ctx.fillStyle = active ? INK : '#6B4F35';
-      ctx.font = `bold ${gl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ResourceManager.drawText(ctx, t.label, tx + gl.tabW * 0.5, gl.tabY + gl.s(24), gl.tabW - gl.s(6));
+      if (!tabUnlocked) {
+        ctx.font = `bold ${gl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        const lockR = gl.s(5.2);
+        const labelW = ctx.measureText(t.label).width;
+        const totalW = lockR * 2 + gl.s(2.5) + labelW;
+        const startX = tx + (gl.tabW - totalW) * 0.5;
+        const rowCy = gl.tabY + gl.s(24);
+        ResourceManager.drawIcon(ctx, 'lock', startX + lockR, rowCy - gl.s(0.5), lockR);
+        ctx.fillStyle = '#64748B';
+        ctx.textAlign = 'left';
+        ResourceManager.drawText(
+          ctx,
+          t.label,
+          startX + lockR * 2 + gl.s(2.5),
+          rowCy,
+          gl.tabW - lockR * 2 - gl.s(6)
+        );
+      } else {
+        ctx.fillStyle = active ? INK : '#6B4F35';
+        ctx.font = `bold ${gl.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ResourceManager.drawText(ctx, t.label, tx + gl.tabW * 0.5, gl.tabY + gl.s(24), gl.tabW - gl.s(6));
+      }
     });
 
     interface GarageTicketItem {
@@ -32458,6 +33538,7 @@ export class GameCore {
     const pageCount = Math.max(1, Math.ceil(items.length / 4));
     this.garagePage = Math.max(0, Math.min(this.garagePage, pageCount - 1));
     const pageItems = items.slice(this.garagePage * 4, this.garagePage * 4 + 4);
+    let b1UpgradeBtnRect: { x: number; y: number; w: number; h: number; price: number } | null = null;
     pageItems.forEach((item, idx) => {
       const absoluteIdx = this.garagePage * 4 + idx;
       const iy = gl.listTop + idx * gl.cardStride;
@@ -32465,6 +33546,7 @@ export class GameCore {
       const cardW = gl.cardW;
       const cardH = gl.cardH;
       const affordable = this.coins >= item.price;
+      const buyLockedPreview = !this.isGarageBuyUnlocked() && !item.unlocked && item.price > 0;
       const festivalLocked = !!item.festivalId && !item.unlocked;
       const streakLocked = !!item.streakLocked;
       const citySeasonLocked = !!item.citySeasonLocked;
@@ -32474,7 +33556,7 @@ export class GameCore {
         ? '#16A34A'
         : item.unlocked
         ? '#FACC15'
-        : specialLocked
+        : specialLocked || buyLockedPreview
         ? '#94A3B8'
         : affordable
         ? '#FF6B1A'
@@ -32669,13 +33751,17 @@ export class GameCore {
         ? '#DCFCE7'
         : item.unlocked
         ? '#FEF9C3'
-        : specialLocked
+        : specialLocked || buyLockedPreview
         ? '#E5E7EB'
         : affordable
         ? '#FACC15'
         : '#E5E7EB';
       const stampBorder = item.equipped ? '#15803D' : INK;
-      const stampMainColor = item.equipped ? '#15803D' : affordable || item.unlocked ? INK : '#6B7280';
+      const stampMainColor = item.equipped
+        ? '#15803D'
+        : (!buyLockedPreview && affordable) || item.unlocked
+          ? INK
+          : '#6B7280';
 
       ctx.fillStyle = 'rgba(35, 24, 17, 0.22)';
       ctx.beginPath();
@@ -32716,6 +33802,8 @@ export class GameCore {
         ? '连续签到 7 天'
         : festivalLocked
         ? item.requirementText ?? `${item.festivalName ?? '节日活动'}`
+        : buyLockedPreview
+        ? '过5关解锁'
         : affordable
         ? '点击改装'
         : '金币不足';
@@ -32739,7 +33827,95 @@ export class GameCore {
       ctx.font = `bold ${gl.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ResourceManager.drawText(ctx, subLabel, stampX + stampWdt * 0.5, stampY + stampHgt * 0.74, stampWdt - gl.s(6));
+
+      if (this.garageTab === 'box' && item.id === 'b1' && !item.unlocked) {
+        b1UpgradeBtnRect = { x: stampX, y: stampY, w: stampWdt, h: stampHgt, price: item.price };
+      }
     });
+
+    // Lv.5 clear guide: spotlight b1 ("加高货架") upgrade button with a speech bubble
+    if (
+      b1UpgradeBtnRect &&
+      this.isGarageBuyUnlocked() &&
+      !this.hasUpgradedTallRack()
+    ) {
+      const r: { x: number; y: number; w: number; h: number; price: number } = b1UpgradeBtnRect;
+      const targetCx = r.x + r.w * 0.5;
+      const targetCy = r.y + r.h * 0.5;
+      this.renderTutorialTarget(ctx, { x: targetCx, y: targetCy, w: r.w, h: r.h });
+
+      const bob = platform.getReducedMotion() ? 0 : Math.sin(this.visualTime * 4.5) * gl.s(2.5);
+      const bw = Math.min(gl.stageWidth - gl.s(28), gl.s(254));
+      const bh = gl.s(46);
+      const bx = Math.min(
+        gl.stageRight - gl.s(14) - bw,
+        Math.max(gl.stageLeft + gl.s(14), targetCx - bw * 0.78)
+      );
+      const by = Math.max(gl.tabY + gl.tabH + gl.s(8), r.y - bh - gl.s(14) + bob);
+      const tipX = Math.max(bx + gl.s(18), Math.min(bx + bw - gl.s(18), targetCx));
+      const tipY = r.y - gl.s(4) + bob * 0.35;
+      const radius = gl.s(12);
+
+      ctx.save();
+      // Drop shadow
+      ctx.fillStyle = 'rgba(35, 24, 17, 0.25)';
+      ctx.beginPath();
+      ctx.roundRect(bx + gl.s(2), by + gl.s(3), bw, bh, radius);
+      ctx.fill();
+
+      // Bubble body + pointer tail
+      ctx.fillStyle = '#FFFBEB';
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = gl.lw(2.2);
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, radius);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(tipX - gl.s(7), by + bh - gl.lw(1.5));
+      ctx.lineTo(tipX, tipY);
+      ctx.lineTo(tipX + gl.s(7), by + bh - gl.lw(1.5));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Seamless bridge over bubble bottom border inside tail
+      ctx.beginPath();
+      ctx.moveTo(tipX - gl.s(6), by + bh - gl.lw(1.5));
+      ctx.lineTo(tipX + gl.s(6), by + bh - gl.lw(1.5));
+      ctx.strokeStyle = '#FFFBEB';
+      ctx.lineWidth = gl.lw(3);
+      ctx.stroke();
+
+      // Left icon badge
+      const badgeCx = bx + gl.s(20);
+      const badgeCy = by + bh * 0.5;
+      ctx.fillStyle = '#D97706';
+      ctx.beginPath();
+      ctx.arc(badgeCx, badgeCy, gl.s(11), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `${gl.font(11.5, 9.5)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '👆', badgeCx, badgeCy + gl.s(0.5));
+
+      const canAffordB1 = this.coins >= r.price;
+      const titleTxt = canAffordB1
+        ? '点击「点击改装」升级加高货架'
+        : `攒够 ${r.price} 金币后点此改装加高货架`;
+      const subTxt = '升至 6 格容积，并开启其余全部车库页签';
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#92400E';
+      ctx.font = `900 ${gl.font(11, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, titleTxt, bx + gl.s(37), by + gl.s(16), bw - gl.s(46));
+
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `bold ${gl.font(9.5, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, subTxt, bx + gl.s(37), by + gl.s(33), bw - gl.s(46));
+      ctx.restore();
+    }
 
     if (pageCount > 1) {
       ResourceManager.drawCandyButton(ctx, gl.pagerPrevRect.x, gl.pagerPrevRect.y, gl.pagerPrevRect.w, gl.pagerPrevRect.h, '‹ 上一页', 'cream', gl.font(11, 9), false);
@@ -34713,7 +35889,7 @@ export class GameCore {
 
     // 2. Daily challenge card (老街限时 5 单)
     const cr = ch.cardRect;
-    const modesUnlocked = this.maxUnlockedLevel >= 5;
+    const modesUnlocked = this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL;
     ResourceManager.drawCreamPanel(ctx, cr.x, cr.y, cr.w, cr.h, ch.s(13));
     if (modesUnlocked && !ds.challengeDone) {
       drawCardRedDot(cr.x + cr.w - ch.s(6), cr.y + ch.s(6));
@@ -34769,7 +35945,7 @@ export class GameCore {
       cta.y,
       cta.w,
       cta.h,
-      !modesUnlocked ? '通过第 4 关解锁' : ds.challengeDone ? '今日已完成' : '开始每日挑战 · 120秒',
+      !modesUnlocked ? '通过第 7 关解锁' : ds.challengeDone ? '今日已完成' : '开始每日挑战 · 120秒',
       !modesUnlocked || ds.challengeDone ? 'cream' : 'gold',
       ch.font(12, 10),
       false
@@ -35024,8 +36200,8 @@ export class GameCore {
       y >= ch.ctaRect.y &&
       y <= ch.ctaRect.y + ch.ctaRect.h
     ) {
-      if (this.maxUnlockedLevel < 5) {
-        this.showNotice('通过第 4 关解锁每日挑战');
+      if (this.maxUnlockedLevel < DAILY_UNLOCK_LEVEL) {
+        this.showNotice('通过第 7 关解锁每日挑战');
         return;
       }
       if (dailySystem.snapshot.challengeDone) {

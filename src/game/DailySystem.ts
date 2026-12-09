@@ -107,6 +107,11 @@ class DailySystem {
   private state: DailyState = EMPTY_STATE();
   private loaded = false;
 
+  public reset(): void {
+    this.state = EMPTY_STATE();
+    this.loaded = false;
+  }
+
   private ensureLoaded(): void {
     if (this.loaded) return;
     this.loaded = true;

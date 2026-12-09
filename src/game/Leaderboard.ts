@@ -182,7 +182,7 @@ class LeaderboardService {
     if (!this.apiUrl) {
       this.festivalStatus = 'offline';
       this.festivalEntries = [];
-      this.festivalLastError = '排行榜服务未配置';
+      this.festivalLastError = '本地节日战绩榜 · 实时记录个人最佳';
       return;
     }
     this.festivalStatus = 'loading';
@@ -200,7 +200,7 @@ class LeaderboardService {
     } else {
       this.festivalEntries = this.readFestivalCache(id);
       this.festivalStatus = 'offline';
-      this.festivalLastError = '节日榜连接失败，显示本地缓存';
+      this.festivalLastError = '当前为本地节日榜 · 记录实时保存';
     }
   }
 
@@ -261,7 +261,7 @@ class LeaderboardService {
     } else {
       this.entries = this.readCache(tab);
       this.status = 'offline';
-      this.lastError = '无法连接排行榜，已显示本地缓存/练习榜';
+      this.lastError = '当前为本地战绩榜 · 随时刷新个人新高';
     }
   }
 
@@ -365,7 +365,7 @@ class LeaderboardService {
     if (!this.apiUrl) {
       this.challengeStatuses[mode] = 'offline';
       this.challengeBoards[mode] = [];
-      this.challengeLastError = '排行榜服务未配置';
+      this.challengeLastError = '本地挑战战绩榜 · 实时记录个人最佳';
       return;
     }
     this.challengeStatuses[mode] = 'loading';
@@ -383,7 +383,7 @@ class LeaderboardService {
     } else {
       this.challengeStatuses[mode] = 'offline';
       this.challengeBoards[mode] = [];
-      this.challengeLastError = '挑战榜连接失败';
+      this.challengeLastError = '当前为本地挑战榜 · 记录实时保存';
     }
   }
 

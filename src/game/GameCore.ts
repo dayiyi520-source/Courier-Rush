@@ -10245,14 +10245,14 @@ export class GameCore {
       levelCfg.level === 5
         ? 44
         : levelCfg.level === 6
-          ? 41
+          ? 43
           : levelCfg.level === 7
-            ? 39
+            ? 42
             : levelCfg.level === 8
-              ? 37
+              ? 41
               : levelCfg.level === 9
-                ? 35
-                : Math.round(cfg.baseTime * 0.7);
+                ? 40
+                : 36 + Math.max(0, levelCfg.goalDeliveries - 3) * 5;
     const startingTime = this.isFestivalChallenge
       ? 105
       : this.activeSpecialQuestNeighborId
@@ -34652,8 +34652,8 @@ export class GameCore {
   }
 
   /**
-   * Procedural WeChat Mini-Program Sunburst Code (太阳码) rendered purely on Canvas.
-   * Zero DOM / image dependencies, crisp at any resolution.
+   * Official WeChat Mini-Program Sun Code (太阳码) preloaded via ResourceManager / PlatformAdapter.
+   * Renders the real scannable QR code cropped cleanly onto a white quiet-zone disc.
    */
   private drawWeChatMiniProgramCode(
     ctx: CanvasRenderingContext2D,
@@ -34664,95 +34664,32 @@ export class GameCore {
     ctx.save();
     ctx.translate(cx, cy);
 
-    // Outer white badge disc
+    // Outer white badge disc with clean quiet zone for reliable long-press scanning
     ctx.fillStyle = '#FFFFFF';
     ctx.strokeStyle = '#D6C2A3';
-    ctx.lineWidth = Math.max(1, r * 0.045);
+    ctx.lineWidth = Math.max(1, r * 0.04);
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Outer sunburst radial rays (36 deterministic capsules around perimeter)
-    const rayCount = 36;
-    const outerR = r * 0.89;
-    const innerR = r * 0.71;
-    const rayWidth = Math.max(1.2, r * 0.055);
-    ctx.lineCap = 'round';
-    for (let i = 0; i < rayCount; i++) {
-      const ang = (i / rayCount) * Math.PI * 2 - Math.PI * 0.5;
-      const hash = ((i * 17 + 7) % 11) / 11;
-      const segStart = innerR + (hash > 0.68 ? r * 0.05 : 0);
-      const segEnd = outerR - (hash < 0.25 ? r * 0.05 : 0);
-      ctx.strokeStyle = i % 6 === 0 ? '#07C160' : '#1F2937';
-      ctx.lineWidth = rayWidth;
+    const qrImg = ResourceManager.getMpQrCodeImage();
+    if (qrImg) {
+      const innerR = r * 0.95;
+      ctx.save();
       ctx.beginPath();
-      ctx.moveTo(Math.cos(ang) * segStart, Math.sin(ang) * segStart);
-      ctx.lineTo(Math.cos(ang) * segEnd, Math.sin(ang) * segEnd);
-      ctx.stroke();
+      ctx.arc(0, 0, innerR, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(qrImg, -innerR, -innerR, innerR * 2, innerR * 2);
+      ctx.restore();
+    } else {
+      // Minimal loading placeholder (never draws a fake unscannable code)
+      ctx.fillStyle = '#9A7856';
+      ctx.font = `bold ${Math.max(8, Math.round(r * 0.26))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '小程序码', 0, 0, r * 1.6);
     }
-
-    // Middle concentric data arcs
-    ctx.lineWidth = Math.max(1.1, r * 0.05);
-    const ringRadii = [r * 0.61, r * 0.5];
-    for (let ring = 0; ring < ringRadii.length; ring++) {
-      const rr = ringRadii[ring];
-      const segs = 10 + ring * 2;
-      for (let s = 0; s < segs; s++) {
-        if ((s + ring) % 3 === 0) continue;
-        const a0 = (s / segs) * Math.PI * 2 + ring * 0.22;
-        const a1 = a0 + (Math.PI * 2) / segs * 0.58;
-        ctx.strokeStyle = (s + ring) % 4 === 1 ? '#07C160' : '#1F2937';
-        ctx.beginPath();
-        ctx.arc(0, 0, rr, a0, a1);
-        ctx.stroke();
-      }
-    }
-
-    // 3 classic circular finder eyes (top-left, top-right, bottom-left)
-    const eyeDist = r * 0.43;
-    const eyeAngles = [-Math.PI * 0.75, -Math.PI * 0.25, Math.PI * 0.75];
-    for (let e = 0; e < eyeAngles.length; e++) {
-      const ex = Math.cos(eyeAngles[e]) * eyeDist;
-      const ey = Math.sin(eyeAngles[e]) * eyeDist;
-      const er = r * 0.13;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(ex, ey, er * 1.15, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#1F2937';
-      ctx.lineWidth = Math.max(1, r * 0.042);
-      ctx.beginPath();
-      ctx.arc(ex, ey, er, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = '#07C160';
-      ctx.beginPath();
-      ctx.arc(ex, ey, er * 0.48, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Center Courier Rush parcel emblem
-    const coreR = r * 0.31;
-    ctx.fillStyle = '#FFF9EC';
-    ctx.strokeStyle = '#D97706';
-    ctx.lineWidth = Math.max(1, r * 0.045);
-    ctx.beginPath();
-    ctx.arc(0, 0, coreR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    const bw = coreR * 0.92;
-    const bh = coreR * 0.78;
-    ctx.fillStyle = '#F59E0B';
-    ctx.strokeStyle = '#78350F';
-    ctx.lineWidth = Math.max(0.8, r * 0.03);
-    ctx.beginPath();
-    ctx.roundRect(-bw * 0.5, -bh * 0.45, bw, bh, Math.max(1.5, r * 0.06));
-    ctx.fill();
-    ctx.stroke();
-    // Tape stripe across mini parcel
-    ctx.fillStyle = '#FEF3C7';
-    ctx.fillRect(-bw * 0.16, -bh * 0.45, bw * 0.32, bh * 0.45);
 
     ctx.restore();
   }
@@ -35105,7 +35042,7 @@ export class GameCore {
 
     ctx.fillStyle = '#B45309';
     ctx.font = `${Math.max(7.5, rp.font(8.5, 7.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, '微信搜一搜「老街速递」即玩', posterX + padX, footY + 60 * u, ctaW);
+    ResourceManager.drawText(ctx, '微信搜一搜「这单真装不下了」即玩', posterX + padX, footY + 60 * u, ctaW);
 
     // Small tag pill (showcases earned festival badge / tier when available)
     let showcaseTag = '单手开电驴 · 极限叠高高';
@@ -38731,7 +38668,7 @@ export class GameCore {
       ? endlessPct.total >= 20 && endlessPct.percentile !== null
         ? `全服超过 ${endlessPct.percentile}% 的骑手`
         : '新榜期 · 跑一局就能留下名字'
-      : '全服榜未连接 · 本地记录实时保存';
+      : '本地战绩实时保存 · 随时刷新个人新高';
     ctx.fillStyle = '#B45309';
     ctx.font = `bold ${fl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(ctx, endlessPctLine, xr.x + fl.s(14), xr.y + metaOff, xr.w - fl.s(28));

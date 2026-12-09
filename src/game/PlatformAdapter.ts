@@ -81,6 +81,8 @@ export class PlatformAdapter {
   private gameClubOpenlink: string = '';
   private gameClubRect = { left: -9999, top: -9999, width: 40, height: 40 };
   private gameClubRectApplied = { left: -9999, top: -9999, width: 40, height: 40 };
+  private rewardedAdCache: Record<string, any> = {};
+  private activeRewardedAdCleanup: (() => void) | null = null;
 
   private hideListeners: (() => void)[] = [];
   private showListeners: (() => void)[] = [];
@@ -448,6 +450,28 @@ export class PlatformAdapter {
     return { canvas: offscreen, ctx, width, height };
   }
 
+  /**
+   * Cross-platform image preloader (WX.createImage on WeChat Mini Game, Image on Web).
+   * Keeps ResourceManager & GameCore 100% free of DOM APIs.
+   */
+  public loadImage(src: string, onLoad?: (img: HTMLImageElement) => void): HTMLImageElement | null {
+    try {
+      const img: any = this.isWxGame && WX?.createImage ? WX.createImage() : new Image();
+      if (!img) return null;
+      img.onload = () => {
+        onLoad?.(img as HTMLImageElement);
+      };
+      img.onerror = () => {
+        // Gracefully ignore missing optional image assets
+      };
+      const cleanPath = src.replace(/^\/+/, '');
+      img.src = this.isWxGame ? cleanPath : `/${cleanPath}`;
+      return img as HTMLImageElement;
+    } catch {
+      return null;
+    }
+  }
+
   public requestFrame(callback: (time: number) => void): number {
     if (this.isWxGame) {
       if (typeof requestAnimationFrame === 'function') return requestAnimationFrame(callback);
@@ -626,18 +650,18 @@ export class PlatformAdapter {
   ): void {
     if (this.isWxGame && WX?.canvasToTempFilePath) {
       try {
-        const canvas = this.getCanvas();
-        if (canvas) {
-          const scaleX = canvas.width / Math.max(1, this.logicalWidth);
-          const scaleY = canvas.height / Math.max(1, this.logicalHeight);
-          const sx = Math.max(0, Math.min(canvas.width - 1, Math.round(rect.x * scaleX)));
-          const sy = Math.max(0, Math.min(canvas.height - 1, Math.round(rect.y * scaleY)));
-          const sw = Math.max(1, Math.min(canvas.width - sx, Math.round(rect.w * scaleX)));
-          const sh = Math.max(1, Math.min(canvas.height - sy, Math.round(rect.h * scaleY)));
+        const rawCanvas = this.canvas;
+        if (rawCanvas) {
+          const scaleX = rawCanvas.width / Math.max(1, this.logicalWidth);
+          const scaleY = rawCanvas.height / Math.max(1, this.logicalHeight);
+          const sx = Math.max(0, Math.min(rawCanvas.width - 1, Math.round(rect.x * scaleX)));
+          const sy = Math.max(0, Math.min(rawCanvas.height - 1, Math.round(rect.y * scaleY)));
+          const sw = Math.max(1, Math.min(rawCanvas.width - sx, Math.round(rect.w * scaleX)));
+          const sh = Math.max(1, Math.min(rawCanvas.height - sy, Math.round(rect.h * scaleY)));
           const destWidth = targetSize?.w ?? 900;
           const destHeight = targetSize?.h ?? Math.max(1, Math.round((destWidth * rect.h) / Math.max(1, rect.w)));
           WX.canvasToTempFilePath({
-            canvas,
+            canvas: rawCanvas,
             x: sx,
             y: sy,
             width: sw,
@@ -660,10 +684,16 @@ export class PlatformAdapter {
   public captureCanvasToTemp(onDone: (path: string) => void): void {
     if (this.isWxGame && WX?.canvasToTempFilePath) {
       try {
-        const canvas = this.getCanvas();
-        if (canvas) {
+        const rawCanvas = this.canvas;
+        if (rawCanvas) {
           WX.canvasToTempFilePath({
-            canvas,
+            canvas: rawCanvas,
+            x: 0,
+            y: 0,
+            width: rawCanvas.width,
+            height: rawCanvas.height,
+            destWidth: rawCanvas.width,
+            destHeight: rawCanvas.height,
             success: (r: { tempFilePath: string }) => onDone(r.tempFilePath),
             fail: () => onDone(''),
           });
@@ -818,21 +848,47 @@ export class PlatformAdapter {
   }
 
   /**
-   * Rewarded video helper. The caller only grants the reward when onResult(true).
-   * Empty ad unit ids or the web build fail gracefully.
+   * Rewarded video helper. Caches the WeChat singleton per adUnitId and cleanly unbinds
+   * onError/onClose listeners on every completion to prevent listener leaks or duplicate callbacks.
    */
   public showRewardedAd(adUnitId: string, onResult: (ok: boolean) => void): void {
     if (this.isWxGame && WX?.createRewardedVideoAd && adUnitId) {
       try {
-        const ad = WX.createRewardedVideoAd({ adUnitId });
+        // Ensure any stale listener from a previous ad call is detached first.
+        this.activeRewardedAdCleanup?.();
+        this.activeRewardedAdCleanup = null;
+
+        let ad = this.rewardedAdCache[adUnitId];
+        if (!ad) {
+          ad = WX.createRewardedVideoAd({ adUnitId });
+          this.rewardedAdCache[adUnitId] = ad;
+        }
+
         let settled = false;
+        const handleError = () => finish(false);
+        const handleClose = (res: { isEnded?: boolean } | undefined) => finish(res?.isEnded === true);
+        const cleanupListeners = () => {
+          try {
+            ad?.offError?.(handleError);
+            ad?.offClose?.(handleClose);
+          } catch {
+            // Ignore cleanup errors on older base libraries
+          }
+        };
         const finish = (ok: boolean) => {
           if (settled) return;
           settled = true;
+          cleanupListeners();
+          if (this.activeRewardedAdCleanup === cleanupListeners) {
+            this.activeRewardedAdCleanup = null;
+          }
           onResult(ok);
         };
-        ad.onError?.(() => finish(false));
-        ad.onClose?.((res: { isEnded?: boolean } | undefined) => finish(res?.isEnded === true));
+
+        this.activeRewardedAdCleanup = cleanupListeners;
+        ad.onError?.(handleError);
+        ad.onClose?.(handleClose);
+
         const shown = ad.show?.();
         if (shown && typeof shown.catch === 'function') {
           shown.catch(() => {
@@ -856,7 +912,7 @@ export class PlatformAdapter {
     }, 250);
   }
 
-  /** Local analytics queue + optional wx.reportAnalytics. */
+  /** Local analytics queue + WeChat WeData (wx.reportEvent) / legacy wx.reportAnalytics. */
   private installWxErrorHook(): void {
     if (!this.isWxGame || !WX) return;
     try {
@@ -871,16 +927,26 @@ export class PlatformAdapter {
 
   public trackEvent(name: string, payload?: Record<string, unknown>): void {
     try {
-      const event = { name, ts: Date.now(), payload: payload ?? {} };
+      const safePayload = payload ?? {};
+      const event = { name, ts: Date.now(), payload: safePayload };
       const queue = this.loadData<typeof event[]>('analytics_queue', []);
       queue.push(event);
       if (queue.length > 120) queue.shift();
       this.saveData('analytics_queue', queue);
-      if (this.isWxGame && WX && typeof WX.reportAnalytics === 'function') {
-        try {
-          WX.reportAnalytics(name, payload ?? {});
-        } catch {
-          // Event ids may not be configured in the MP backend yet.
+      if (this.isWxGame && WX) {
+        if (typeof WX.reportEvent === 'function') {
+          try {
+            WX.reportEvent(name, safePayload);
+          } catch {
+            // Event ids may not be configured in WeData yet.
+          }
+        }
+        if (typeof WX.reportAnalytics === 'function') {
+          try {
+            WX.reportAnalytics(name, safePayload);
+          } catch {
+            // Event ids may not be configured in legacy MP analytics yet.
+          }
         }
       }
     } catch {

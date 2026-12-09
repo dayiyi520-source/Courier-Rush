@@ -22,6 +22,9 @@ export class ResourceManager {
   private static lobbyCache: Partial<Record<DistrictPhase, OffscreenCanvasSurface>> = {};
   private static lobbyScaleCache: number = 0;
   private static initialized: boolean = false;
+  private static mpQrCodeImage: HTMLImageElement | null = null;
+  private static mpQrCodeReady: boolean = false;
+  private static mpQrCodeRequested: boolean = false;
 
   public static getLobbySceneShift(h: number): number {
     const sf = viewportAdapter.scaleFactor;
@@ -37,6 +40,21 @@ export class ResourceManager {
     this.ensureStreetBackdrop('phase1', w, h);
     this.ensureStreetBackdrop('phase2', w, h);
     this.ensureLobbyBackdrop(w, h);
+    this.ensureMpQrCode();
+  }
+
+  private static ensureMpQrCode(): void {
+    if (this.mpQrCodeRequested) return;
+    this.mpQrCodeRequested = true;
+    this.mpQrCodeImage = platform.loadImage('mp-qrcode.png', (img) => {
+      this.mpQrCodeImage = img;
+      this.mpQrCodeReady = true;
+    });
+  }
+
+  public static getMpQrCodeImage(): HTMLImageElement | null {
+    if (!this.mpQrCodeRequested) this.ensureMpQrCode();
+    return this.mpQrCodeReady ? this.mpQrCodeImage : null;
   }
 
   private static ensureStreetBackdrop(phase: DistrictPhase, w: number, h: number): void {

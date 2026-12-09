@@ -100,8 +100,8 @@ export interface BoxUpgrade {
 export const BOX_UPGRADES: BoxUpgrade[] = [
   { id: 'b0', name: '标准货架 (2宽×5高)', sideSlots: 0, cols: 2, rows: 5, towerWidth: 2, towerHeight: 5, price: 0, desc: '标准两宽五高基础金属货架，\n底盘扎实适合练习重件打底。' },
   { id: 'b1', name: '加高货架 (2宽×6高)', sideSlots: 0, cols: 2, rows: 6, towerWidth: 2, towerHeight: 6, price: 160, desc: '货塔容积高度上限提升至六格，\n每趟可多叠一件长件或两小件。' },
-  { id: 'b2', name: '宽体货架 (3宽×6高)', sideSlots: 1, cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 520, desc: '底盘拓宽至三格并配一处侧挂，\n可外挂吉他长件大幅提升容积。' },
-  { id: 'b3', name: '单王巨无霸 (3宽×7高)', sideSlots: 1, cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 1400, desc: '三宽七高满配旗舰级载货框架，\n自带侧挂位轻松装下爆单大件。' },
+  { id: 'b2', name: '宽体货架 (3宽×6高)', sideSlots: 1, cols: 3, rows: 6, towerWidth: 3, towerHeight: 6, price: 980, desc: '底盘拓宽至三格并配一处侧挂，\n可外挂吉他长件大幅提升容积。' },
+  { id: 'b3', name: '单王巨无霸 (3宽×7高)', sideSlots: 1, cols: 3, rows: 7, towerWidth: 3, towerHeight: 7, price: 2600, desc: '三宽七高满配旗舰级载货框架，\n自带侧挂位轻松装下爆单大件。' },
 ];
 
 export type VehicleClass = 'scooter' | 'trike' | 'truck';
@@ -130,11 +130,11 @@ export interface VehicleUpgrade {
 export const VEHICLE_UPGRADES: VehicleUpgrade[] = [
   { id: 'v0', name: '老街小黄驴', speedMult: 1.0, color: '#FFE833', accentColor: '#FF6B1A', price: 0, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 1, desc: '亮黄经典电驴 · 专精【灵巧穿巷】，\n穿窄巷与极限闪避享25%绩效加赏。' },
   { id: 'v1', name: '街巷灵巧车', speedMult: 1.12, color: '#58C48B', accentColor: '#2B8356' , price: 220, frontSlots: 0, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 1, windVulnerability: 0.95, desc: '巡航极速+12% · 专精【灵巧穿巷】，\n窄巷飞驰与极限闪避享25%绩效加赏。' },
-  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 620, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.95, windVulnerability: 0.9, desc: '极速+24%配1车头挂钩 ·【灵巧穿巷】，\n外挂奶茶不占塔高，闪避穿巷加赏。' },
-  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 1500, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.92, windVulnerability: 0.85, desc: '极速+38%配1车头挂钩 ·【灵巧穿巷】，\n急送抢单王牌，穿巷闪避收益拉满。' },
-  { id: 'v4', name: '老街三轮车', speedMult: 0.9, color: '#8BAE7A', accentColor: '#4F6B43', price: 2400, frontSlots: 0, bedCapacity: 1, vehicleClass: 'trike', turnRadiusMult: 1.25, windVulnerability: 0.7, desc: '后置1加固车斗 · 专精【稳斗护航】，\n过坎颠簸免扣易碎耐久，绕行也免伤。' },
+  { id: 'v2', name: '减震外卖王', speedMult: 1.24, color: '#5CA9EB', accentColor: '#2D6BA3' , price: 1200, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.95, windVulnerability: 0.9, desc: '极速+24%配1车头挂钩 ·【灵巧穿巷】，\n外挂奶茶不占塔高，闪避穿巷加赏。' },
+  { id: 'v3', name: '闪电单王座驾', speedMult: 1.38, color: '#FF7D45', accentColor: '#B83D14' , price: 2800, frontSlots: 1, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.92, windVulnerability: 0.85, desc: '极速+38%配1车头挂钩 ·【灵巧穿巷】，\n急送抢单王牌，穿巷闪避收益拉满。' },
+  { id: 'v4', name: '老街三轮车', speedMult: 0.9, color: '#8BAE7A', accentColor: '#4F6B43', price: 4500, frontSlots: 0, bedCapacity: 1, vehicleClass: 'trike', turnRadiusMult: 1.25, windVulnerability: 0.7, desc: '后置1加固车斗 · 专精【稳斗护航】，\n过坎颠簸免扣易碎耐久，绕行也免伤。' },
   { id: 'v6', name: '十五街坊·联名款', speedMult: 1.5, color: '#F5C542', accentColor: '#B91C1C', price: 0, frontSlots: 2, bedCapacity: 0, vehicleClass: 'scooter', turnRadiusMult: 0.9, windVulnerability: 0.8, requiredFiveHearts: 15, desc: '极速×1.5配双车头挂钩 ·【灵巧穿巷】，\n全街坊联名打造传奇旗舰电驴座驾。' },
-  { id: 'v5', name: '微型小货车', speedMult: 0.82, color: '#C9A227', accentColor: '#7A5C12', price: 3600, frontSlots: 0, bedCapacity: 2, vehicleClass: 'truck', turnRadiusMult: 1.45, windVulnerability: 0.6, desc: '后置2宽敞车斗 · 专精【重装底盘】，\n自带压路碾飞轻障，大件压舱过限高。' },
+  { id: 'v5', name: '微型小货车', speedMult: 0.82, color: '#C9A227', accentColor: '#7A5C12', price: 6800, frontSlots: 0, bedCapacity: 2, vehicleClass: 'truck', turnRadiusMult: 1.45, windVulnerability: 0.6, desc: '后置2宽敞车斗 · 专精【重装底盘】，\n自带压路碾飞轻障，大件压舱过限高。' },
 ];
 
 export type MountSlotId = 'front_hook' | 'side_left' | 'side_right' | 'bed';
@@ -217,7 +217,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
     id: 's2',
     name: '夜市霓虹',
     desc: '青绿主色碰撞霓虹亮粉饰条，\n夜幕降临后就是整条街最靓的仔。',
-    price: 1200,
+    price: 2200,
     bodyColor: '#2FBF9B',
     accentColor: '#FF4FA3',
   },
@@ -225,7 +225,7 @@ export const SCOOTER_SKINS: ScooterSkin[] = [
     id: 's3',
     name: '赛博紫',
     desc: '深邃暗紫车漆搭配电光青蓝边，\n疾驰在CBD夜色中宛如流动霓虹。',
-    price: 2200,
+    price: 4200,
     bodyColor: '#6D4AFF',
     accentColor: '#22D3EE',
   },
@@ -1637,7 +1637,7 @@ export const TOWER_SKINS: TowerSkin[] = [
     id: 't2',
     name: '霓虹货塔',
     desc: '深色金属夜架环绕青粉发光带，\n夜间送单老远就能一眼认出你。',
-    price: 1500,
+    price: 2800,
     platformColor: '#2C3A4A',
     topColor: '#7DE8D6',
     accentColor: '#22D3EE',
@@ -1646,7 +1646,7 @@ export const TOWER_SKINS: TowerSkin[] = [
     id: 't3',
     name: '赛博货塔',
     desc: '紫黑合金托架配电光蓝警示边，\n高架桥上飞驰如同移动赛博灯塔。',
-    price: 2600,
+    price: 4800,
     platformColor: '#3B2A5A',
     topColor: '#B9A7FF',
     accentColor: '#22D3EE',
@@ -1708,8 +1708,8 @@ export interface AccessoryUpgrade {
 export const ACCESSORY_UPGRADES: AccessoryUpgrade[] = [
   { id: 'a0', name: '基础帆布袋', freshBonusSec: 0, fragileExtraDurability: 0, hornCooldown: 1.2, price: 0, desc: '标准耐磨帆布配送袋基础配置，\n车载喇叭鸣笛冷却时间为1.2秒。' },
   { id: 'a1', name: '冰袋保温层', freshBonusSec: 6, fragileExtraDurability: 0, hornCooldown: 1.2 , price: 150, desc: '内嵌加厚蓄冷冰袋锁住冷链温度，\n生鲜与冰饮保鲜倒计时额外+6秒。' },
-  { id: 'a2', name: '气泡防撞垫', freshBonusSec: 6, fragileExtraDurability: 1, hornCooldown: 1.0 , price: 560, desc: '生鲜保鲜+6秒且易碎品耐久+1，\n改装清脆喇叭令鸣笛冷却缩至1秒。' },
-  { id: 'a3', name: '单王全能套装', freshBonusSec: 10, fragileExtraDurability: 1, hornCooldown: 0.8 , price: 1400, desc: '生鲜保鲜+10秒且易碎品耐久+1，\n高频气动喇叭鸣笛冷却仅需0.8秒。' },
+  { id: 'a2', name: '气泡防撞垫', freshBonusSec: 6, fragileExtraDurability: 1, hornCooldown: 1.0 , price: 1050, desc: '生鲜保鲜+6秒且易碎品耐久+1，\n改装清脆喇叭令鸣笛冷却缩至1秒。' },
+  { id: 'a3', name: '单王全能套装', freshBonusSec: 10, fragileExtraDurability: 1, hornCooldown: 0.8 , price: 2600, desc: '生鲜保鲜+10秒且易碎品耐久+1，\n高频气动喇叭鸣笛冷却仅需0.8秒。' },
   {
     id: 'a4',
     name: '巅峰陀螺稳塔仪',

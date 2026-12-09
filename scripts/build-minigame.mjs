@@ -63,8 +63,9 @@ if (fs.existsSync(privateCfgSrc)) {
   );
 }
 
-// Native Game Circle button artwork must live in the mini-game package.
+// Native Game Circle button & official MP Sun Code artwork must live in the mini-game package.
 fs.copyFileSync(path.join(root, 'public', 'game-club-button.png'), path.join(outDir, 'game-club-button.png'));
+fs.copyFileSync(path.join(root, 'public', 'mp-qrcode.png'), path.join(outDir, 'mp-qrcode.png'));
 
 function calcDirBytes(dir) {
   let total = 0;

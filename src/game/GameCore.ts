@@ -36,6 +36,7 @@ import {
   GAME_CIRCLE_ENABLED,
   GAME_CIRCLE_OPENLINK,
   GAME_CIRCLE_USE_OPENLINK,
+  FESTIVALS,
   FestivalId,
   DistrictThemeId,
   DistrictThemeConfig,
@@ -72,6 +73,14 @@ import {
   FAMILIARITY_HEARTS,
   FIFTH_CHAPTERS,
   RUN_COIN_RATE,
+  SPECIAL_QUEST_REWARD_COINS,
+  SPECIAL_QUEST_DAILY_LIMIT,
+  DAILY_CHALLENGE_FIRST_CLEAR_COINS,
+  DAILY_MODE_INRUN_COIN_CAP,
+  ENDLESS_MODE_INRUN_COIN_CAP,
+  AD_DOUBLE_MODE_COIN_CAP,
+  FESTIVAL_FIRST_CLEAR_COINS,
+  WALLET_EMPTY_NOTICE,
   STARTER_PACK_COINS,
   STARTER_GRADUATION_COINS,
   getRunCoinRate,
@@ -114,12 +123,19 @@ import {
   TransientContact,
 } from './TransientContacts';
 import { ChallengeMode, leaderboard, LeaderboardEntry, LeaderboardTab } from './Leaderboard';
-import { dailySystem, SIGN_IN_SKIN_ID, todayKey } from './DailySystem';
+import { CHALLENGE_REWARD, dailySystem, ModeInRunCoinGrant, SIGN_IN_SKIN_ID, todayKey } from './DailySystem';
 import {
+  FESTIVAL_CYCLE_DAYS,
+  addFestivalCoopContribution,
+  claimFestivalCoopBadge,
+  formatFestivalCountdown,
   getActiveFestival,
+  getFestivalBadgeTier,
   getFestivalById,
+  getFestivalCoopSnapshot,
   getFestivalRotationKey,
   getFestivalStatuses,
+  getNextFestivalPreview,
 } from './Festivals';
 import { PickupSystem, VehicleCapacityProfile } from './PickupSystem';
 import { BoundingBox, DrivingSystem, GateBannerSide, GateOrderInfo, HazardType, RoadPickupOffer } from './DrivingSystem';
@@ -216,6 +232,8 @@ export interface DeliveryOrder {
   plannedLane?: 0 | 2;
   /** Wave group (0 = front ~120m, 1 = mid ~260m, 2 = far ~400m). */
   waveIndex?: number;
+  /** Minimum elapsed run seconds before this packed order unlocks its delivery gate (long modes only). */
+  unlockAtElapsedSec?: number;
   /** Deterministic 1-based street stop sequence matching the Pickup route briefing (Lv.5+). */
   stopOrder?: number;
   /** P1 cargo damage accumulated on this parcel (0-3). */
@@ -4633,6 +4651,8 @@ export class GameCore {
   } = { active: false, elapsed: 0, nextGateDelay: 0, wavesSpawned: 0 };
   private expiredRouteOrders: { order: DeliveryOrder; parcel: ParcelInstance | null }[] = [];
   private runTimeLimit: number = 0;
+  private runElapsedSec: number = 0;
+  private runEscalationStage: 0 | 1 | 2 = 0;
   private runTempDelivered: number = 0;
   private runEventDodges: number = 0;
   private runEventBonus: number = 0;
@@ -4754,11 +4774,19 @@ export class GameCore {
   private activeFestival: FestivalId | null = null;
   private festivalBestScore: number = 0;
   private festivalClears: Record<string, number> = {};
+  private festivalLastClearDay: Record<string, string> = {};
   private festivalBestStars: Record<string, number> = {};
+  private festivalRotationClears: Record<string, number> = {};
+  private festivalLastRotationKey: Record<string, string> = {};
   private challengeMode: ChallengeMode | null = null;
   private challengeBoardMode: ChallengeMode | null = null;
   private dailyRng: (() => number) | null = null;
   public festivalBadges: string[] = [];
+  public festivalCoopBadges: string[] = [];
+  private runModeInRunGrant: ModeInRunCoinGrant | null = null;
+  private runDailyFirstClearCoins: number = 0;
+  private runFestivalTierUpTo: '' | '铜章' | '银章' | '金章' = '';
+  private festivalCoopClaimRect: { x: number; y: number; w: number; h: number } | null = null;
   private riderCityId: CityId = 'sh';
   private hasSelectedCity: boolean = false;
   private pendingCityChallengeAfterPick: boolean = false;
@@ -4836,11 +4864,13 @@ export class GameCore {
   private profileResetBtnRect: { x: number; y: number; w: number; h: number } | null = null;
   private profileResetConfirm: boolean = false;
   private equippedBadgeNeighborId: NeighborProfile['id'] | '' = '';
-  private medalCabinetMode: 'medals' | 'perks' = 'medals';
+  private medalCabinetMode: 'medals' | 'perks' | 'festival' = 'medals';
   private medalCabinetPage: number = 0;
-  private medalModeTabRects: { mode: 'medals' | 'perks'; x: number; y: number; w: number; h: number }[] = [];
+  private festivalMedalPage: number = 0;
+  private medalModeTabRects: { mode: 'medals' | 'perks' | 'festival'; x: number; y: number; w: number; h: number }[] = [];
   private medalPerkCardRects: { page: number; x: number; y: number; w: number; h: number }[] = [];
   private medalTabRects: { page: number; x: number; y: number; w: number; h: number }[] = [];
+  private festivalMedalTabRects: { page: number; x: number; y: number; w: number; h: number }[] = [];
   private medalItemRects: { neighborId: NeighborProfile['id']; x: number; y: number; w: number; h: number }[] = [];
   private codexBadgeEquipRect: { x: number; y: number; w: number; h: number } | null = null;
   private doorstep: {
@@ -5238,32 +5268,53 @@ export class GameCore {
     );
   }
 
-  /** True when this neighbor's Special Request Quest is unlocked and ready to complete today. */
+  /** Today's capped Special Request neighbor IDs (max 2/day, reset at 00:00 with no carryover). */
+  private getTodaySpecialQuestIds(): string[] {
+    const unlockedIds = this.neighbors
+      .filter((n) => !!n.specialQuestUnlocked)
+      .map((n) => n.id);
+    return dailySystem.getDailySpecialQuestRoster(unlockedIds);
+  }
+
+  /** True when this neighbor is in today's capped 2-quest roster, not done today, and within the 2/day cap. */
   private isNeighborDailyQuestReady(nb: NeighborProfile): boolean {
-    return !!nb.specialQuestUnlocked && nb.specialQuestDay !== todayKey();
+    if (!nb.specialQuestUnlocked) return false;
+    if (nb.specialQuestDay === todayKey()) return false;
+    if (!dailySystem.canStartSpecialQuest()) return false;
+    return this.getTodaySpecialQuestIds().includes(nb.id);
   }
 
   /** Aggregate daily Special Request & collectible badge progress across all 15 neighbors. */
   private getDailyQuestStats(): {
     ready: number;
     completedToday: number;
+    dailyLimit: number;
+    limitReached: boolean;
     unlockedTotal: number;
     badgesCollected: number;
   } {
     const today = todayKey();
+    const completedToday = dailySystem.getSpecialQuestsCompletedToday();
+    const limitReached = completedToday >= SPECIAL_QUEST_DAILY_LIMIT;
+    const todayIds = this.getTodaySpecialQuestIds();
     let ready = 0;
-    let completedToday = 0;
     let unlockedTotal = 0;
     let badgesCollected = 0;
     for (const nb of this.neighbors) {
       if (nb.specialQuestUnlocked) {
         unlockedTotal++;
-        if (nb.specialQuestDay === today) completedToday++;
-        else ready++;
+        if (!limitReached && todayIds.includes(nb.id) && nb.specialQuestDay !== today) ready++;
       }
       if ((nb.specialQuestDoneCount ?? 0) > 0) badgesCollected++;
     }
-    return { ready, completedToday, unlockedTotal, badgesCollected };
+    return {
+      ready,
+      completedToday,
+      dailyLimit: SPECIAL_QUEST_DAILY_LIMIT,
+      limitReached,
+      unlockedTotal,
+      badgesCollected,
+    };
   }
 
   /** Returns the currently equipped neighbor Special Request medal title (or auto-equips the first unlocked one). */
@@ -5332,6 +5383,10 @@ export class GameCore {
 
   /** Launches a standalone Special Request delivery mission for the given neighbor (decoupled from main story levels). */
   public startSpecialQuestMission(neighborId: NeighborProfile['id']): void {
+    if (!dailySystem.canStartSpecialQuest()) {
+      this.showNotice(`今日街坊特需已达上限 (${SPECIAL_QUEST_DAILY_LIMIT}/${SPECIAL_QUEST_DAILY_LIMIT})，明日再来`);
+      return;
+    }
     const nb = this.neighbors.find((n) => n.id === neighborId);
     if (!nb || !this.isNeighborDailyQuestReady(nb)) {
       this.showNotice('该街坊今日特需已完成或尚未解锁');
@@ -5733,18 +5788,98 @@ export class GameCore {
     }
     if (this.isFestivalChallenge) {
       const base = getLevelConfig(Math.max(9, this.currentLevel));
-      return {
-        ...base,
-        name: `节日挑战 · ${getFestivalById(this.activeFestival)?.name ?? '老街节日'}`,
-        goalDeliveries: 5,
-        isTutorial: false,
-        terrain: {
+      const festDef = getFestivalById(this.activeFestival);
+      const festMech = this.getFestivalMechanicInfo(this.activeFestival);
+      const baseWeights = base.traffic.weights;
+      const festId = this.activeFestival;
+
+      let festTerrain: LevelConfig['terrain'] = {
+        kinds: ['height_bar', 'narrow_alley'],
+        clearanceHeight: 4,
+        firstDelaySec: 4.5,
+        intervalSec: 8.5,
+        previewTag: `🚧限高4格 + 🧱窄巷 · ${festMech.tag}`,
+      };
+      let festShelfMix: ParcelType[] | undefined = base.shelfMix;
+      let festUrgencyOdds = base.forcedUrgencyOdds;
+      let festSpacingMult = base.traffic.spacingMult;
+      let festCompositeChance = base.traffic.compositeChance;
+      const festWeights = { ...baseWeights };
+
+      if (festId === 'spring_festival') {
+        festTerrain = {
+          kinds: ['narrow_alley', 'height_bar'],
+          clearanceHeight: 5,
+          firstDelaySec: 4.5,
+          intervalSec: 8.0,
+          previewTag: '🧱密集窄巷 + 限高5格 · 🧧年货叠塔',
+        };
+        festShelfMix = ['fan', 'normal', 'fragile', 'fresh', 'long'];
+        festWeights.slow_cart = (festWeights.slow_cart ?? 0) + 0.14;
+        festWeights.pedestrian = (festWeights.pedestrian ?? 0) + 0.1;
+      } else if (festId === 'mid_autumn') {
+        festTerrain = {
+          kinds: ['height_bar', 'narrow_alley'],
+          clearanceHeight: 4,
+          firstDelaySec: 4.8,
+          intervalSec: 8.8,
+          previewTag: '🚧限高4格 + 减速颠簸 · 🌕月饼护脆',
+        };
+        festShelfMix = ['fragile', 'fragile', 'fresh', 'normal', 'fragile'];
+        festWeights.speed_bump = (festWeights.speed_bump ?? 0) + 0.32;
+        festWeights.cone = (festWeights.cone ?? 0) + 0.12;
+      } else if (festId === 'double_eleven') {
+        festTerrain = {
+          kinds: ['narrow_alley'],
+          clearanceHeight: 6,
+          firstDelaySec: 5.0,
+          intervalSec: 9.0,
+          previewTag: '🔥无限高爆仓 + 高密车流 · 双选狂揽',
+        };
+        festShelfMix = ['fan', 'long', 'normal', 'fragile', 'fresh'];
+        festSpacingMult = Math.max(0.74, base.traffic.spacingMult * 0.86);
+        festCompositeChance = Math.min(0.55, Math.max(base.traffic.compositeChance, 0.44));
+        festWeights.slow_cart = (festWeights.slow_cart ?? 0) + 0.24;
+        festWeights.cone = (festWeights.cone ?? 0) + 0.12;
+      } else if (festId === 'rainy_tarp') {
+        festTerrain = {
           kinds: ['height_bar', 'narrow_alley'],
           clearanceHeight: 3,
-          firstDelaySec: 4.0,
-          intervalSec: 8.0,
-          previewTag: '🚧限高3格 + 🧱窄巷 · 节日挑战',
+          firstDelaySec: 4.2,
+          intervalSec: 7.8,
+          previewTag: '🌧暴雨限高3格 + 密集水洼 · 防滑控车',
+        };
+        festShelfMix = ['fresh', 'normal', 'fragile', 'normal', 'fresh'];
+        festWeights.puddle = (festWeights.puddle ?? 0) + 0.36;
+      } else if (festId === 'winter_warm') {
+        festTerrain = {
+          kinds: ['narrow_alley', 'height_bar'],
+          clearanceHeight: 4,
+          firstDelaySec: 4.5,
+          intervalSec: 8.5,
+          previewTag: '❄️寒风横风 + 热饮急件 · 连送加赏',
+        };
+        festShelfMix = ['fresh', 'fresh', 'normal', 'fragile', 'fresh'];
+        festUrgencyOdds = { priority: 0.44, express: 0.28 };
+        festWeights.puddle = (festWeights.puddle ?? 0) + 0.14;
+        festWeights.slow_cart = (festWeights.slow_cart ?? 0) + 0.1;
+      }
+
+      return {
+        ...base,
+        name: `节日挑战 · ${festDef?.name ?? '老街节日'}`,
+        subtitle: `${festMech.tag} · ${festMech.shortRule} (105秒/8单)`,
+        goalDeliveries: 8,
+        isTutorial: false,
+        shelfMix: festShelfMix,
+        forcedUrgencyOdds: festUrgencyOdds,
+        traffic: {
+          ...base.traffic,
+          spacingMult: festSpacingMult,
+          compositeChance: festCompositeChance,
+          weights: festWeights,
         },
+        terrain: festTerrain,
         mechanics: {
           ...base.mechanics,
           towerPhysics: true,
@@ -5970,6 +6105,7 @@ export class GameCore {
 
   /** Unified road mechanic (crosswind / slope) combining City Challenge affixes, regional traits, and campaign districts. */
   private getActiveRoadMechanic(): 'crosswind' | 'slope' | undefined {
+    if (this.isFestivalChallenge && this.activeFestival === 'winter_warm') return 'crosswind';
     if (this.getActiveCityWeeklyAffix()?.forceCrosswind) return 'crosswind';
     const cityTrait = this.getActiveCityRoadTrait();
     if (cityTrait?.roadMechanic) return cityTrait.roadMechanic;
@@ -6071,6 +6207,77 @@ export class GameCore {
     return this.mulberry32(seed);
   }
 
+  /** Deterministic weekly fair seed for City Courier League (same city + week + tier = identical orders & road waves). */
+  private createCityWeeklyRng(): () => number {
+    const weekKey = this.ensureCitySeasonWeek(new Date(), false) || this.getWeekKey(new Date());
+    const tier = this.getCityChallengeTierProfile().tier;
+    const raw = `${weekKey}_${this.riderCityId}_t${tier}`;
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < raw.length; i++) {
+      h ^= raw.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return this.mulberry32(h || 0x51a7c3d1);
+  }
+
+  /** True for the 3 long-duration modes that use staged packed-order delivery & 60s/120s difficulty escalation. */
+  private isLongEscalationMode(): boolean {
+    return this.isFestivalChallenge || this.challengeMode === 'city' || this.challengeMode === 'endless';
+  }
+
+  /** Endless mode tower-height score multiplier: rewards greedily stacking higher towers vs unloading early for time. */
+  private getEndlessTowerMultiplier(): number {
+    if (this.challengeMode !== 'endless') return 1.0;
+    const liveH = this.getCurrentEquivalentTowerHeight();
+    return Math.min(2.8, Math.round((1 + Math.max(0, liveH - 2) * 0.18) * 100) / 100);
+  }
+
+  /** Returns the distinct in-run gameplay mechanic profile for each of the 5 rotating festivals. */
+  private getFestivalMechanicInfo(festivalId: FestivalId | null): {
+    tag: string;
+    shortRule: string;
+    launchBanner: string;
+  } {
+    switch (festivalId) {
+      case 'spring_festival':
+        return {
+          tag: '🧧年货叠塔潮',
+          shortRule: '放宽限高5格+密集窄巷 · 叠越高每单红包越大',
+          launchBanner: '🧧 年货叠塔潮！放宽限高5格 · 叠越高红包越大',
+        };
+      case 'mid_autumn':
+        return {
+          tag: '🌕月饼护脆战',
+          shortRule: '多减速颠簸+易碎月饼 · 完好送达+45%赏月加赏',
+          launchBanner: '🌕 月饼护脆战！减速带增多 · 护脆完好+45%加赏',
+        };
+      case 'double_eleven':
+        return {
+          tag: '🔥爆仓双揽潮',
+          shortRule: '无低限高+高密车流 · 高频双揽底薪翻倍',
+          launchBanner: '🔥 双十一爆仓潮！无低限高 · 双揽提速底薪翻倍',
+        };
+      case 'rainy_tarp':
+        return {
+          tag: '🌧暴雨限高战',
+          shortRule: '限高3格+暴雨多水洼 · 零碰撞稳送冷链+¥35',
+          launchBanner: '🌧 暴雨限高战！限高3格防滑 · 无碰送单+¥35',
+        };
+      case 'winter_warm':
+        return {
+          tag: '❄️寒风热饮战',
+          shortRule: '寒风横风+热饮急件 · 连续送达递增加赏',
+          launchBanner: '❄️ 寒风热饮战！抗横风保连击 · 越送小费越高',
+        };
+      default:
+        return {
+          tag: '🎊节日特攻波次',
+          shortRule: '105秒三波阶梯升温 · 60秒进入高峰爆单',
+          launchBanner: '🎊 节日特攻波次！105秒三波升温挑战',
+        };
+    }
+  }
+
   /** Dock / regional crosswind: steady push plus a faster gust, scaled by city climate trait & weekly affix. */
   private getDistrictWindBonus(): number {
     if (this.getActiveRoadMechanic() !== 'crosswind') return 0;
@@ -6165,8 +6372,18 @@ export class GameCore {
     if (!this.unlockedTowerSkins.includes('t0')) this.unlockedTowerSkins.push('t0');
     this.festivalBestScore = platform.loadData('festivalBestScore', 0);
     this.festivalBadges = platform.loadData<string[]>('festivalBadges', []);
+    this.festivalCoopBadges = platform.loadData<string[]>('festivalCoopBadges', []);
     this.festivalClears = platform.loadData<Record<string, number>>('festivalClears', {});
+    this.festivalLastClearDay = platform.loadData<Record<string, string>>('festivalLastClearDay', {});
     this.festivalBestStars = platform.loadData<Record<string, number>>('festivalBestStars', {});
+    this.festivalRotationClears = platform.loadData<Record<string, number>>('festivalRotationClears', {});
+    this.festivalLastRotationKey = platform.loadData<Record<string, string>>('festivalLastRotationKey', {});
+    // Safe migration for older saves: credit at most 1 rotation for festivals cleared before rotation tracking
+    for (const [fId, clr] of Object.entries(this.festivalClears)) {
+      if (clr > 0 && !(this.festivalRotationClears[fId] > 0)) {
+        this.festivalRotationClears[fId] = 1;
+      }
+    }
     const savedCityId = platform.loadData<string>('riderCityId', '');
     this.hasSelectedCity = platform.loadData<boolean>('hasSelectedCity', false);
     this.riderCityId = CITY_ZONES.some((c) => c.id === savedCityId) ? (savedCityId as CityId) : 'sh';
@@ -6360,8 +6577,12 @@ export class GameCore {
     platform.saveData('unlockedTowerSkins', this.unlockedTowerSkins);
     platform.saveData('festivalBestScore', this.festivalBestScore);
     platform.saveData('festivalBadges', this.festivalBadges);
+    platform.saveData('festivalCoopBadges', this.festivalCoopBadges);
     platform.saveData('festivalClears', this.festivalClears);
+    platform.saveData('festivalLastClearDay', this.festivalLastClearDay);
     platform.saveData('festivalBestStars', this.festivalBestStars);
+    platform.saveData('festivalRotationClears', this.festivalRotationClears);
+    platform.saveData('festivalLastRotationKey', this.festivalLastRotationKey);
     platform.saveData('hasSelectedCity', this.hasSelectedCity);
     if (this.hasSelectedCity) {
       platform.saveData('riderCityId', this.riderCityId);
@@ -6480,22 +6701,35 @@ export class GameCore {
   private getFestivalUnlockProgress(festivalId: FestivalId): {
     clears: number;
     bestStars: number;
+    rotationClears: number;
+    countedToday: boolean;
+    countedThisRotation: boolean;
     towerUnlocked: boolean;
     scooterUnlocked: boolean;
   } {
     const clears = this.festivalClears[festivalId] ?? 0;
     const bestStars = this.festivalBestStars[festivalId] ?? 0;
+    const rotationClears = this.festivalRotationClears[festivalId] ?? 0;
+    const countedToday = this.festivalLastClearDay[festivalId] === todayKey();
+    const countedThisRotation =
+      this.festivalLastRotationKey[festivalId] === getFestivalRotationKey(new Date());
     const towerSkin = TOWER_SKINS.find((t) => t.festivalId === festivalId);
     const scooterSkin = SCOOTER_SKINS.find((s) => s.festivalId === festivalId);
     const towerUnlocked =
-      clears >= 2 ||
-      bestStars >= 2 ||
+      rotationClears >= 2 ||
       (!!towerSkin && this.unlockedTowerSkins.includes(towerSkin.id));
     const scooterUnlocked =
-      clears >= 3 ||
-      bestStars >= 3 ||
+      rotationClears >= 3 ||
       (!!scooterSkin && this.unlockedSkins.includes(scooterSkin.id));
-    return { clears, bestStars, towerUnlocked, scooterUnlocked };
+    return {
+      clears,
+      bestStars,
+      rotationClears,
+      countedToday,
+      countedThisRotation,
+      towerUnlocked,
+      scooterUnlocked,
+    };
   }
 
   private getCurrentAccessory() {
@@ -8222,11 +8456,19 @@ export class GameCore {
       !showRecoveryCta &&
       this.levelPassed &&
       (activeLvl >= 4 || this.challengeMode !== null || this.isFestivalChallenge);
+    const canDoubleForMode =
+      this.challengeMode === 'daily'
+        ? this.levelPassed && this.getRunTotal() > 0
+        : this.challengeMode === 'endless'
+          ? this.runDeliveries > 0 && this.getRunTotal() > 0
+          : this.lastCoinReward > 0;
     const adEnabled =
       !this.adBonusClaimed &&
       !this.runNoCoinReplay &&
+      !this.isFestivalChallenge &&
+      this.activeSpecialQuestNeighborId === null &&
       (this.levelPassed || this.challengeMode === 'endless') &&
-      this.lastCoinReward > 0 &&
+      canDoubleForMode &&
       activeLvl >= 4;
     const rw = Math.min(vm.stageWidth - vm.s(28), vm.s(315));
     const btnH = vm.s(42);
@@ -8245,9 +8487,15 @@ export class GameCore {
       !this.challengeMode &&
       !this.isFestivalChallenge &&
       !this.activeSpecialQuestNeighborId;
+    const showModeCapNotice =
+      (this.challengeMode === 'daily' || this.challengeMode === 'endless') &&
+      !!this.runModeInRunGrant?.cappedAfter;
+    const showFestivalBadgeStrip = this.isFestivalChallenge && !!this.activeFestival;
     const showBadge =
       this.newlyUnlockedNames.length > 0 ||
       this.runNoCoinReplay ||
+      showModeCapNotice ||
+      showFestivalBadgeStrip ||
       showFailTipBadge ||
       (this.levelPassed &&
         !this.runNoCoinReplay &&
@@ -8741,13 +8989,16 @@ export class GameCore {
     const noteH = vm.s(26);
     const avail = Math.max(360, vm.h - vm.botPad - availTop - noteH - vm.s(8));
     const cardH = Math.min(vm.s(154), Math.max(vm.s(118), Math.floor((avail - gap * 2) / 3)));
-    const cityRect = { x: cardX, y: availTop, w: cardW, h: cardH };
-    const eventRect = { x: cardX, y: availTop + cardH + gap, w: cardW, h: cardH };
-    const endlessRect = { x: cardX, y: availTop + (cardH + gap) * 2, w: cardW, h: cardH };
-    const ctaH = vm.s(34);
+    const cityH = cardH - vm.s(6);
+    const eventH = cardH + vm.s(12);
+    const endlessH = cardH - vm.s(6);
+    const cityRect = { x: cardX, y: availTop, w: cardW, h: cityH };
+    const eventRect = { x: cardX, y: availTop + cityH + gap, w: cardW, h: eventH };
+    const endlessRect = { x: cardX, y: eventRect.y + eventH + gap, w: cardW, h: endlessH };
+    const ctaH = vm.s(33);
     const cityCta = {
       x: cardX + vm.s(14),
-      y: cityRect.y + cardH - ctaH - vm.s(9),
+      y: cityRect.y + cityH - ctaH - vm.s(8),
       w: cardW - vm.s(28),
       h: ctaH,
     };
@@ -8765,17 +9016,17 @@ export class GameCore {
     };
     const eventCta = {
       x: cardX + vm.s(14),
-      y: eventRect.y + cardH - ctaH - vm.s(9),
+      y: eventRect.y + eventH - ctaH - vm.s(8),
       w: cardW - vm.s(28),
       h: ctaH,
     };
     const endlessCta = {
       x: cardX + vm.s(14),
-      y: endlessRect.y + cardH - ctaH - vm.s(9),
+      y: endlessRect.y + endlessH - ctaH - vm.s(8),
       w: cardW - vm.s(28),
       h: ctaH,
     };
-    const noteY = endlessRect.y + cardH + vm.s(14);
+    const noteY = endlessRect.y + endlessH + vm.s(14);
     return {
       ...vm,
       backRect,
@@ -9375,7 +9626,12 @@ export class GameCore {
   private populatePickupShelf(): void {
     const challenge = this.challengeMode;
     const festival = this.activeFestival ?? undefined;
-    this.dailyRng = challenge === 'daily' ? this.createDailyRng() : this.mulberry32(this.pickupSeed);
+    this.dailyRng =
+      challenge === 'daily'
+        ? this.createDailyRng()
+        : challenge === 'city'
+          ? this.createCityWeeklyRng()
+          : this.mulberry32(this.pickupSeed);
     this.obstacleManager.rng = this.dailyRng ?? Math.random;
     this.runSpecialNeighbors.clear();
     this.syncPhaseWithLevel();
@@ -9998,7 +10254,7 @@ export class GameCore {
                 ? 35
                 : Math.round(cfg.baseTime * 0.7);
     const startingTime = this.isFestivalChallenge
-      ? 120
+      ? 105
       : this.activeSpecialQuestNeighborId
         ? 95
         : this.challengeMode === 'city'
@@ -10014,10 +10270,11 @@ export class GameCore {
       !this.activeSpecialQuestNeighborId &&
       this.getActiveLevelConfig().level <= 4;
     this.runTimeLimit = startingTime;
+    this.runElapsedSec = 0;
+    this.runEscalationStage = 0;
     this.drivingTime = noTimeTutorial ? 9999 : startingTime;
-    this.maxDrivingTime =
-      this.challengeMode === 'endless' || noTimeTutorial ? 9999 : startingTime;
-    this.assistBonusActive = this.failStreak >= 2;
+    this.maxDrivingTime = noTimeTutorial ? 9999 : startingTime;
+    this.assistBonusActive = this.failStreak >= 2 && !this.isLongEscalationMode();
     if (this.assistBonusActive) {
       this.drivingTime += 5;
       this.maxDrivingTime += 5;
@@ -10096,6 +10353,9 @@ export class GameCore {
     this.runCleanBonus = 0;
     this.runFirstClearBonus = 0;
     this.runFestivalReward = 0;
+    this.runFestivalTierUpTo = '';
+    this.runDailyFirstClearCoins = 0;
+    this.runModeInRunGrant = null;
     this.runCityLeagueReward = 0;
     this.runCargoLoss = 0;
     this.runCollisionPenalty = 0;
@@ -10464,6 +10724,26 @@ export class GameCore {
       }
     }
 
+    // Long modes (Festival / City / Endless): distribute starting packed orders across Front / Mid / Late segments
+    // so the rider doesn't dump the entire truck in the first 25s and naturally carries ballast into 60s+ waves.
+    if (this.isLongEscalationMode() && rawOrders.length >= 3) {
+      const total = rawOrders.length;
+      const frontCount = Math.max(1, Math.round(total * 0.4));
+      const midCount = Math.max(1, Math.round(total * 0.35));
+      const timeSpan = this.challengeMode === 'city' ? Math.max(85, this.runTimeLimit) : 105;
+      const midStart = Math.round(timeSpan * 0.3);
+      const lateStart = Math.round(timeSpan * 0.62);
+      rawOrders.forEach((ord, idx) => {
+        if (idx < frontCount) {
+          ord.unlockAtElapsedSec = 0;
+        } else if (idx < frontCount + midCount) {
+          ord.unlockAtElapsedSec = midStart + (idx - frontCount) * 7;
+        } else {
+          ord.unlockAtElapsedSec = lateStart + (idx - frontCount - midCount) * 8;
+        }
+      });
+    }
+
     this.activeDeliveryOrders = rawOrders;
     this.runTotalOrders = this.activeDeliveryOrders.length;
 
@@ -10504,8 +10784,26 @@ export class GameCore {
       return pending || null;
     };
     this.driving.getGateOrders = (limit: number = 2) => {
-      const pending = this.activeDeliveryOrders.filter((o) => !o.delivered && !o.atRisk);
-      if (pending.length === 0) return [];
+      const allPending = this.activeDeliveryOrders.filter((o) => !o.delivered && !o.atRisk);
+      if (allPending.length === 0) return [];
+      let pending = allPending;
+      if (this.isLongEscalationMode() && !this.reviveBonusWindow.active && this.drivingTime > 16) {
+        const unlocked = allPending.filter(
+          (o) => !!o.isTemp || (o.unlockAtElapsedSec ?? 0) <= this.runElapsedSec
+        );
+        if (unlocked.length > 0) {
+          pending = unlocked;
+        } else {
+          // Safety pull-forward: never leave the rider with 0 doors if early & temp orders are all cleared
+          const earliest = [...allPending].sort(
+            (a, b) => (a.unlockAtElapsedSec ?? 0) - (b.unlockAtElapsedSec ?? 0)
+          )[0];
+          if (earliest) {
+            earliest.unlockAtElapsedSec = this.runElapsedSec;
+            pending = [earliest];
+          }
+        }
+      }
 
       const mapOrderToGate = (o: DeliveryOrder, isRevivePair: boolean): GateOrderInfo => {
         if (!o.patienceStarted) {
@@ -10693,10 +10991,22 @@ export class GameCore {
       !this.activeSpecialQuestNeighborId &&
       levelCfg.level <= 3;
     this.driving.gateGapScale = quickTutorialRun ? 0.58 : 1.0;
+    const initialPickupInterval = this.isLongEscalationMode()
+      ? this.isFestivalChallenge && this.activeFestival === 'double_eleven'
+        ? 4.1
+        : 5.4
+      : levelCfg.traffic.pickupIntervalSec;
     this.driving.init(this.phase, this.packingStats.isFull, {
-      intervalSec: levelCfg.traffic.pickupIntervalSec,
-      guaranteeFirstAtSec: levelCfg.traffic.guaranteeFirstPickupSec,
+      intervalSec: initialPickupInterval,
+      guaranteeFirstAtSec: this.isLongEscalationMode() ? 4.2 : levelCfg.traffic.guaranteeFirstPickupSec,
     });
+    if (this.challengeMode === 'city' && this.dailyRng) {
+      this.driving.pickupRng = this.dailyRng;
+    }
+    if (this.isLongEscalationMode()) {
+      const initDual = this.isFestivalChallenge && this.activeFestival === 'double_eleven' ? 0.24 : 0.08;
+      this.driving.setPickupPacing(initialPickupInterval, initDual);
+    }
     this.driving.speed = 0;
     this.obstacleManager.init(this.phase);
     this.parcelPhysics.reset();
@@ -10730,7 +11040,17 @@ export class GameCore {
     this.weatherAlert = this.buildWeatherAlert(this.weather);
     const { cx, playerY, ws } = this.getViewportMetrics();
     this.driving.spawnBurst(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 26 * ws, '#FACC15', 10);
-    if (this.packingStats.isFull) {
+    if (this.isFestivalChallenge) {
+      const festMech = this.getFestivalMechanicInfo(this.activeFestival);
+      platform.playSound('deliver');
+      this.driving.spawnText(festMech.launchBanner, cx, playerY - 110 * ws, '#FACC15', 1.12);
+    } else if (this.challengeMode === 'city') {
+      platform.playSound('deliver');
+      this.driving.spawnText('🏁 公平周种子同图竞速！严格定长不续时', cx, playerY - 110 * ws, '#38BDF8', 1.12);
+    } else if (this.challengeMode === 'endless') {
+      platform.playSound('deliver');
+      this.driving.spawnText('🔥 180秒无尽叠塔！叠高塔吃高倍 · 送单续时', cx, playerY - 110 * ws, '#F97316', 1.12);
+    } else if (this.packingStats.isFull) {
       platform.playSound('seal');
       this.driving.spawnText('满载极速出发!', cx, playerY - 110 * ws, '#FACC15', 1.15);
     } else {
@@ -12917,6 +13237,38 @@ export class GameCore {
       }
     }
 
+    this.runElapsedSec += simDt;
+    if (this.isLongEscalationMode()) {
+      const nextStage: 0 | 1 | 2 =
+        this.runElapsedSec >= 120 ? 2 : this.runElapsedSec >= 60 ? 1 : 0;
+      if (nextStage > this.runEscalationStage) {
+        this.runEscalationStage = nextStage;
+        const { cx: escCx, playerY: escPy, ws: escWs } = this.getViewportMetrics();
+        platform.playSound('alert');
+        platform.vibrateMedium();
+        const isD11 = this.isFestivalChallenge && this.activeFestival === 'double_eleven';
+        if (nextStage === 1) {
+          this.driving.setPickupPacing(isD11 ? 2.9 : 3.7, isD11 ? 0.42 : 0.24);
+          this.driving.spawnText(
+            '🔥 60s 高峰爆单潮！揽件提速 · 障碍加密',
+            escCx,
+            escPy - 118 * escWs,
+            '#F97316',
+            1.18
+          );
+        } else {
+          this.driving.setPickupPacing(isD11 ? 2.3 : 2.7, isD11 ? 0.52 : 0.38);
+          this.driving.spawnText(
+            '⚡ 120s 极限狂潮！高频双揽 · 极速冲榜',
+            escCx,
+            escPy - 118 * escWs,
+            '#EF4444',
+            1.22
+          );
+        }
+      }
+    }
+
     this.drivingTime -= simDt;
     if (this.freshTimer > 0) {
       const coldScale = this.runFanColdChain ? 0.5 : 1.0;
@@ -13017,10 +13369,24 @@ export class GameCore {
     const slopeSpeed =
       this.getActiveRoadMechanic() === 'slope' ? 1 + this.getDistrictSlope() * 0.6 : 1;
     const synergyDashMult = this.synergyDashTimer > 0 ? 1.24 : 1.0;
+    const escalationSpeedMult = !this.isLongEscalationMode()
+      ? 1.0
+      : this.runEscalationStage === 2
+        ? Math.min(
+            1.28,
+            1.16 +
+              (this.challengeMode === 'endless'
+                ? Math.floor(Math.max(0, this.runElapsedSec - 120) / 60) * 0.04
+                : 0)
+          )
+        : this.runEscalationStage === 1
+          ? 1.08
+          : 1.0;
     const effectiveSpeedMult =
       veh.speedMult *
       slopeSpeed *
       synergyDashMult *
+      escalationSpeedMult *
       this.getTowerDragMult() *
       (this.collisionPenalty.active ? this.collisionPenalty.speedMultiplier : 1.0);
 
@@ -13077,13 +13443,38 @@ export class GameCore {
     }
 
     if (this.driving.hitstopTimer <= 0) {
+      const escStage = this.isLongEscalationMode() ? this.runEscalationStage : 0;
+      const runtimeLevelCfg: LevelConfig =
+        escStage === 0
+          ? levelCfg
+          : {
+              ...levelCfg,
+              suddenEvent: {
+                ...levelCfg.suddenEvent,
+                intervalSec: Math.max(
+                  3.2,
+                  levelCfg.suddenEvent.intervalSec * (escStage === 2 ? 0.62 : 0.78)
+                ),
+              },
+              traffic: {
+                ...levelCfg.traffic,
+                spacingMult: Math.max(
+                  0.52,
+                  levelCfg.traffic.spacingMult * (escStage === 2 ? 0.66 : 0.8)
+                ),
+                compositeChance: Math.min(
+                  0.72,
+                  levelCfg.traffic.compositeChance + (escStage === 2 ? 0.26 : 0.14)
+                ),
+              },
+            };
       this.suddenEventManager.update(
         simDt,
         this.driving.speed,
         this.playerPos.x,
         this.drivingTime,
         this.obstacleManager.getSafeRemaining(),
-        levelCfg,
+        runtimeLevelCfg,
         !!this.driving.gateBanner,
         {
           onTriggered: (ev) => {
@@ -13149,7 +13540,7 @@ export class GameCore {
         this.driving.speed,
         this.phase,
         this.weather,
-        levelCfg.traffic,
+        runtimeLevelCfg.traffic,
         this.suddenEventManager.getProtectedLane(),
         gateLanes
       );
@@ -13494,20 +13885,46 @@ export class GameCore {
     return { wide: false, reason: null };
   }
 
-  /** Builds a dynamic roadside secondary-greedy pickup offer matched to currently freed vehicle/rack slots. */
+  /** Builds a dynamic roadside pickup offer (globally 3-tier urgency & stackable rack orders across all levels). */
   private buildRoadPickupOffer(): RoadPickupOffer | null {
     const levelCfg = this.getActiveLevelConfig();
+    const rng = this.challengeMode === 'city' && this.dailyRng ? this.dailyRng : Math.random;
+    const escStage = this.isLongEscalationMode() ? this.runEscalationStage : 0;
+
+    // 3-tier urgency roll (Normal / Priority / Express), globally active on all levels with roadside pickups
+    const rollUrgency = (): { urgency: ParcelUrgency; patience: number; rewardMult: number; tipMult: number } => {
+      const r = rng();
+      const expressCut = escStage === 2 ? 0.45 : escStage === 1 ? 0.3 : 0.2;
+      const priorityCut = expressCut + (escStage === 2 ? 0.37 : escStage === 1 ? 0.4 : 0.35);
+      if (r < expressCut) {
+        return { urgency: 'express', patience: 15, rewardMult: 1.32, tipMult: 1.4 };
+      }
+      if (r < priorityCut) {
+        return { urgency: 'priority', patience: 21, rewardMult: 1.15, tipMult: 1.2 };
+      }
+      return { urgency: 'normal', patience: 28, rewardMult: 1.0, tipMult: 1.0 };
+    };
+
     if (levelCfg.level <= 3) {
+      const u = rollUrgency();
       return {
         mountTarget: 'front_hook',
-        parcelName: '顺路急件',
-        parcelType: 'normal',
-        reward: 75,
-        tip: 25,
+        parcelName:
+          u.urgency === 'express' ? '特急挂袋' : u.urgency === 'priority' ? '加急挂袋' : '顺路挂袋',
+        parcelType: u.urgency === 'express' ? 'fresh' : 'normal',
+        urgency: u.urgency,
+        patience: u.patience,
+        reward: Math.round(70 * u.rewardMult),
+        tip: Math.round(22 * u.tipMult),
         w: 1,
         h: 1,
         weight: 0.7,
-        subtitle: '挂车头 · 前方送达',
+        subtitle:
+          u.urgency === 'express'
+            ? '挂车头 · 限时急送'
+            : u.urgency === 'priority'
+              ? '挂车头 · 加急优送'
+              : '挂车头 · 普通顺路',
       };
     }
 
@@ -13517,47 +13934,98 @@ export class GameCore {
     const bedCap = levelCfg.level <= 4 ? 0 : veh.bedCapacity;
     const sideCap = levelCfg.level <= 4 ? 0 : Math.min(2, box.sideSlots);
     const liveH = this.getLiveTowerHeight();
-    const hasDelivered = this.runDeliveries > 0;
-    const hasRackRoadOrder = this.remainingParcels.some((p) => p.id.startsWith('pickup_rack_'));
+    // Unlock multi-layer roadside rack stacking! Endless allows skyscraper stacking (+2 above rack height)
+    const rackHeightCap = this.challengeMode === 'endless' ? box.towerHeight + 2 : box.towerHeight;
+    const festId = this.isFestivalChallenge ? this.activeFestival : null;
 
     const pool: RoadPickupOffer[] = [];
-    if (liveH < box.towerHeight && !hasRackRoadOrder) {
+    if (liveH < rackHeightCap) {
+      const u = rollUrgency();
       const rackW = box.towerWidth >= 2 ? 2 : 1;
+      const isSpring = festId === 'spring_festival';
+      const isMidAutumn = festId === 'mid_autumn';
+      const isRainy = festId === 'rainy_tarp';
+      const isWinter = festId === 'winter_warm';
+      const rackType: ParcelType = isMidAutumn
+        ? 'fragile'
+        : isRainy || isWinter
+          ? 'fresh'
+          : u.urgency === 'express'
+            ? 'fresh'
+            : u.urgency === 'priority' && rng() < 0.35
+              ? 'fragile'
+              : 'normal';
+      const rackName = isSpring
+        ? u.urgency === 'express'
+          ? '特急年货箱'
+          : '新春年货礼盒'
+        : isMidAutumn
+          ? '中秋月饼礼盒'
+          : isRainy
+            ? '防水冷链箱'
+            : isWinter
+              ? '暖冬热饮箱'
+              : u.urgency === 'express'
+                ? '特急冷链箱'
+                : u.urgency === 'priority'
+                  ? '加急优送箱'
+                  : '顺路标准箱';
+      const rackSub =
+        u.urgency === 'express'
+          ? '叠上货顶 · 限时抢送'
+          : u.urgency === 'priority'
+            ? '叠上货顶 · 加急高薪'
+            : '叠上货顶 · 压仓冲塔';
       pool.push({
         mountTarget: 'rack',
-        parcelName: hasDelivered ? '卸空补单' : '叠顶急单',
-        parcelType: 'fresh',
-        reward: 115,
-        tip: 30,
+        parcelName: rackName,
+        parcelType: rackType,
+        urgency: u.urgency,
+        patience: u.patience,
+        reward: Math.round(95 * u.rewardMult),
+        tip: Math.round(28 * u.tipMult),
         w: rackW,
         h: 1,
-        weight: 0.9,
-        subtitle: hasDelivered ? '卸空叠顶 · 前方顺路送' : '货顶加层 · 顺路叠高',
+        weight: rackType === 'fragile' ? 0.8 : 1.0,
+        subtitle: rackSub,
       });
     }
     if (this.bedParcels.length < bedCap) {
+      const u = rollUrgency();
       pool.push({
         mountTarget: 'bed',
-        parcelName: '车斗急箱',
-        parcelType: 'normal',
-        reward: 105,
-        tip: 30,
+        parcelName:
+          u.urgency === 'express' ? '特急重货箱' : u.urgency === 'priority' ? '加急大件箱' : '车斗压舱箱',
+        parcelType: u.urgency === 'priority' && escStage >= 1 ? 'fan' : 'normal',
+        urgency: u.urgency,
+        patience: u.patience,
+        reward: Math.round(95 * u.rewardMult),
+        tip: Math.round(28 * u.tipMult),
         w: 1,
         h: 1,
         weight: 1.7,
-        subtitle: '入车斗 · 稳底加钱',
+        subtitle:
+          u.urgency === 'express'
+            ? '入车斗 · 特急高奖'
+            : u.urgency === 'priority'
+              ? '入车斗 · 加急稳底'
+              : '入车斗 · 普通压舱',
       });
     }
     if (this.sideParcels.length < sideCap) {
+      const u = rollUrgency();
       const comNorm = this.getLiveComNorm();
       const sideTarget: 'side_left' | 'side_right' = comNorm > 0.05 ? 'side_left' : 'side_right';
       const hasAlley = !!levelCfg.terrain?.kinds.includes('narrow_alley');
       pool.push({
         mountTarget: sideTarget,
-        parcelName: '顺路长杆',
+        parcelName:
+          u.urgency === 'express' ? '特急长杆件' : u.urgency === 'priority' ? '加急长杆件' : '顺路长杆件',
         parcelType: 'long',
-        reward: 130,
-        tip: 35,
+        urgency: u.urgency,
+        patience: u.patience,
+        reward: Math.round(115 * u.rewardMult),
+        tip: Math.round(32 * u.tipMult),
         w: 1,
         h: 3,
         weight: 1.4,
@@ -13565,24 +14033,40 @@ export class GameCore {
       });
     }
     if (this.hookParcels.length < frontHookCap) {
+      const u = rollUrgency();
       pool.push({
         mountTarget: 'front_hook',
-        parcelName: '顺路急件',
-        parcelType: 'normal',
-        reward: 75,
-        tip: 25,
+        parcelName:
+          u.urgency === 'express' ? '特急闪送袋' : u.urgency === 'priority' ? '加急热饮袋' : '顺路小件袋',
+        parcelType: u.urgency === 'normal' ? 'normal' : 'fresh',
+        urgency: u.urgency,
+        patience: u.patience,
+        reward: Math.round(70 * u.rewardMult),
+        tip: Math.round(22 * u.tipMult),
         w: 1,
         h: 1,
         weight: 0.7,
-        subtitle: this.hookParcels.length >= 1 ? '双挂钩 · 过弯控速!' : '挂车头 · 前方送达',
+        subtitle:
+          this.hookParcels.length >= 1
+            ? '双挂钩 · 过弯控速!'
+            : u.urgency === 'express'
+              ? '挂车头 · 特急闪送'
+              : u.urgency === 'priority'
+                ? '挂车头 · 加急顺送'
+                : '挂车头 · 普通顺路',
       });
     }
 
     if (pool.length === 0) return null;
-    if (hasDelivered && pool[0].mountTarget === 'rack') {
+    // In long modes / Spring Festival / Double-11, strongly favor rack stacking so towers climb dramatically!
+    if (
+      pool[0].mountTarget === 'rack' &&
+      (this.isLongEscalationMode() || liveH <= 2) &&
+      rng() < (festId === 'spring_festival' || this.challengeMode === 'endless' ? 0.78 : 0.62)
+    ) {
       return pool[0];
     }
-    const pickIdx = (this.runRoadPickups + this.runDeliveries) % pool.length;
+    const pickIdx = Math.floor(rng() * pool.length);
     return pool[pickIdx];
   }
 
@@ -13762,12 +14246,17 @@ export class GameCore {
           spawnKind = this.terrainSchedule[this.terrainScheduleIdx].kind;
           this.terrainScheduleIdx++;
         }
-      } else if (this.challengeMode === 'endless') {
+      } else if (this.isLongEscalationMode()) {
         this.terrainSpawnTimer -= dt;
         if (this.terrainSpawnTimer <= 0) {
           spawnKind = terrainCfg.kinds[this.terrainSpawnIndex % terrainCfg.kinds.length];
           this.terrainSpawnIndex++;
-          this.terrainSpawnTimer = terrainCfg.intervalSec * (0.85 + Math.random() * 0.45);
+          const stageMult =
+            this.runEscalationStage === 2 ? 0.65 : this.runEscalationStage === 1 ? 0.8 : 1.0;
+          this.terrainSpawnTimer = Math.max(
+            4.2,
+            terrainCfg.intervalSec * stageMult * (0.85 + Math.random() * 0.35)
+          );
         }
       }
 
@@ -14707,6 +15196,8 @@ export class GameCore {
           } else {
             if (ent.gate) {
               this.driving.notifyDelivered();
+            } else {
+              this.driving.clearSiblingPickup(ent);
             }
             this.driving.spawnBurst(center.x, center.y, '#22D3EE', 12);
             platform.playSound('pickup');
@@ -14714,10 +15205,19 @@ export class GameCore {
 
             const levelCfg = this.getActiveLevelConfig();
             const mountTarget = ent.mountTarget ?? 'front_hook';
-            const pickName = ent.targetParcelName || '顺路急件';
+            const pickName = ent.targetParcelName || '顺路单';
             const pickType: ParcelType = ent.targetParcelType || 'normal';
-            const rewardFee = ent.reward ?? 75;
-            const bonusTip = mountTarget === 'side_left' || mountTarget === 'side_right' ? 35 : mountTarget === 'rack' || mountTarget === 'bed' ? 30 : 25;
+            const pickUrgency: ParcelUrgency = ent.urgency ?? 'normal';
+            const pickPatience =
+              ent.pickupPatience ??
+              (pickUrgency === 'express' ? 15 : pickUrgency === 'priority' ? 21 : 28);
+            const rewardFee = ent.reward ?? 70;
+            const bonusTip =
+              mountTarget === 'side_left' || mountTarget === 'side_right'
+                ? 32
+                : mountTarget === 'rack' || mountTarget === 'bed'
+                  ? 28
+                  : 22;
             const pickW = ent.pickupW ?? 1;
             const pickH = ent.pickupH ?? 1;
             const pickWeight = ent.pickupWeight ?? 0.7;
@@ -14729,13 +15229,16 @@ export class GameCore {
               id: newParcelId,
               type: pickType,
               name: pickName,
-              colorCategory: 'yellow',
+              colorCategory: pickUrgency === 'express' ? 'red' : pickUrgency === 'priority' ? 'yellow' : 'green',
               w: pickW,
               h: pickH,
               weight: pickWeight,
               baseFee: rewardFee,
               tip: bonusTip,
               rotated: false,
+              urgency: pickUrgency,
+              durability: pickType === 'fragile' ? 2 : undefined,
+              freshTimer: pickType === 'fresh' ? pickPatience : undefined,
             };
 
             let spawnMsg = `+¥${rewardFee} 临时单挂上车头! 前方交给 ${tempContact.role}`;
@@ -14757,7 +15260,7 @@ export class GameCore {
               if (liveH >= 3) {
                 this.towerRisk = Math.min(0.92, this.towerRisk + 0.08);
               }
-              spawnMsg = `+¥${rewardFee} 卸空补单叠上货顶! 交给 ${tempContact.role}`;
+              spawnMsg = `+¥${rewardFee} 叠上货顶! 交给 ${tempContact.role}`;
             } else {
               newParcel.mountKind = 'front_hook';
               newParcel.mountSlotId = `front_hook_road_${this.hookParcels.length + 1}`;
@@ -14772,7 +15275,7 @@ export class GameCore {
               parcelId: newParcelId,
               parcelName: pickName,
               parcelType: pickType,
-              routeColor: 'green',
+              routeColor: pickUrgency === 'express' ? 'red' : pickUrgency === 'priority' ? 'yellow' : 'green',
               orderRole: levelCfg.level >= 5 ? 'bonus' : undefined,
               isTemp: true,
               fee: rewardFee,
@@ -14780,7 +15283,12 @@ export class GameCore {
               customerId: tempContact.id,
               customerName: tempContact.name,
               destLabel: tempContact.role,
-              door: '顺路送达',
+              door:
+                pickUrgency === 'express'
+                  ? '⚡特急顺路'
+                  : pickUrgency === 'priority'
+                    ? '★加急顺路'
+                    : '普通顺路',
               recipientId: tempContact.id,
               recipientName: tempContact.name,
               recipientRole: tempContact.role,
@@ -14788,10 +15296,10 @@ export class GameCore {
               recipientInitial: tempContact.name.slice(0, 1),
               recipientPortrait: tempContact.portrait,
               recipientProxy: false,
-              patience: pickType === 'fresh' ? 16 : PARCEL_PATIENCE[pickType],
-              maxPatience: pickType === 'fresh' ? 16 : PARCEL_PATIENCE[pickType],
+              patience: pickPatience,
+              maxPatience: pickPatience,
               patienceStarted: false,
-              urgency: mountTarget === 'bed' || mountTarget === 'rack' ? 'express' : 'normal',
+              urgency: pickUrgency,
               stopOrder: 99,
               delivered: false,
             });
@@ -15087,8 +15595,30 @@ export class GameCore {
       this.runRouteDeliveries++;
     }
 
-    const timeAdd = wasAccelerating ? 5.0 : 3.0;
-    this.drivingTime = Math.min(this.maxDrivingTime + 15, this.drivingTime + timeAdd);
+    const preDeliveryHeight = this.getCurrentEquivalentTowerHeight() + 1;
+    let timeAdd = wasAccelerating ? 5.0 : 3.0;
+    if (this.challengeMode === 'city') {
+      // City Courier League uses a strict fixed countdown for fair same-seed leaderboard competition.
+      timeAdd = 0;
+    } else if (this.isFestivalChallenge) {
+      // Festival challenges are 105s fixed-cap runs with a small +2s forgiveness buffer per delivery.
+      timeAdd = 2.0;
+      this.drivingTime = Math.min(this.maxDrivingTime, this.drivingTime + timeAdd);
+    } else if (this.challengeMode === 'endless') {
+      const urgBase =
+        targetOrder?.urgency === 'express'
+          ? 3.5
+          : targetOrder?.urgency === 'priority'
+            ? 2.5
+            : 1.5;
+      const comboRefill = Math.min(1.0, Math.max(0, this.combo - 1) * 0.3);
+      const stageDecay =
+        this.runElapsedSec >= 180 ? 0.5 : this.runEscalationStage === 2 ? 0.75 : 1.0;
+      timeAdd = Math.round((urgBase + comboRefill) * stageDecay * 10) / 10;
+      this.drivingTime = Math.min(this.maxDrivingTime, this.drivingTime + timeAdd);
+    } else {
+      this.drivingTime = Math.min(this.maxDrivingTime + 15, this.drivingTime + timeAdd);
+    }
 
     const mult = getComboMultiplier(this.combo);
     // Pay out each parcel's real base freight strictly on completed delivery (no upfront or level inflation).
@@ -15218,6 +15748,63 @@ export class GameCore {
     this.runFreightEarned += basePayout;
     this.runTipEarned += tipSubTotal;
     this.runComboBonus += comboExtra;
+
+    // Distinct mode-specific delivery bonuses (Endless tower multiplier / Festival theme rules / City sprint)
+    if (this.challengeMode === 'endless') {
+      const towerMult = Math.min(2.8, Math.round((1 + Math.max(0, preDeliveryHeight - 2) * 0.18) * 100) / 100);
+      const towerExtra = towerMult > 1 ? Math.round(totalDrop * (towerMult - 1)) : 0;
+      if (towerExtra > 0) {
+        this.runPerformanceBonus += towerExtra;
+        this.driving.spawnText(
+          `🗼 叠塔倍率 ×${towerMult.toFixed(1)} · +¥${towerExtra} · +${timeAdd.toFixed(1)}s续航`,
+          this.driving.renderLaneX,
+          playerY - 122 * ws,
+          '#F59E0B',
+          1.12
+        );
+      } else {
+        this.driving.spawnText(
+          `⏱ 送达续航 +${timeAdd.toFixed(1)}s`,
+          this.driving.renderLaneX,
+          playerY - 122 * ws,
+          '#34D399',
+          1.06
+        );
+      }
+    } else if (this.isFestivalChallenge && festivalRun) {
+      let festThemeBonus = 0;
+      let festThemeMsg = '';
+      if (festivalRun.id === 'spring_festival') {
+        festThemeBonus = preDeliveryHeight * 25;
+        festThemeMsg = `🧧 年货叠塔(${preDeliveryHeight}格) 红包+¥${festThemeBonus}`;
+      } else if (festivalRun.id === 'mid_autumn' && !(targetOrder?.damage ?? 0) && !targetOrder?.broken) {
+        festThemeBonus = Math.round(totalDrop * 0.45);
+        festThemeMsg = `🌕 月饼完好赏月加赏 +¥${festThemeBonus}`;
+      } else if (festivalRun.id === 'rainy_tarp' && !this.collisionPenalty.active) {
+        festThemeBonus = 35;
+        festThemeMsg = `🌧 暴雨稳控冷链 +¥${festThemeBonus}`;
+      } else if (festivalRun.id === 'winter_warm' && this.combo >= 2) {
+        festThemeBonus = Math.min(5, this.combo) * 18;
+        festThemeMsg = `❄️ 暖冬连送 ×${this.combo} +¥${festThemeBonus}`;
+      }
+      if (festThemeBonus > 0) {
+        this.runPerformanceBonus += festThemeBonus;
+        this.driving.spawnText(festThemeMsg, this.driving.renderLaneX, playerY - 122 * ws, '#FACC15', 1.1);
+      }
+    } else if (this.challengeMode === 'city' && this.drivingTime <= 30) {
+      const sprintBonus = Math.round(totalDrop * 0.25);
+      if (sprintBonus > 0) {
+        this.runPerformanceBonus += sprintBonus;
+        this.driving.spawnText(
+          `🏁 终盘30秒冲刺 +¥${sprintBonus}`,
+          this.driving.renderLaneX,
+          playerY - 122 * ws,
+          '#38BDF8',
+          1.1
+        );
+      }
+    }
+
     if (sameStopBundleTip > 0) {
       this.driving.spawnText(
         `🔗 同站联单打包！+¥${sameStopBundleTip}`,
@@ -15320,7 +15907,8 @@ export class GameCore {
           if (platform.loadData<string>('focusQuestNeighbor', '') === nb.id) {
             platform.saveData('focusQuestNeighbor', '');
           }
-          const rewardCoins = targetOrder.specialQuestRewardCoins ?? prefCfg.specialRequest.rewardCoins;
+          const rewardCoins = SPECIAL_QUEST_REWARD_COINS;
+          dailySystem.recordSpecialQuestCompleted();
           this.addEarnedCoins(rewardCoins);
           this.runSpecialNeighbors.add(nb.id);
           this.runSpecialQuestCompleted.push({
@@ -16279,45 +16867,83 @@ export class GameCore {
         this.checkCitySeasonAutoPopup();
       }
     }
+    if (this.isFestivalChallenge && this.activeFestival) {
+      const nowFest = new Date();
+      if (this.runDeliveries > 0) {
+        const coopAfter = addFestivalCoopContribution(this.activeFestival, this.runDeliveries, nowFest);
+        if (coopAfter.canClaimBadge && !this.levelPassed) {
+          this.showNotice(`🎊 全服共庆已达成！回玩法页领取「${coopAfter.badgeLabel}」`);
+        }
+      }
+    }
     if (this.isFestivalChallenge && this.levelPassed) {
       const fest = getFestivalById(this.activeFestival);
       if (fest) {
-        const claimKey = `festivalReward_${fest.id}_${getFestivalRotationKey(new Date())}`;
+        const nowFest = new Date();
+        const todayStr = todayKey();
+        const rotKey = getFestivalRotationKey(nowFest);
+        const claimKey = `festivalReward_${fest.id}_${rotKey}`;
         if (!platform.loadData(claimKey, false)) {
-          this.runFestivalReward = fest.rewardCoins;
+          this.runFestivalReward = FESTIVAL_FIRST_CLEAR_COINS;
           platform.saveData(claimKey, true);
           if (!this.festivalBadges.includes(fest.rewardBadge)) {
             this.festivalBadges.push(fest.rewardBadge);
           }
-          track('festival_complete', { id: fest.id, reward: fest.rewardCoins });
+          track('festival_complete', { id: fest.id, reward: FESTIVAL_FIRST_CLEAR_COINS });
         }
+
+        // Festival medal tiering: counts at most 1 clear per calendar day (1/3/6 days -> 铜/银/金章)
         const prevClears = this.festivalClears[fest.id] ?? 0;
         const prevStars = this.festivalBestStars[fest.id] ?? 0;
-        const nextClears = prevClears + 1;
+        const prevTier = getFestivalBadgeTier(prevClears, prevStars);
+        const countedMedalToday = this.festivalLastClearDay[fest.id] !== todayStr;
+        const nextClears = countedMedalToday ? prevClears + 1 : prevClears;
         const nextStars = Math.max(prevStars, this.runRating);
-        this.festivalClears[fest.id] = nextClears;
+        const nextTier = getFestivalBadgeTier(nextClears, nextStars);
+        if (countedMedalToday) {
+          this.festivalClears[fest.id] = nextClears;
+          this.festivalLastClearDay[fest.id] = todayStr;
+        }
         this.festivalBestStars[fest.id] = nextStars;
+        if (nextTier.tier > prevTier.tier) {
+          this.runFestivalTierUpTo = nextTier.tierLabel;
+        }
+
+        // Garage festival unlocks: counts at most 1 clear per 3-day festival rotation (2 rotations -> tower, 3 -> scooter)
+        const prevRotClears = this.festivalRotationClears[fest.id] ?? 0;
+        const countedRotationNow = this.festivalLastRotationKey[fest.id] !== rotKey;
+        const nextRotClears = countedRotationNow ? prevRotClears + 1 : prevRotClears;
+        if (countedRotationNow) {
+          this.festivalRotationClears[fest.id] = nextRotClears;
+          this.festivalLastRotationKey[fest.id] = rotKey;
+        }
+
         platform.saveData('festivalClears', this.festivalClears);
+        platform.saveData('festivalLastClearDay', this.festivalLastClearDay);
         platform.saveData('festivalBestStars', this.festivalBestStars);
+        platform.saveData('festivalRotationClears', this.festivalRotationClears);
+        platform.saveData('festivalLastRotationKey', this.festivalLastRotationKey);
 
         const scooterSkin = SCOOTER_SKINS.find((s) => s.festivalId === fest.id);
         const towerSkin = TOWER_SKINS.find((t) => t.festivalId === fest.id);
         let unlockedTowerNow = false;
         let unlockedScooterNow = false;
-        if (towerSkin && (nextClears >= 2 || nextStars >= 2) && !this.unlockedTowerSkins.includes(towerSkin.id)) {
+        if (towerSkin && nextRotClears >= 2 && !this.unlockedTowerSkins.includes(towerSkin.id)) {
           this.unlockedTowerSkins.push(towerSkin.id);
           unlockedTowerNow = true;
         }
-        if (scooterSkin && (nextClears >= 3 || nextStars >= 3) && !this.unlockedSkins.includes(scooterSkin.id)) {
+        if (scooterSkin && nextRotClears >= 3 && !this.unlockedSkins.includes(scooterSkin.id)) {
           this.unlockedSkins.push(scooterSkin.id);
           unlockedScooterNow = true;
         }
+        const coopSnap = getFestivalCoopSnapshot(fest.id, nowFest);
         if (unlockedTowerNow || unlockedScooterNow) {
           track('festival_skin_unlock', {
             id: fest.id,
             tower: unlockedTowerNow,
             scooter: unlockedScooterNow,
             clears: nextClears,
+            rotationClears: nextRotClears,
             stars: this.runRating,
           });
           if (unlockedTowerNow && unlockedScooterNow) {
@@ -16325,18 +16951,26 @@ export class GameCore {
           } else if (unlockedTowerNow) {
             this.showNotice(
               scooterSkin
-                ? `🎉 解锁「${fest.name}」限定货塔！累计3场或3★解锁涂装`
+                ? `🎉 解锁「${fest.name}」限定货塔！累计3轮解锁涂装`
                 : `🎉 解锁「${fest.name}」限定货塔！去车库装备`
             );
           } else {
             this.showNotice(`🎉 解锁「${fest.name}」限定涂装！去车库装备`);
           }
-        } else if (towerSkin && !this.unlockedTowerSkins.includes(towerSkin.id)) {
-          this.showNotice(`🎉 ${fest.name}首通(${nextClears}/2场) · 再过1场或2★解锁货塔！`);
-        } else if (scooterSkin && !this.unlockedSkins.includes(scooterSkin.id)) {
-          this.showNotice(`🎉 ${fest.name}通关(${nextClears}/3场) · 再过${Math.max(1, 3 - nextClears)}场或3★解锁涂装！`);
+        } else if (this.runFestivalTierUpTo) {
+          this.showNotice(
+            this.runFestivalReward > 0
+              ? `🏅 「${fest.rewardBadge}」晋升${this.runFestivalTierUpTo}！首通 +${this.runFestivalReward} 币`
+              : `🏅 「${fest.rewardBadge}」晋升为${this.runFestivalTierUpTo}！`
+          );
+        } else if (coopSnap.canClaimBadge) {
+          this.showNotice(`🎊 全服共庆已达成！回玩法页领「${coopSnap.badgeLabel}」`);
         } else if (this.runFestivalReward > 0) {
-          this.showNotice(`🎉 ${fest.name}完成，获得 ${fest.rewardCoins} 金币！`);
+          this.showNotice(`🎉 ${fest.name}本轮首通 +${this.runFestivalReward} 金币 · 车库已计 ${nextRotClears} 轮`);
+        } else if (countedMedalToday) {
+          this.showNotice(`🏅 ${fest.name}今日打卡 +1（累计${nextClears}天 · ${nextTier.nextHint}）`);
+        } else {
+          this.showNotice(`🎉 ${fest.name}通关！今日勋章与本轮车库计数均已达上限`);
         }
       }
     }
@@ -16454,20 +17088,85 @@ export class GameCore {
         this.checkCitySeasonAutoPopup();
       }
     }
-    const coinRate = getRunCoinRate(lvl, isSpecialMode);
-    const canEarnCoins =
-      !this.runNoCoinReplay && (this.levelPassed || this.challengeMode === 'endless');
-    this.lastCoinReward = !canEarnCoins
-      ? 0
-      : this.runDeliveries > 0 && totalRun > 0
-        ? Math.max(MIN_RUN_COINS, Math.round(totalRun * coinRate)) +
-          this.runFirstClearCoins +
-          (this.challengeMode === 'city' && this.levelPassed ? this.runCityLeagueReward : 0)
-        : this.runDeliveries > 0
-          ? 5 + this.runFirstClearCoins
-          : 0;
-    if (this.lastCoinReward > 0) {
-      this.addEarnedCoins(this.lastCoinReward);
+    this.runModeInRunGrant = null;
+    this.runDailyFirstClearCoins = 0;
+    if (isSpecialQuestMission) {
+      // Special quest: zero in-run fare conversion; fixed 100 coins already credited upon quest parcel delivery.
+      const questCoinsPaid = this.runSpecialQuestCompleted.reduce((s, q) => s + q.rewardCoins, 0);
+      this.lastCoinReward = questCoinsPaid;
+    } else if (this.isFestivalChallenge) {
+      // 3-day festival: zero in-run fare conversion; fixed 100 coins on first clear of this 3-day rotation only.
+      this.lastCoinReward = this.levelPassed ? this.runFestivalReward : 0;
+      if (this.lastCoinReward > 0) {
+        this.addEarnedCoins(this.lastCoinReward);
+      }
+    } else if (this.challengeMode === 'daily') {
+      // 老街限时 5 单: daily first clear +180 (separate from 300 in-run cap) + tiered 25%/12.5%/5% capped at 300/day.
+      if (this.levelPassed) {
+        const isFirstToday = dailySystem.markChallengeDone();
+        this.runDailyFirstClearCoins = isFirstToday ? CHALLENGE_REWARD : 0;
+        const grant = dailySystem.recordDailyChallengeInRunCoins(totalRun, MIN_RUN_COINS);
+        this.runModeInRunGrant = grant;
+        this.lastCoinReward = this.runDailyFirstClearCoins + grant.granted;
+        if (this.lastCoinReward > 0) {
+          this.addEarnedCoins(this.lastCoinReward);
+        }
+        if (this.runDailyFirstClearCoins > 0) {
+          this.showNotice(`每日挑战首通 +${this.runDailyFirstClearCoins} 金币`);
+        } else if (grant.cappedBefore) {
+          this.showNotice(WALLET_EMPTY_NOTICE);
+        }
+      } else {
+        const snap = dailySystem.snapshot;
+        this.runModeInRunGrant = {
+          granted: 0,
+          totalToday: Math.min(DAILY_MODE_INRUN_COIN_CAP, snap.dailyChallengeInRunCoins),
+          cap: DAILY_MODE_INRUN_COIN_CAP,
+          cappedBefore: snap.dailyChallengeInRunCoins >= DAILY_MODE_INRUN_COIN_CAP,
+          cappedAfter: snap.dailyChallengeInRunCoins >= DAILY_MODE_INRUN_COIN_CAP,
+          rate: dailySystem.getDailyChallengeCoinRate(),
+        };
+        this.lastCoinReward = 0;
+      }
+    } else if (this.challengeMode === 'endless') {
+      // 无尽冲分: tiered 10%/5%/2.5% capped at 300/day.
+      if (this.runDeliveries > 0 && totalRun > 0) {
+        const grant = dailySystem.recordEndlessInRunCoins(totalRun, MIN_RUN_COINS);
+        this.runModeInRunGrant = grant;
+        this.lastCoinReward = grant.granted;
+        if (this.lastCoinReward > 0) {
+          this.addEarnedCoins(this.lastCoinReward);
+        }
+        if (grant.cappedBefore) {
+          this.showNotice(WALLET_EMPTY_NOTICE);
+        }
+      } else {
+        const snap = dailySystem.snapshot;
+        this.runModeInRunGrant = {
+          granted: 0,
+          totalToday: Math.min(ENDLESS_MODE_INRUN_COIN_CAP, snap.endlessInRunCoins),
+          cap: ENDLESS_MODE_INRUN_COIN_CAP,
+          cappedBefore: snap.endlessInRunCoins >= ENDLESS_MODE_INRUN_COIN_CAP,
+          cappedAfter: snap.endlessInRunCoins >= ENDLESS_MODE_INRUN_COIN_CAP,
+          rate: dailySystem.getEndlessCoinRate(),
+        };
+        this.lastCoinReward = 0;
+      }
+    } else {
+      const coinRate = getRunCoinRate(lvl, isSpecialMode);
+      const canEarnCoins = !this.runNoCoinReplay && this.levelPassed;
+      this.lastCoinReward = !canEarnCoins
+        ? 0
+        : this.runDeliveries > 0 && totalRun > 0
+          ? Math.max(MIN_RUN_COINS, Math.round(totalRun * coinRate)) +
+            this.runFirstClearCoins +
+            (this.challengeMode === 'city' && this.levelPassed ? this.runCityLeagueReward : 0)
+          : this.runDeliveries > 0
+            ? 5 + this.runFirstClearCoins
+            : 0;
+      if (this.lastCoinReward > 0) {
+        this.addEarnedCoins(this.lastCoinReward);
+      }
     }
     const noUpgradesYet =
       this.unlockedBoxes.length <= 1 &&
@@ -16574,10 +17273,8 @@ export class GameCore {
     if (this.levelPassed && !this.isFestivalChallenge && (!this.challengeMode || this.challengeMode === 'city')) {
       for (const id of this.runSpecialNeighbors) this.addFamiliarity(id);
     }
-    if (this.challengeMode === 'daily' && this.levelPassed && dailySystem.markChallengeDone()) {
-      this.addEarnedCoins(120);
+    if (this.challengeMode === 'daily' && this.runDailyFirstClearCoins > 0) {
       this.saveProgress();
-      this.showNotice('每日挑战完成 +120 金币');
     }
     if (this.challengeMode === 'endless') {
       const best = platform.loadData<number>('endlessBest', 0);
@@ -17234,7 +17931,6 @@ export class GameCore {
       this.runCleanBonus +
       this.runRatingBonus +
       this.runFirstClearBonus +
-      this.runFestivalReward +
       this.runCityLeagueReward +
       this.runContractBonus;
     const perfPayout = this.levelPassed
@@ -18503,7 +19199,13 @@ export class GameCore {
     this.runPerformanceBonus += reward;
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
-    this.drivingTime = Math.min(this.maxDrivingTime + 15, this.drivingTime + 2.0);
+    if (this.challengeMode === 'city') {
+      // Strict fixed countdown in City Courier League: no time refill.
+    } else if (this.isFestivalChallenge || this.challengeMode === 'endless') {
+      this.drivingTime = Math.min(this.maxDrivingTime, this.drivingTime + 2.0);
+    } else {
+      this.drivingTime = Math.min(this.maxDrivingTime + 15, this.drivingTime + 2.0);
+    }
     platform.playSound('deliver');
     const ws = viewportAdapter.worldScale;
     this.driving.spawnText(`顺路加单 绩效+¥${reward}!`, this.driving.renderLaneX, this.driving.getPlayerScreenY() - 62 * ws, '#FACC15', 1.15);
@@ -18531,13 +19233,14 @@ export class GameCore {
             this.medalModeTabRects = [];
             this.medalPerkCardRects = [];
             this.medalTabRects = [];
+            this.festivalMedalTabRects = [];
             this.medalItemRects = [];
             if (this.state !== 'CODEX') this.state = 'CODEX';
             platform.playSound('tap');
             return;
           }
         }
-      } else {
+      } else if (this.medalCabinetMode === 'medals') {
         for (const tab of this.medalTabRects) {
           if (x >= tab.x && x <= tab.x + tab.w && y >= tab.y && y <= tab.y + tab.h) {
             this.medalCabinetPage = tab.page;
@@ -18551,11 +19254,20 @@ export class GameCore {
             return;
           }
         }
+      } else if (this.medalCabinetMode === 'festival') {
+        for (const tab of this.festivalMedalTabRects) {
+          if (x >= tab.x && x <= tab.x + tab.w && y >= tab.y && y <= tab.y + tab.h) {
+            this.festivalMedalPage = tab.page;
+            platform.playSound('tap');
+            return;
+          }
+        }
       }
       this.showMedalPanel = false;
       this.medalModeTabRects = [];
       this.medalPerkCardRects = [];
       this.medalTabRects = [];
+      this.festivalMedalTabRects = [];
       this.medalItemRects = [];
       platform.playSound('tap');
       return;
@@ -19233,12 +19945,23 @@ export class GameCore {
           const baseRunTotal = Math.max(0, this.getRunTotal() - this.runAdDoubleBonus);
           const doubleBonus = Math.max(60, baseRunTotal);
           this.runAdDoubleBonus += doubleBonus;
-          const isSpecialMode =
-            this.challengeMode !== null ||
-            this.isFestivalChallenge ||
-            this.activeSpecialQuestNeighborId !== null;
-          const coinRate = getRunCoinRate(this.getActiveLevelConfig().level, isSpecialMode);
-          const extraCoins = Math.max(MIN_RUN_COINS, Math.round(doubleBonus * coinRate));
+          let extraCoins: number;
+          if (this.challengeMode === 'daily' || this.challengeMode === 'endless') {
+            // Daily/Endless ad double is independent of the 300 in-run cap, capped at 300 coins per ad watch.
+            const modeRate =
+              this.runModeInRunGrant?.rate ??
+              (this.challengeMode === 'daily'
+                ? dailySystem.getDailyChallengeCoinRate()
+                : dailySystem.getEndlessCoinRate());
+            extraCoins = Math.min(
+              AD_DOUBLE_MODE_COIN_CAP,
+              Math.max(MIN_RUN_COINS, Math.round(doubleBonus * modeRate))
+            );
+          } else {
+            const isSpecialMode = this.challengeMode !== null;
+            const coinRate = getRunCoinRate(this.getActiveLevelConfig().level, isSpecialMode);
+            extraCoins = Math.max(MIN_RUN_COINS, Math.round(doubleBonus * coinRate));
+          }
           const prevRank = getRiderRank(this.totalEarnedCoins).current;
           this.addEarnedCoins(extraCoins);
           const nextRank = getRiderRank(this.totalEarnedCoins).current;
@@ -19254,8 +19977,8 @@ export class GameCore {
           this.summaryAnimTime = 0.05;
           this.showNotice(
             nextRank.level > prevRank.level
-              ? `🎉 收益翻倍 +¥${doubleBonus}！晋升「${nextRank.title}」`
-              : `🎉 本局收益已成功翻倍！额外获得 +¥${doubleBonus}`
+              ? `🎉 收益翻倍 +${extraCoins}币！晋升「${nextRank.title}」`
+              : `🎉 看视频翻倍成功！额外获得 +${extraCoins} 金币`
           );
         });
         return;
@@ -19447,7 +20170,7 @@ export class GameCore {
         const festName = getFestivalById(skinDef.festivalId)?.name ?? '节日';
         const p = this.getFestivalUnlockProgress(skinDef.festivalId);
         this.showNotice(
-          `通关「${festName}」3场或单局3★解锁涂装（当前 ${p.clears}/3 场 · 最高 ${p.bestStars}★）`
+          `累计通关「${festName}」3 轮解锁涂装（每轮仅计1次，当前 ${p.rotationClears}/3 轮）`
         );
         return;
       }
@@ -19485,7 +20208,7 @@ export class GameCore {
         const festName = getFestivalById(towerDef.festivalId)?.name ?? '节日';
         const p = this.getFestivalUnlockProgress(towerDef.festivalId);
         this.showNotice(
-          `通关「${festName}」2场或单局2★解锁货塔（当前 ${p.clears}/2 场 · 最高 ${p.bestStars}★）`
+          `累计通关「${festName}」2 轮解锁货塔（每轮仅计1次，当前 ${p.rotationClears}/2 轮）`
         );
         return;
       }
@@ -19845,7 +20568,7 @@ export class GameCore {
     ctx.textBaseline = 'middle';
     ResourceManager.drawText(
       ctx,
-      `🏁 ${city.platePrefix} · ${city.name} · ${profile.tierName}`,
+      `🏁 ${city.platePrefix} · ${city.name} · 公平周种子同图赛`,
       vm.cx,
       bannerY + bannerH * 0.52,
       bannerW - vm.s(14)
@@ -22215,8 +22938,10 @@ export class GameCore {
     if (this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL) {
       const medalTier = this.getFiveHeartTier();
       const qStats = this.getDailyQuestStats();
+      const festivalBadgeTotal = this.festivalBadges.length + this.festivalCoopBadges.length;
+      const totalBadgeCount = qStats.badgesCollected + festivalBadgeTotal;
       const mp = ll.medalPillRect;
-      const hasAnyMedal = medalTier > 0 || qStats.badgesCollected > 0;
+      const hasAnyMedal = medalTier > 0 || totalBadgeCount > 0;
       const mFill =
         medalTier === 3 ? '#FACC15' : medalTier === 2 ? '#E2E8F0' : hasAnyMedal ? '#FDE68A' : '#FFFBF0';
       spriteManager.drawCelPanel(
@@ -22236,7 +22961,7 @@ export class GameCore {
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(
         ctx,
-        qStats.badgesCollected > 0 ? `🏅${qStats.badgesCollected}` : '🏅勋章',
+        totalBadgeCount > 0 ? `🏅${totalBadgeCount}` : '🏅勋章',
         mp.x + mp.w * 0.5,
         mp.y + mp.h * 0.5,
         mp.w - ll.s(4)
@@ -22258,11 +22983,13 @@ export class GameCore {
     if (this.maxUnlockedLevel >= MODES_UNLOCK_LEVEL) {
       const fb = ll.festivalBtnRect;
       this.drawLobbyDockButton(ctx, fb.x, fb.y, fb.w, fb.h, 'festival', '玩法', '#FEF08A', '#D97706');
+      const nowLobby = new Date();
       const activeFestival = getActiveFestival(
-        new Date(),
+        nowLobby,
         platform.loadData<string>('festivalOverride', '')
       );
       if (activeFestival) {
+        const coopLobby = getFestivalCoopSnapshot(activeFestival.id, nowLobby);
         const bx = fb.x + fb.w - ll.s(5);
         const by = fb.y + ll.s(5);
         ctx.fillStyle = '#DC2626';
@@ -22277,6 +23004,30 @@ export class GameCore {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ResourceManager.drawText(ctx, '!', bx, by + ll.s(0.5));
+
+        // Compact live festival countdown / co-op claim tag right below the Mode Hub button
+        const tagW = Math.max(fb.w + ll.s(10), ll.s(62));
+        const tagH = ll.s(15);
+        const tagX = Math.max(ll.stageLeft + ll.s(6), fb.x + (fb.w - tagW) * 0.5);
+        const tagY = fb.y + fb.h + ll.s(4);
+        ctx.fillStyle = coopLobby.canClaimBadge ? '#FEF08A' : '#FFF7ED';
+        ctx.strokeStyle = coopLobby.canClaimBadge ? '#DC2626' : '#D97706';
+        ctx.lineWidth = ll.lw(1.2);
+        ctx.beginPath();
+        ctx.roundRect(tagX, tagY, tagW, tagH, tagH * 0.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = coopLobby.canClaimBadge ? '#B91C1C' : '#9A3412';
+        ctx.font = `bold ${ll.font(7.6, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(
+          ctx,
+          coopLobby.canClaimBadge ? '🎁领共庆章' : formatFestivalCountdown(nowLobby),
+          tagX + tagW * 0.5,
+          tagY + tagH * 0.52,
+          tagW - ll.s(6)
+        );
       }
     }
 
@@ -22571,10 +23322,12 @@ export class GameCore {
     ctx.fillStyle = 'rgba(20, 12, 6, 0.68)';
     ctx.fillRect(0, 0, ll.w, ll.h);
 
-    const mw = Math.min(ll.s(334), ll.stageWidth - ll.s(18));
-    const mh = Math.min(ll.safeHeight - ll.s(18), ll.s(492));
+    const mw = Math.min(ll.s(348), ll.stageWidth - ll.s(14));
+    const mh = Math.min(ll.safeHeight - ll.s(16), ll.s(582));
     const mx = ll.cx - mw * 0.5;
-    const my = Math.max(ll.topPad + ll.s(10), (ll.h - mh) * 0.46);
+    const my = Math.max(ll.topPad + ll.s(8), (ll.h - mh) * 0.48);
+    const padX = ll.s(16);
+    const contentW = mw - padX * 2;
     ResourceManager.drawCreamPanel(ctx, mx, my, mw, mh, ll.s(18));
 
     const qStats = this.getDailyQuestStats();
@@ -22583,21 +23336,21 @@ export class GameCore {
 
     // Modal Title & Close Icon
     ctx.fillStyle = INK;
-    ctx.font = `900 ${ll.font(16, 13.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `900 ${ll.font(16.5, 13.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, '特权与勋章馆', mx + ll.s(18), my + ll.s(23));
+    ResourceManager.drawText(ctx, '特权与勋章馆', mx + padX + ll.s(2), my + ll.s(25));
 
     ctx.fillStyle = '#8C6239';
     ctx.textAlign = 'right';
-    ctx.font = `bold ${ll.font(14, 11)}px sans-serif`;
-    ResourceManager.drawText(ctx, '✕', mx + mw - ll.s(18), my + ll.s(23));
+    ctx.font = `bold ${ll.font(14.5, 11.5)}px sans-serif`;
+    ResourceManager.drawText(ctx, '✕', mx + mw - padX - ll.s(2), my + ll.s(25));
 
     // Equipped status pill right next to title
     const eqPillW = ll.s(138);
-    const eqPillH = ll.s(20);
-    const eqPillX = mx + mw - ll.s(36) - eqPillW;
-    const eqPillY = my + ll.s(13);
+    const eqPillH = ll.s(22);
+    const eqPillX = mx + mw - padX - ll.s(22) - eqPillW;
+    const eqPillY = my + ll.s(14);
     ctx.fillStyle = equippedBadge ? '#FEF3C7' : '#F5EFE2';
     ctx.strokeStyle = equippedBadge ? '#D97706' : '#D6C2A3';
     ctx.lineWidth = ll.lw(1.3);
@@ -22616,18 +23369,20 @@ export class GameCore {
       eqPillW - ll.s(10)
     );
 
-    // Top 2-Mode Segmented Switcher: 荣誉勋章 / 街区特权
-    const modeY = my + ll.s(41);
-    const modeH = ll.s(28);
-    const modeGap = ll.s(8);
-    const modeW = (mw - ll.s(28) - modeGap) * 0.5;
-    const modes: { mode: 'medals' | 'perks'; label: string }[] = [
-      { mode: 'perks', label: `街区常驻特权 (${activePerkCount}/4)` },
-      { mode: 'medals', label: `荣誉勋章 (${qStats.badgesCollected}/${this.neighbors.length})` },
+    // Top 3-Mode Segmented Switcher: 街区特权 / 街坊勋章 / 节日勋章
+    const modeY = my + ll.s(46);
+    const modeH = ll.s(30);
+    const modeGap = ll.s(7);
+    const modeW = (contentW - modeGap * 2) / 3;
+    const festUnlockedCount = FESTIVALS.filter((f) => (this.festivalClears[f.id] ?? 0) > 0).length;
+    const modes: { mode: 'medals' | 'perks' | 'festival'; label: string }[] = [
+      { mode: 'perks', label: `街区特权 ${activePerkCount}/4` },
+      { mode: 'medals', label: `街坊勋章 ${qStats.badgesCollected}/${this.neighbors.length}` },
+      { mode: 'festival', label: `节日勋章 ${festUnlockedCount}/${FESTIVALS.length}` },
     ];
     this.medalModeTabRects = [];
     modes.forEach((m, idx) => {
-      const tx = mx + ll.s(14) + idx * (modeW + modeGap);
+      const tx = mx + padX + idx * (modeW + modeGap);
       const active = this.medalCabinetMode === m.mode;
       this.medalModeTabRects.push({ mode: m.mode, x: tx, y: modeY, w: modeW, h: modeH });
       ctx.fillStyle = active ? '#FACC15' : '#FFFDF7';
@@ -22638,38 +23393,369 @@ export class GameCore {
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = active ? INK : '#78553A';
-      ctx.font = `900 ${ll.font(10.2, 8.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `900 ${ll.font(9.4, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, m.label, tx + modeW * 0.5, modeY + modeH * 0.52, modeW - ll.s(10));
+      ResourceManager.drawText(ctx, m.label, tx + modeW * 0.5, modeY + modeH * 0.52, modeW - ll.s(8));
     });
 
-    if (this.medalCabinetMode === 'perks') {
+    if (this.medalCabinetMode === 'festival') {
       this.medalTabRects = [];
       this.medalItemRects = [];
       this.medalPerkCardRects = [];
 
+      const nowModal = new Date();
+      const festOverride = platform.loadData<string>('festivalOverride', '');
+      const statuses = getFestivalStatuses(nowModal, festOverride);
+      const nextPrev = getNextFestivalPreview(nowModal, festOverride);
+
+      // Section 1: Top Global Co-op Medals Showcase Card (mirrors 5心街坊大勋章)
+      const sec1Y = modeY + modeH + ll.s(13);
+      const sec1H = ll.s(96);
+      ctx.fillStyle = '#FFF7E6';
+      ctx.strokeStyle = '#E5CFA8';
+      ctx.lineWidth = ll.lw(1.5);
+      ctx.beginPath();
+      ctx.roundRect(mx + padX, sec1Y, contentW, sec1H, ll.s(13));
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#7C2D12';
+      ctx.font = `900 ${ll.font(10.6, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        `全服共庆节日勋章 (${this.festivalCoopBadges.length}/${FESTIVALS.length})`,
+        mx + padX + ll.s(10),
+        sec1Y + ll.s(16)
+      );
+      ctx.fillStyle = '#B45309';
+      ctx.font = `bold ${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'right';
+      ResourceManager.drawText(
+        ctx,
+        '全服送单达标 · 共同点亮',
+        mx + mw - padX - ll.s(10),
+        sec1Y + ll.s(16)
+      );
+
+      const coopGap = ll.s(6);
+      const coopPadX = ll.s(10);
+      const coopSlotW = (contentW - coopPadX * 2 - coopGap * (FESTIVALS.length - 1)) / FESTIVALS.length;
+      const coopSlotH = ll.s(56);
+      const coopSlotY = sec1Y + ll.s(31);
+      FESTIVALS.forEach((fest, i) => {
+        const sx = mx + padX + coopPadX + i * (coopSlotW + coopGap);
+        const hasCoop = this.festivalCoopBadges.includes(fest.id);
+        const st = statuses.find((s) => s.festival.id === fest.id);
+        const isActiveNow = st?.state === 'active';
+        ctx.fillStyle = hasCoop ? '#FEF08A' : isActiveNow ? '#FFFBEB' : '#FFFDF7';
+        ctx.strokeStyle = hasCoop ? '#D97706' : isActiveNow ? '#EA580C' : '#DECBB1';
+        ctx.lineWidth = ll.lw(hasCoop || isActiveNow ? 1.6 : 1.1);
+        ctx.beginPath();
+        ctx.roundRect(sx, coopSlotY, coopSlotW, coopSlotH, ll.s(9));
+        ctx.fill();
+        ctx.stroke();
+
+        this.drawMedalEmblem(
+          ctx,
+          sx + coopSlotW * 0.5,
+          coopSlotY + ll.s(20),
+          ll.s(8.8),
+          hasCoop ? 'gold' : 'locked',
+          'star'
+        );
+
+        const shortFestTitleMap: Record<FestivalId, string> = {
+          spring_festival: '春节',
+          mid_autumn: '中秋',
+          double_eleven: '双11',
+          rainy_tarp: '雨季',
+          winter_warm: '冬日',
+        };
+        const shortTitle = shortFestTitleMap[fest.id] ?? fest.name.slice(0, 2);
+        ctx.fillStyle = hasCoop ? '#78350F' : '#6B4226';
+        ctx.font = `900 ${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, shortTitle, sx + coopSlotW * 0.5, coopSlotY + ll.s(38), coopSlotW - ll.s(4));
+
+        ctx.fillStyle = hasCoop ? '#B45309' : isActiveNow ? '#EA580C' : '#A8835A';
+        ctx.font = `bold ${ll.font(7.6, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(
+          ctx,
+          hasCoop ? '已共庆' : isActiveNow ? '进行中' : '待达成',
+          sx + coopSlotW * 0.5,
+          coopSlotY + ll.s(49),
+          coopSlotW - ll.s(4)
+        );
+      });
+
+      // Section 2 Header + 2 Page Tabs (matching 街坊勋章)
+      const sec2HeaderY = sec1Y + sec1H + ll.s(18);
+      ctx.fillStyle = INK;
+      ctx.font = `900 ${ll.font(11, 9.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        `节日升阶勋章 (${festUnlockedCount}/${FESTIVALS.length})`,
+        mx + padX + ll.s(2),
+        sec2HeaderY
+      );
+      ctx.fillStyle = '#7C4A21';
+      ctx.font = `bold ${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'right';
+      ResourceManager.drawText(
+        ctx,
+        '每日计1次 · 1/3/6天升阶',
+        mx + mw - padX - ll.s(2),
+        sec2HeaderY
+      );
+
+      const festPages = [
+        { label: '佳节盛典', page: 0, items: FESTIVALS.slice(0, 4) },
+        { label: '暖冬与预告', page: 1, items: FESTIVALS.slice(4) },
+      ];
+      const tabY = sec2HeaderY + ll.s(12);
+      const tabGap = ll.s(8);
+      const tabW = (contentW - tabGap) / 2;
+      const tabH = ll.s(28);
+      this.festivalMedalTabRects = [];
+      festPages.forEach((fp, idx) => {
+        const tx = mx + padX + idx * (tabW + tabGap);
+        const active = this.festivalMedalPage === fp.page;
+        const unlockedInTab = fp.items.filter((f) => (this.festivalClears[f.id] ?? 0) > 0).length;
+        this.festivalMedalTabRects.push({ page: fp.page, x: tx, y: tabY, w: tabW, h: tabH });
+
+        ctx.fillStyle = active ? '#FACC15' : '#FFFDF5';
+        ctx.strokeStyle = active ? INK : '#D6C2A3';
+        ctx.lineWidth = ll.lw(active ? 1.8 : 1.3);
+        ctx.beginPath();
+        ctx.roundRect(tx, tabY, tabW, tabH, ll.s(8));
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = active ? INK : '#78553A';
+        ctx.font = `bold ${ll.font(9.8, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(
+          ctx,
+          `${fp.label} (${unlockedInTab}/${fp.items.length})`,
+          tx + tabW * 0.5,
+          tabY + tabH * 0.52,
+          tabW - ll.s(10)
+        );
+      });
+
+      // Spacious 2×2 Showcase Card Grid (identical anatomy to 街坊勋章)
+      const gridTop = tabY + tabH + ll.s(12);
+      const cellGapX = ll.s(11);
+      const cellGapY = ll.s(11);
+      const cellW = (contentW - cellGapX) / 2;
+      const availGridH = my + mh - ll.s(30) - gridTop;
+      const cellH = Math.min(ll.s(126), (availGridH - cellGapY) / 2);
+
+      const pageItems = this.festivalMedalPage === 0 ? FESTIVALS.slice(0, 4) : FESTIVALS.slice(4);
+      pageItems.forEach((fest, localIdx) => {
+        const col = localIdx % 2;
+        const row = Math.floor(localIdx / 2);
+        const cx = mx + padX + col * (cellW + cellGapX);
+        const cy = gridTop + row * (cellH + cellGapY);
+        const clears = this.festivalClears[fest.id] ?? 0;
+        const bestStars = this.festivalBestStars[fest.id] ?? 0;
+        const tierInfo = getFestivalBadgeTier(clears, bestStars);
+        const st = statuses.find((s) => s.festival.id === fest.id);
+        const isActiveNow = st?.state === 'active';
+        const unlocked = tierInfo.tier > 0;
+        const countedToday = this.festivalLastClearDay[fest.id] === todayKey();
+
+        ResourceManager.drawCreamPanel(ctx, cx, cy, cellW, cellH, ll.s(12));
+
+        if (isActiveNow || unlocked) {
+          ctx.strokeStyle = isActiveNow ? '#D97706' : tierInfo.tier === 3 ? '#CA8A04' : '#B45309';
+          ctx.lineWidth = ll.lw(isActiveNow ? 2.1 : 1.6);
+          ctx.beginPath();
+          ctx.roundRect(cx + ll.s(1), cy + ll.s(1), cellW - ll.s(2), cellH - ll.s(2), ll.s(11));
+          ctx.stroke();
+        }
+
+        // Top tinted badge header bar
+        const headH = ll.s(24);
+        ctx.fillStyle =
+          tierInfo.tier === 3
+            ? '#FEF08A'
+            : tierInfo.tier === 2
+              ? '#E2E8F0'
+              : tierInfo.tier === 1
+                ? '#FFEDD5'
+                : '#F5EFE2';
+        ctx.beginPath();
+        ctx.roundRect(cx + ll.s(9), cy + ll.s(8), cellW - ll.s(18), headH, ll.s(7));
+        ctx.fill();
+
+        ctx.fillStyle = unlocked ? '#78350F' : '#6B4226';
+        ctx.font = `900 ${ll.font(11, 9.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(
+          ctx,
+          fest.rewardBadge,
+          cx + cellW * 0.5,
+          cy + ll.s(8) + headH * 0.52,
+          cellW - ll.s(22)
+        );
+
+        // Middle emblem + 2-line daily progression info
+        const pillH = ll.s(22);
+        const pillY = cy + cellH - pillH - ll.s(9);
+        const midY = (cy + ll.s(8) + headH + pillY) * 0.5;
+        this.drawMedalEmblem(
+          ctx,
+          cx + ll.s(28),
+          midY,
+          ll.s(12.5),
+          tierInfo.tone,
+          'star'
+        );
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = INK;
+        ctx.font = `bold ${ll.font(10.2, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(
+          ctx,
+          `${fest.name} · ${tierInfo.tierLabel || '未点亮'}`,
+          cx + ll.s(48),
+          midY - ll.s(8),
+          cellW - ll.s(54)
+        );
+
+        ctx.fillStyle = unlocked ? '#92400E' : '#8C6239';
+        ctx.font = `${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(
+          ctx,
+          clears > 0 ? `已打卡 ${clears} 天 · ${tierInfo.nextHint}` : tierInfo.nextHint,
+          cx + ll.s(48),
+          midY + ll.s(8),
+          cellW - ll.s(54)
+        );
+
+        // Bottom status pill
+        const pillX = cx + ll.s(10);
+        const pillW = cellW - ll.s(20);
+        ctx.fillStyle = isActiveNow ? (countedToday ? '#DCFCE7' : '#FACC15') : '#EFE5D3';
+        ctx.strokeStyle = isActiveNow ? (countedToday ? '#15803D' : INK) : '#D6C2A3';
+        ctx.lineWidth = ll.lw(1.2);
+        ctx.beginPath();
+        ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = isActiveNow ? (countedToday ? '#15803D' : INK) : '#7C5836';
+        ctx.font = `bold ${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(
+          ctx,
+          isActiveNow
+            ? countedToday
+              ? `今日已打卡 · ${st?.countdownLabel ?? '进行中'}`
+              : `🔥 ${st?.countdownLabel ?? '进行中'}`
+            : `⏳ ${st?.daysUntilStart ?? 3} 天后轮换开启`,
+          pillX + pillW * 0.5,
+          pillY + pillH * 0.53,
+          pillW - ll.s(10)
+        );
+      });
+
+      // On Page 2, show a calm 15-day Rotation Schedule card beside Winter Festival
+      if (this.festivalMedalPage === 1) {
+        const cx = mx + padX + (cellW + cellGapX);
+        const cy = gridTop;
+        ctx.fillStyle = '#FFFDF7';
+        ctx.strokeStyle = '#E5CFA8';
+        ctx.lineWidth = ll.lw(1.4);
+        ctx.beginPath();
+        ctx.roundRect(cx, cy, cellW, cellH, ll.s(12));
+        ctx.fill();
+        ctx.stroke();
+
+        const headH = ll.s(24);
+        ctx.fillStyle = '#FEF3C7';
+        ctx.beginPath();
+        ctx.roundRect(cx + ll.s(9), cy + ll.s(8), cellW - ll.s(18), headH, ll.s(7));
+        ctx.fill();
+        ctx.fillStyle = '#92400E';
+        ctx.font = `900 ${ll.font(10.6, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, '15 天节日轮换', cx + cellW * 0.5, cy + ll.s(8) + headH * 0.52);
+
+        ctx.fillStyle = '#78553A';
+        ctx.font = `bold ${ll.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(
+          ctx,
+          nextPrev ? `下期：${nextPrev.nextFestival.name}` : '五大主题轮换',
+          cx + cellW * 0.5,
+          cy + ll.s(54),
+          cellW - ll.s(18)
+        );
+        ctx.fillStyle = '#A8835A';
+        ctx.font = `${ll.font(8.6, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(
+          ctx,
+          nextPrev ? `${nextPrev.daysUntilStart} 天后开启（持续3天）` : '每轮持续 3 天',
+          cx + cellW * 0.5,
+          cy + ll.s(74),
+          cellW - ll.s(18)
+        );
+        ResourceManager.drawText(
+          ctx,
+          '勋章每日计1次 · 车库每轮计1次',
+          cx + cellW * 0.5,
+          cy + ll.s(98),
+          cellW - ll.s(16)
+        );
+      }
+
+      ctx.fillStyle = '#A8835A';
+      ctx.font = `${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '点击空白处关闭', ll.cx, my + mh - ll.s(14));
+      ctx.restore();
+      return;
+    }
+
+    if (this.medalCabinetMode === 'perks') {
+      this.medalTabRects = [];
+      this.festivalMedalTabRects = [];
+      this.medalItemRects = [];
+      this.medalPerkCardRects = [];
+
       // Subtle intro caption
-      const subY = modeY + modeH + ll.s(15);
+      const subY = modeY + modeH + ll.s(18);
       ctx.fillStyle = '#8C6239';
-      ctx.font = `bold ${ll.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${ll.font(9.6, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(
         ctx,
-        '整页街坊全部达成 5 心，永久激活对应街区常驻特权（全模式生效）',
+        '整页街坊全部达成 5 心，永久激活对应街区常驻特权',
         ll.cx,
         subY,
-        mw - ll.s(28)
+        contentW
       );
 
       // 4 Spacious District Passive Perk Cards
-      const listTop = subY + ll.s(14);
-      const listBottom = my + mh - ll.s(28);
-      const cardGap = ll.s(10);
-      const cardH = Math.min(ll.s(84), Math.floor((listBottom - listTop - cardGap * 3) / 4));
-      const cardX = mx + ll.s(14);
-      const cardW = mw - ll.s(28);
+      const listTop = subY + ll.s(16);
+      const listBottom = my + mh - ll.s(30);
+      const cardGap = ll.s(12);
+      const cardH = Math.min(ll.s(98), Math.floor((listBottom - listTop - cardGap * 3) / 4));
+      const cardX = mx + padX;
+      const cardW = contentW;
 
       CODEX_DISTRICT_PERKS.forEach((def, pageIdx) => {
         const st = this.getCodexDistrictPerkStatus(pageIdx);
@@ -22680,13 +23766,13 @@ export class GameCore {
         ctx.strokeStyle = st.active ? '#16A34A' : '#E2D0B4';
         ctx.lineWidth = ll.lw(st.active ? 1.8 : 1.4);
         ctx.beginPath();
-        ctx.roundRect(cardX, cy, cardW, cardH, ll.s(12));
+        ctx.roundRect(cardX, cy, cardW, cardH, ll.s(13));
         ctx.fill();
         ctx.stroke();
 
         // Left themed circular crest
-        const iconR = ll.s(18);
-        const iconCx = cardX + ll.s(28);
+        const iconR = ll.s(19);
+        const iconCx = cardX + ll.s(30);
         const iconCy = cy + cardH * 0.5;
         ctx.fillStyle = st.active ? '#DCFCE7' : def.bgTint;
         ctx.strokeStyle = st.active ? '#16A34A' : def.accentColor;
@@ -22697,22 +23783,22 @@ export class GameCore {
         ctx.stroke();
 
         const iconKey = pageIdx === 0 ? 'shield' : pageIdx === 1 ? 'snow' : pageIdx === 2 ? 'balance' : 'sparkle';
-        ResourceManager.drawIcon(ctx, iconKey, iconCx, iconCy, ll.s(9));
+        ResourceManager.drawIcon(ctx, iconKey, iconCx, iconCy, ll.s(9.5));
 
         // Middle: District + Perk Title, Effect description, 5-Heart progress bar
-        const textX = cardX + ll.s(56);
-        const rightBtnW = ll.s(64);
-        const textMaxW = cardW - ll.s(68) - rightBtnW;
+        const textX = cardX + ll.s(60);
+        const rightBtnW = ll.s(66);
+        const textMaxW = cardW - ll.s(74) - rightBtnW;
 
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = INK;
-        ctx.font = `900 ${ll.font(11.5, 9.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.font = `900 ${ll.font(11.6, 9.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ResourceManager.drawText(
           ctx,
           `${def.tabLabel} · ${def.perkName}`,
           textX,
-          cy + cardH * 0.27,
+          cy + cardH * 0.26,
           textMaxW
         );
 
@@ -22727,9 +23813,9 @@ export class GameCore {
         );
 
         // Progress bar + count
-        const pbW = Math.min(textMaxW - ll.s(52), ll.s(108));
-        const pbH = ll.s(6);
-        const pbY = cy + cardH * 0.76 - pbH * 0.5;
+        const pbW = Math.min(textMaxW - ll.s(54), ll.s(112));
+        const pbH = ll.s(6.5);
+        const pbY = cy + cardH * 0.77 - pbH * 0.5;
         ctx.fillStyle = '#EFE3CE';
         ctx.beginPath();
         ctx.roundRect(textX, pbY, pbW, pbH, pbH * 0.5);
@@ -22751,13 +23837,13 @@ export class GameCore {
         ResourceManager.drawText(
           ctx,
           `${st.fiveHeartCount}/${st.total} 满心`,
-          textX + pbW + ll.s(7),
-          cy + cardH * 0.76
+          textX + pbW + ll.s(8),
+          cy + cardH * 0.77
         );
 
         // Right-side status / jump pill
-        const pillH = ll.s(24);
-        const pillX = cardX + cardW - rightBtnW - ll.s(10);
+        const pillH = ll.s(26);
+        const pillX = cardX + cardW - rightBtnW - ll.s(12);
         const pillY = cy + (cardH - pillH) * 0.5;
         ctx.fillStyle = st.active ? '#16A34A' : '#FEF3C7';
         ctx.strokeStyle = st.active ? '#15803D' : '#D9A557';
@@ -22792,21 +23878,22 @@ export class GameCore {
       ctx.font = `${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, '点击卡片可跳转对应街区 · 点击空白处关闭', ll.cx, my + mh - ll.s(13));
+      ResourceManager.drawText(ctx, '点击卡片可跳转对应街区 · 点击空白处关闭', ll.cx, my + mh - ll.s(14));
       ctx.restore();
       return;
     }
 
     this.medalPerkCardRects = [];
+    this.festivalMedalTabRects = [];
 
     // Section 1: 5-Heart Neighbor Grand Medals Showcase Card
-    const sec1Y = modeY + modeH + ll.s(9);
-    const sec1H = ll.s(80);
+    const sec1Y = modeY + modeH + ll.s(13);
+    const sec1H = ll.s(94);
     ctx.fillStyle = '#FFF7E6';
     ctx.strokeStyle = '#E5CFA8';
     ctx.lineWidth = ll.lw(1.5);
     ctx.beginPath();
-    ctx.roundRect(mx + ll.s(14), sec1Y, mw - ll.s(28), sec1H, ll.s(12));
+    ctx.roundRect(mx + padX, sec1Y, contentW, sec1H, ll.s(13));
     ctx.fill();
     ctx.stroke();
 
@@ -22814,21 +23901,22 @@ export class GameCore {
     const fiveHeartCnt = this.getFiveHeartCount();
     const nextNeed =
       curTier >= 3
-        ? '已达成金章 (+15%小费)'
-        : `再达成 ${[5, 10, 15][curTier] - fiveHeartCnt} 位5心升${['铜', '银', '金'][curTier]}章`;
+        ? '已满金章 (+15%小费)'
+        : `再满 ${[5, 10, 15][curTier] - fiveHeartCnt} 位升${['铜', '银', '金'][curTier]}章`;
     ctx.fillStyle = '#7C2D12';
-    ctx.font = `900 ${ll.font(10.2, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `900 ${ll.font(10.6, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
     ResourceManager.drawText(
       ctx,
-      `5心街坊大勋章 (${fiveHeartCnt}/15位 · 自动加成)`,
-      mx + ll.s(22),
-      sec1Y + ll.s(15)
+      `5心街坊大勋章 (${fiveHeartCnt}/15位)`,
+      mx + padX + ll.s(10),
+      sec1Y + ll.s(16)
     );
     ctx.fillStyle = '#B45309';
     ctx.font = `bold ${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'right';
-    ResourceManager.drawText(ctx, nextNeed, mx + mw - ll.s(22), sec1Y + ll.s(15));
+    ResourceManager.drawText(ctx, nextNeed, mx + mw - padX - ll.s(10), sec1Y + ll.s(16));
 
     const grandTiers: {
       name: string;
@@ -22841,49 +23929,51 @@ export class GameCore {
       { name: '银章', need: 10, tip: '小费+10%', tone: 'silver', fill: '#F1F5F9' },
       { name: '金章', need: 15, tip: '小费+15%', tone: 'gold', fill: '#FEF08A' },
     ];
-    const tGap = ll.s(7);
-    const tW = (mw - ll.s(44) - tGap * 2) / 3;
-    const tH = ll.s(43);
-    const tY = sec1Y + ll.s(28);
+    const tGap = ll.s(8);
+    const tPadX = ll.s(10);
+    const tW = (contentW - tPadX * 2 - tGap * 2) / 3;
+    const tH = ll.s(52);
+    const tY = sec1Y + ll.s(32);
     grandTiers.forEach((t, i) => {
-      const tx = mx + ll.s(22) + i * (tW + tGap);
+      const tx = mx + padX + tPadX + i * (tW + tGap);
       const reached = fiveHeartCnt >= t.need;
       const isCurrent = curTier === i + 1;
       ctx.fillStyle = reached ? t.fill : '#FFFDF7';
       ctx.strokeStyle = isCurrent ? '#B45309' : reached ? '#D97706' : '#DECBB1';
       ctx.lineWidth = ll.lw(isCurrent ? 2 : 1.3);
       ctx.beginPath();
-      ctx.roundRect(tx, tY, tW, tH, ll.s(9));
+      ctx.roundRect(tx, tY, tW, tH, ll.s(10));
       ctx.fill();
       ctx.stroke();
 
       this.drawMedalEmblem(
         ctx,
-        tx + ll.s(16),
-        tY + tH * 0.56,
-        ll.s(8.5),
+        tx + ll.s(17),
+        tY + tH * 0.52,
+        ll.s(9),
         reached ? t.tone : 'locked',
         'heart'
       );
 
       ctx.textAlign = 'left';
       ctx.fillStyle = reached ? INK : '#8C6239';
-      ctx.font = `900 ${ll.font(9.8, 8.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, `${t.name}·${t.need}位`, tx + ll.s(29), tY + ll.s(15));
+      ctx.font = `900 ${ll.font(10, 8.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, `${t.name}·${t.need}位`, tx + ll.s(31), tY + ll.s(18));
       ctx.fillStyle = reached ? '#B45309' : '#A8835A';
       ctx.font = `bold ${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, t.tip, tx + ll.s(29), tY + ll.s(30));
+      ResourceManager.drawText(ctx, t.tip, tx + ll.s(31), tY + ll.s(36));
     });
 
     // Section 2 Header + 4 District Category Tabs (matching 街坊图鉴)
-    const sec2HeaderY = sec1Y + sec1H + ll.s(14);
+    const sec2HeaderY = sec1Y + sec1H + ll.s(18);
     ctx.fillStyle = INK;
-    ctx.font = `900 ${ll.font(10.8, 9.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `900 ${ll.font(11, 9.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
     ResourceManager.drawText(
       ctx,
-      `街坊特需专属勋章 (${qStats.badgesCollected}/${this.neighbors.length})`,
-      mx + ll.s(16),
+      `街坊特需勋章 (${qStats.badgesCollected}/${this.neighbors.length})`,
+      mx + padX + ll.s(2),
       sec2HeaderY
     );
     ctx.fillStyle = '#7C4A21';
@@ -22891,24 +23981,24 @@ export class GameCore {
     ctx.textAlign = 'right';
     ResourceManager.drawText(
       ctx,
-      '首通特需专送即可点亮并佩戴',
-      mx + mw - ll.s(16),
+      '首通特需点亮 · 点击佩戴',
+      mx + mw - padX - ll.s(2),
       sec2HeaderY
     );
 
     const districtTabs = [
       { label: '老街坊', page: 0 },
-      { label: '老巷 CBD', page: 1 },
+      { label: '老巷CBD', page: 1 },
       { label: '码头山城', page: 2 },
       { label: '新街区', page: 3 },
     ];
-    const tabY = sec2HeaderY + ll.s(10);
+    const tabY = sec2HeaderY + ll.s(12);
     const tabGap = ll.s(6);
-    const tabW = (mw - ll.s(28) - tabGap * 3) / 4;
-    const tabH = ll.s(26);
+    const tabW = (contentW - tabGap * 3) / 4;
+    const tabH = ll.s(28);
     this.medalTabRects = [];
     districtTabs.forEach((tab, idx) => {
-      const tx = mx + ll.s(14) + idx * (tabW + tabGap);
+      const tx = mx + padX + idx * (tabW + tabGap);
       const active = this.medalCabinetPage === tab.page;
       const pageNeighbors = this.neighbors.slice(tab.page * 4, tab.page * 4 + 4);
       const unlockedInTab = pageNeighbors.filter((n) => (n.specialQuestDoneCount ?? 0) > 0).length;
@@ -22923,7 +24013,7 @@ export class GameCore {
       ctx.stroke();
 
       ctx.fillStyle = active ? INK : '#78553A';
-      ctx.font = `bold ${ll.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${ll.font(9.2, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(
@@ -22936,12 +24026,12 @@ export class GameCore {
     });
 
     // Spacious 2×2 Showcase Card Grid (4 medals per page)
-    const gridTop = tabY + tabH + ll.s(9);
-    const cellGapX = ll.s(10);
-    const cellGapY = ll.s(9);
-    const cellW = (mw - ll.s(28) - cellGapX) / 2;
-    const availGridH = my + mh - ll.s(28) - gridTop;
-    const cellH = Math.min(ll.s(108), (availGridH - cellGapY) / 2);
+    const gridTop = tabY + tabH + ll.s(12);
+    const cellGapX = ll.s(11);
+    const cellGapY = ll.s(11);
+    const cellW = (contentW - cellGapX) / 2;
+    const availGridH = my + mh - ll.s(30) - gridTop;
+    const cellH = Math.min(ll.s(126), (availGridH - cellGapY) / 2);
 
     const pageStart = this.medalCabinetPage * 4;
     const pageNeighbors = this.neighbors.slice(pageStart, pageStart + 4);
@@ -22950,7 +24040,7 @@ export class GameCore {
     pageNeighbors.forEach((nb, localIdx) => {
       const col = localIdx % 2;
       const row = Math.floor(localIdx / 2);
-      const cx = mx + ll.s(14) + col * (cellW + cellGapX);
+      const cx = mx + padX + col * (cellW + cellGapX);
       const cy = gridTop + row * (cellH + cellGapY);
       const prefCfg = NEIGHBOR_PREFERENCE_CONFIGS[nb.id];
       const badgeTitle = prefCfg?.specialRequest.badgeTitle ?? '邻里勋章';
@@ -22969,47 +24059,48 @@ export class GameCore {
         ctx.stroke();
       }
 
-      const headH = ll.s(22);
+      const headH = ll.s(24);
       ctx.fillStyle = equipped ? '#FEF08A' : unlocked ? '#EDE9FE' : '#F5EFE2';
       ctx.beginPath();
-      ctx.roundRect(cx + ll.s(8), cy + ll.s(7), cellW - ll.s(16), headH, ll.s(7));
+      ctx.roundRect(cx + ll.s(9), cy + ll.s(8), cellW - ll.s(18), headH, ll.s(7));
       ctx.fill();
 
       ctx.fillStyle = equipped ? '#78350F' : unlocked ? '#5B21B6' : '#6B4226';
       ctx.font = `900 ${ll.font(11, 9.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, badgeTitle, cx + cellW * 0.5, cy + ll.s(7) + headH * 0.52, cellW - ll.s(20));
+      ResourceManager.drawText(ctx, badgeTitle, cx + cellW * 0.5, cy + ll.s(8) + headH * 0.52, cellW - ll.s(22));
 
-      const midY = cy + ll.s(52);
+      const pillX = cx + ll.s(10);
+      const pillW = cellW - ll.s(20);
+      const pillH = ll.s(22);
+      const pillY = cy + cellH - pillH - ll.s(9);
+      const midY = (cy + ll.s(8) + headH + pillY) * 0.5;
+
       this.drawMedalEmblem(
         ctx,
-        cx + ll.s(25),
-        midY + ll.s(2),
-        ll.s(11.5),
+        cx + ll.s(28),
+        midY,
+        ll.s(12.5),
         equipped ? 'gold' : unlocked ? 'amethyst' : 'locked',
         'star'
       );
 
       ctx.textAlign = 'left';
       ctx.fillStyle = INK;
-      ctx.font = `bold ${ll.font(10.2, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, nb.name, cx + ll.s(44), midY - ll.s(6), cellW - ll.s(50));
+      ctx.font = `bold ${ll.font(10.4, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, nb.name, cx + ll.s(48), midY - ll.s(8), cellW - ll.s(54));
 
       ctx.fillStyle = unlocked ? '#6D28D9' : '#8C6239';
-      ctx.font = `${ll.font(8.6, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
         unlocked ? `已达成 ${nb.specialQuestDoneCount} 次特需` : `偏好：${prefCfg?.prefLabel ?? '特需专送'}`,
-        cx + ll.s(44),
+        cx + ll.s(48),
         midY + ll.s(8),
-        cellW - ll.s(50)
+        cellW - ll.s(54)
       );
 
-      const pillX = cx + ll.s(10);
-      const pillW = cellW - ll.s(20);
-      const pillH = ll.s(19);
-      const pillY = cy + cellH - pillH - ll.s(7);
       ctx.fillStyle = equipped ? '#15803D' : unlocked ? '#FACC15' : '#EFE5D3';
       ctx.strokeStyle = equipped ? '#14532D' : unlocked ? INK : '#D6C2A3';
       ctx.lineWidth = ll.lw(1.2);
@@ -23046,7 +24137,7 @@ export class GameCore {
     ctx.font = `${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, '点击空白处关闭', ll.cx, my + mh - ll.s(12));
+    ResourceManager.drawText(ctx, '点击空白处关闭', ll.cx, my + mh - ll.s(14));
     ctx.restore();
   }
 
@@ -32690,21 +33781,45 @@ export class GameCore {
       }
     }
     ctx.fillStyle = this.runNoCoinReplay || failedNoCoins ? '#8C6239' : '#6B4226';
-    ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
-    const coinText = failedNoCoins
-      ? '未达标 · 金币 +0'
-      : this.runNoCoinReplay
-        ? `金币 +${displayCoins}`
-        : this.runFirstClearCoins > 0
-          ? `金币 +${displayCoins} (含首通+${this.runFirstClearCoins})`
-          : this.isNewTowerRecord
-            ? `金币 +${displayCoins} · 🏆新高`
-            : `金币 +${displayCoins}`;
-    ResourceManager.drawText(ctx,
+    ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11, 8.8), 11 * ky))}px sans-serif`;
+    const modeGrant = this.runModeInRunGrant;
+    let coinText: string;
+    if (this.activeSpecialQuestNeighborId !== null) {
+      coinText = this.levelPassed
+        ? `特需奖励 +${displayCoins} 金币 (无局内转化)`
+        : '特需未达标 · 金币 +0';
+    } else if (this.isFestivalChallenge) {
+      coinText = !this.levelPassed
+        ? '未达标 · 金币 +0 (已计入全服贡献)'
+        : this.runFestivalReward > 0
+          ? `首通奖励 +${displayCoins} 金币 (无局内转化)`
+          : '本轮已首通 · 冲刺节日徽章升阶';
+    } else if ((this.challengeMode === 'daily' || this.challengeMode === 'endless') && modeGrant) {
+      const capTag = `今日局内 ${modeGrant.totalToday}/${modeGrant.cap}`;
+      if (failedNoCoins) {
+        coinText = `未达标 · ${capTag}`;
+      } else if (this.runDailyFirstClearCoins > 0) {
+        coinText = `金币 +${displayCoins}(含首通+${this.runDailyFirstClearCoins}) · ${capTag}`;
+      } else {
+        coinText = `金币 +${displayCoins} · ${capTag}`;
+      }
+    } else {
+      coinText = failedNoCoins
+        ? '未达标 · 金币 +0'
+        : this.runNoCoinReplay
+          ? `金币 +${displayCoins}`
+          : this.runFirstClearCoins > 0
+            ? `金币 +${displayCoins} (含首通+${this.runFirstClearCoins})`
+            : this.isNewTowerRecord
+              ? `金币 +${displayCoins} · 🏆新高`
+              : `金币 +${displayCoins}`;
+    }
+    ResourceManager.drawText(
+      ctx,
       coinText,
       sm.cx + sm.s(4),
       ry + sm.s(136),
-      Math.max(96, rw - sm.s(140))
+      Math.max(106, rw - sm.s(112))
     );
 
     // Courier Rank Badge Card (hidden on Lv.1-3 unless ranked up to keep early receipt airy)
@@ -33039,6 +34154,53 @@ export class GameCore {
         ctx.font = `${Math.max(8, Math.min(sm.font(9.5, 7.5), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ResourceManager.drawText(ctx, namesLine, sm.cx, badgeY + badgeH * 0.72, badgeMaxW);
       }
+    } else if (
+      (this.challengeMode === 'daily' || this.challengeMode === 'endless') &&
+      this.runModeInRunGrant?.cappedAfter
+    ) {
+      const badgeH = Math.max(18, sm.s(26));
+      const badgeY = barY - badgeH - sm.s(8);
+      rowsBottomLimit = badgeY - sm.s(8);
+      ctx.fillStyle = '#FEF3C7';
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = sm.lw(1.4);
+      ctx.beginPath();
+      ctx.roundRect(rx + sm.s(18), badgeY, rw - sm.s(36), badgeH, sm.s(8));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#92400E';
+      ctx.font = `bold ${Math.max(8, Math.min(sm.font(10, 8), 10 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, WALLET_EMPTY_NOTICE, sm.cx, badgeY + badgeH * 0.52, badgeMaxW);
+    } else if (this.isFestivalChallenge && this.activeFestival) {
+      const fest = getFestivalById(this.activeFestival);
+      if (fest) {
+        const badgeH = Math.max(18, sm.s(26));
+        const badgeY = barY - badgeH - sm.s(8);
+        rowsBottomLimit = badgeY - sm.s(8);
+        const fClears = this.festivalClears[fest.id] ?? 0;
+        const fStars = this.festivalBestStars[fest.id] ?? 0;
+        const fTier = getFestivalBadgeTier(fClears, fStars);
+        const fCoop = getFestivalCoopSnapshot(fest.id, new Date());
+        ctx.fillStyle = '#FFFBEB';
+        ctx.strokeStyle = fest.border;
+        ctx.lineWidth = sm.lw(1.4);
+        ctx.beginPath();
+        ctx.roundRect(rx + sm.s(18), badgeY, rw - sm.s(36), badgeH, sm.s(8));
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#92400E';
+        ctx.font = `bold ${Math.max(8, Math.min(sm.font(9.8, 7.8), 9.8 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const festSummaryLine = this.runFestivalTierUpTo
+          ? `🏅 ${fest.badge} 升阶为${this.runFestivalTierUpTo} · 全服共庆 ${Math.round(fCoop.progressRatio * 100)}%`
+          : fCoop.canClaimBadge
+            ? `🎊 全服共庆达成！回玩法页领「${fCoop.badgeLabel}」`
+            : `🏅 ${fest.badge}${fTier.tierLabel ? `·${fTier.tierLabel}` : ''} (${fTier.nextHint}) · 全服 ${Math.round(fCoop.progressRatio * 100)}%`;
+        ResourceManager.drawText(ctx, festSummaryLine, sm.cx, badgeY + badgeH * 0.52, badgeMaxW);
+      }
     } else if (this.runNoCoinReplay) {
       const badgeH = Math.max(18, sm.s(26));
       const badgeY = barY - badgeH - sm.s(8);
@@ -33233,15 +34395,19 @@ export class GameCore {
     }
 
     if (sm.adEnabled) {
+      const adBtnLabel =
+        this.challengeMode === 'daily' || this.challengeMode === 'endless'
+          ? `🎬 看视频 · 额外领翻倍金币 (最高+${AD_DOUBLE_MODE_COIN_CAP})`
+          : '🎬 看视频 · 本局收益直接翻倍 (×2)';
       ResourceManager.drawCandyButton(
         ctx,
         adBtnRect.x,
         adBtnRect.y,
         adBtnRect.w,
         adBtnRect.h,
-        '🎬 看视频 · 本局收益直接翻倍 (×2)',
+        adBtnLabel,
         'gold',
-        sm.font(13.5, 10),
+        sm.font(13, 9.8),
         false
       );
     }
@@ -33679,9 +34845,16 @@ export class GameCore {
     ctx.font = `bold ${Math.max(7.5, rp.font(8.5, 7.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    const posterFest = this.isFestivalChallenge ? getFestivalById(this.activeFestival) : null;
+    const posterFestTier = posterFest
+      ? getFestivalBadgeTier(this.festivalClears[posterFest.id] ?? 0, this.festivalBestStars[posterFest.id] ?? 0)
+      : null;
+    const headerPillLabel = posterFest
+      ? `${posterFest.badge}${posterFestTier?.tierLabel ? `·${posterFestTier.tierLabel}` : ''}`
+      : `第${this.getActiveLevelConfig().level}关 · ${ratingStr}级`;
     ResourceManager.drawText(
       ctx,
-      `第${this.getActiveLevelConfig().level}关 · ${ratingStr}级`,
+      headerPillLabel,
       pillX + pillW * 0.5,
       pillY + pillH * 0.52,
       pillW - rp.s(6)
@@ -33934,22 +35107,33 @@ export class GameCore {
     ctx.font = `${Math.max(7.5, rp.font(8.5, 7.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(ctx, '微信搜一搜「老街速递」即玩', posterX + padX, footY + 60 * u, ctaW);
 
-    // Small tag pill
-    const tagW = Math.min(ctaW, rp.s(128));
+    // Small tag pill (showcases earned festival badge / tier when available)
+    let showcaseTag = '单手开电驴 · 极限叠高高';
+    if (posterFest) {
+      const coopPoster = getFestivalCoopSnapshot(posterFest.id, new Date());
+      showcaseTag = `${posterFest.badge}${posterFestTier?.tierLabel ? `·${posterFestTier.tierLabel}` : ''} · 全服${Math.round(coopPoster.progressRatio * 100)}%`;
+    } else {
+      const bestFest = FESTIVALS.find((f) => (this.festivalClears[f.id] ?? 0) > 0);
+      if (bestFest) {
+        const bt = getFestivalBadgeTier(this.festivalClears[bestFest.id] ?? 0, this.festivalBestStars[bestFest.id] ?? 0);
+        showcaseTag = `🏅${bestFest.badge}${bt.tierLabel ? `·${bt.tierLabel}` : ''}${this.festivalCoopBadges.length > 0 ? ' · 全服共庆' : ''}`;
+      }
+    }
+    const tagW = Math.min(ctaW, rp.s(146));
     const tagH = Math.round(18 * u);
     const tagY = footY + 68 * u;
-    ctx.fillStyle = '#DCFCE7';
-    ctx.strokeStyle = '#16A34A';
+    ctx.fillStyle = posterFest ? '#FEF3C7' : '#DCFCE7';
+    ctx.strokeStyle = posterFest ? '#D97706' : '#16A34A';
     ctx.lineWidth = rp.lw(1);
     ctx.beginPath();
     ctx.roundRect(posterX + padX, tagY, tagW, tagH, tagH * 0.5);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#15803D';
-    ctx.font = `bold ${Math.max(7.5, rp.font(8, 7))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillStyle = posterFest ? '#92400E' : '#15803D';
+    ctx.font = `bold ${Math.max(7.2, rp.font(7.8, 6.8))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, '单手开电驴 · 极限叠高高', posterX + padX + tagW * 0.5, tagY + tagH * 0.52, tagW - rp.s(8));
+    ResourceManager.drawText(ctx, showcaseTag, posterX + padX + tagW * 0.5, tagY + tagH * 0.52, tagW - rp.s(8));
 
     // Procedural WeChat Mini-Program Sun Code on bottom-right
     this.drawWeChatMiniProgramCode(ctx, qrCx, qrCy, qrR);
@@ -34379,7 +35563,7 @@ export class GameCore {
                 : s.streakReward
                   ? '解锁条件：每日挑战累计签到满7天'
                   : s.festivalId && festProg
-                    ? `解锁条件：${shortFest}活动通3场或3★(${festProg.clears}/3)`
+                    ? `解锁条件：${shortFest}通3轮·每轮计1次(${festProg.rotationClears}/3)`
                     : undefined,
             };
           })
@@ -34415,7 +35599,7 @@ export class GameCore {
               unlockConditionText: t.citySeasonReward
                 ? '解锁条件：城市赛全国前10(第1阶)'
                 : t.festivalId && festProg
-                  ? `解锁条件：${shortFest}活动通2场或2★(${festProg.clears}/2)`
+                  ? `解锁条件：${shortFest}通2轮·每轮计1次(${festProg.rotationClears}/2)`
                   : undefined,
             };
           })
@@ -36819,7 +38003,9 @@ export class GameCore {
     ctx.textAlign = 'right';
     ResourceManager.drawText(
       ctx,
-      ds.challengeDone ? '✓ 今日已完成' : '通关奖励 +120 金币',
+      ds.challengeDone
+        ? `✓ 首通已领 · 局内 ${ds.dailyChallengeInRunCoins}/${DAILY_MODE_INRUN_COIN_CAP}`
+        : `首通 +${CHALLENGE_REWARD} 币 · 局内上限 ${DAILY_MODE_INRUN_COIN_CAP}`,
       cr.x + cr.w - ch.s(16),
       cr.y + ch.s(19),
       cr.w - ch.s(102)
@@ -36911,6 +38097,18 @@ export class GameCore {
           sw.y + sw.h * 0.52,
           sw.w - ch.s(8)
         );
+      } else {
+        ctx.fillStyle = '#6D28D9';
+        ctx.font = `bold ${ch.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(
+          ctx,
+          `今日 ${qStats.completedToday}/${qStats.dailyLimit}`,
+          qr.x + qr.w - ch.s(16),
+          qr.y + ch.s(19),
+          qr.w - ch.s(104)
+        );
       }
 
       ctx.fillStyle = INK;
@@ -36928,7 +38126,7 @@ export class GameCore {
       ctx.font = `bold ${ch.font(9.3, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        `专送货物：${qReq?.parcelName ?? qNb.favParcel} · 限时 95 秒单趟专送`,
+        `专送货物：${qReq?.parcelName ?? qNb.favParcel} · 每日最多 ${qStats.dailyLimit} 次 (${qStats.completedToday}/${qStats.dailyLimit})`,
         qr.x + ch.s(14),
         qr.y + questDescOff,
         qr.w - ch.s(28)
@@ -36937,7 +38135,7 @@ export class GameCore {
       ctx.font = `bold ${ch.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
-        `奖励 +${qReq?.rewardCoins ?? 150} 金币 · 熟悉度 +1 · 徽章「${qReq?.badgeTitle ?? '邻里徽章'}」`,
+        `奖励 +${SPECIAL_QUEST_REWARD_COINS} 金币 · 熟悉度 +1 · 徽章「${qReq?.badgeTitle ?? '邻里徽章'}」`,
         qr.x + ch.s(14),
         qr.y + questMetaOff,
         qr.w - ch.s(28)
@@ -36955,14 +38153,14 @@ export class GameCore {
         ch.font(12, 10),
         false
       );
-    } else if (qStats.unlockedTotal > 0) {
+    } else if (qStats.limitReached || qStats.unlockedTotal > 0) {
       ctx.fillStyle = '#15803D';
       ctx.font = `bold ${ch.font(8.8, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(
         ctx,
-        `✓ 今日已完成 ${qStats.completedToday}/${qStats.unlockedTotal}`,
+        `✓ 今日已完成 ${qStats.completedToday}/${qStats.dailyLimit}`,
         qr.x + qr.w - ch.s(16),
         qr.y + ch.s(19),
         qr.w - ch.s(104)
@@ -36973,7 +38171,9 @@ export class GameCore {
       ctx.textBaseline = 'alphabetic';
       ResourceManager.drawText(
         ctx,
-        '今日街坊特需专送已全部完成',
+        qStats.limitReached
+          ? `今日街坊特需已达上限 (${qStats.dailyLimit}/${qStats.dailyLimit})`
+          : '今日街坊特需专送已全部完成',
         qr.x + ch.s(14),
         qr.y + questTitleOff,
         qr.w - ch.s(28)
@@ -37295,12 +38495,11 @@ export class GameCore {
     );
     ctx.fillStyle = '#6B4226';
     ctx.font = `${fl.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const firstCitySpec = cityZone.specialtyDesc.split(' · ')[0] ?? '';
     ResourceManager.drawText(
       ctx,
       this.hasSelectedCity
-        ? `${WEATHER_MODIFIERS[cityZone.weather].label}·${cityRoadTrait.shortLabel} · 印章 ${cityStampSt.count}/${cityStampSt.total} · 特产：${firstCitySpec}`
-        : `覆盖全国 ${CITY_ZONES.length} 城 · 含独特气候路况与印章收集`,
+        ? `公平同图定长不续时 · ${WEATHER_MODIFIERS[cityZone.weather].label}·${cityRoadTrait.shortLabel} · 印章 ${cityStampSt.count}/${cityStampSt.total}`
+        : `覆盖全国 ${CITY_ZONES.length} 城 · 同城同图定长不续时竞速`,
       cr.x + fl.s(14),
       cr.y + descOff,
       cr.w - fl.s(28)
@@ -37334,42 +38533,154 @@ export class GameCore {
       false
     );
 
-    // 2. Festival Event Card (本期活动)
+    // 2. Festival Event Card (本期活动 · 3天轮换 / 徽章升阶 / 全服共同进度)
     const er = fl.eventRect;
+    this.festivalCoopClaimRect = null;
+    const nextPreview = getNextFestivalPreview(now, override);
     ResourceManager.drawCreamPanel(ctx, er.x, er.y, er.w, er.h, fl.s(13));
     drawChip(er.x + fl.s(12), er.y + fl.s(10), '本期活动', '#FEF08A', '#B45309');
     if (status) {
-      ctx.fillStyle = '#8C6239';
-      ctx.font = `bold ${fl.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.fillStyle = '#B91C1C';
+      ctx.font = `bold ${fl.font(8.3, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(
         ctx,
-        `剩 ${status.daysRemaining} 天 · 3天轮换`,
+        `${status.countdownLabel} · 错过等${FESTIVAL_CYCLE_DAYS}天`,
         er.x + er.w - fl.s(14),
         er.y + fl.s(19),
-        er.w - fl.s(104)
+        er.w - fl.s(100)
       );
     }
+    const festBodyTop = er.y + fl.s(30);
+    const festBodyBot = fl.eventCta.y - fl.s(6);
+    const festBodyH = Math.max(fl.s(54), festBodyBot - festBodyTop);
+    const festTitleY = festBodyTop + Math.round(festBodyH * 0.23);
+    const festSubY = festBodyTop + Math.round(festBodyH * 0.52);
+    const festCoopY = festBodyTop + Math.round(festBodyH * 0.78);
     ctx.fillStyle = INK;
-    ctx.font = `900 ${fl.font(15.5, 12.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `900 ${fl.font(14.5, 11.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ResourceManager.drawText(ctx, active?.name ?? '老街节日', er.x + fl.s(14), er.y + titleOff, er.w - fl.s(28));
-    ctx.fillStyle = '#6B4226';
-    ctx.font = `${fl.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, active?.desc ?? '', er.x + fl.s(14), er.y + descOff, er.w - fl.s(28));
     if (active) {
       const fProg = this.getFestivalUnlockProgress(active.id);
-      const hasTower = TOWER_SKINS.some((t) => t.festivalId === active.id);
-      const hasScooter = SCOOTER_SKINS.some((s) => s.festivalId === active.id);
-      const progLine =
-        hasTower && hasScooter
-          ? `货塔 ${fProg.towerUnlocked ? '✓已解锁' : `${fProg.clears}/2场或2★`} · 涂装 ${fProg.scooterUnlocked ? '✓已解锁' : `${fProg.clears}/3场或3★`}`
-          : `累计通关 ${fProg.clears} 场 · 最高 ${fProg.bestStars > 0 ? `${fProg.bestStars}★` : '待首通'}`;
-      ctx.fillStyle = '#B45309';
-      ctx.font = `bold ${fl.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, progLine, er.x + fl.s(14), er.y + metaOff, er.w - fl.s(28));
+      const fTier = getFestivalBadgeTier(fProg.clears, fProg.bestStars);
+      const badgePillW = fl.s(88);
+      ResourceManager.drawText(
+        ctx,
+        active.name,
+        er.x + fl.s(14),
+        festTitleY,
+        er.w - fl.s(34) - badgePillW
+      );
+      // Right-aligned festival badge tier pill
+      const bpH = fl.s(17);
+      const bpX = er.x + er.w - fl.s(14) - badgePillW;
+      const bpY = festTitleY - fl.s(12);
+      ctx.fillStyle =
+        fTier.tier === 3 ? '#FEF08A' : fTier.tier === 2 ? '#E2E8F0' : fTier.tier === 1 ? '#FFEDD5' : '#F5EFE2';
+      ctx.strokeStyle =
+        fTier.tier === 3 ? '#CA8A04' : fTier.tier === 2 ? '#64748B' : fTier.tier === 1 ? '#EA580C' : '#C9B596';
+      ctx.lineWidth = fl.lw(1.1);
+      ctx.beginPath();
+      ctx.roundRect(bpX, bpY, badgePillW, bpH, bpH * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = fTier.tier > 0 ? '#7C2D12' : '#8C6239';
+      ctx.font = `bold ${fl.font(7.8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
+        ctx,
+        fTier.tierLabel ? `🏅${active.rewardBadge}·${fTier.tierLabel}` : `🏅待点亮铜章`,
+        bpX + badgePillW * 0.5,
+        bpY + bpH * 0.52,
+        badgePillW - fl.s(6)
+      );
+
+      // Line 2: First-clear rule + skin/tier progress + next festival preview
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#6B4226';
+      ctx.font = `bold ${fl.font(8.4, 7.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const nextTag = nextPreview
+        ? `下期：${nextPreview.nextFestival.name}(${nextPreview.daysUntilStart}天后)`
+        : '';
+      ResourceManager.drawText(
+        ctx,
+        `首通+${FESTIVAL_FIRST_CLEAR_COINS}币 · 打卡${fProg.clears}天(${fTier.nextHint}) · 车库${fProg.rotationClears}轮${nextTag ? ` · ${nextTag}` : ''}`,
+        er.x + fl.s(14),
+        festSubY,
+        er.w - fl.s(28)
+      );
+
+      // Line 3: Global Co-op Progress Bar + Personal Contribution + Claim Badge CTA
+      const coop = getFestivalCoopSnapshot(active.id, now);
+      const coopPillW = coop.canClaimBadge ? fl.s(74) : fl.s(64);
+      const coopBarX = er.x + fl.s(14);
+      const coopBarW = er.w - fl.s(34) - coopPillW;
+      const coopBarH = fl.s(6);
+
+      ctx.fillStyle = '#7C2D12';
+      ctx.font = `bold ${fl.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ResourceManager.drawText(
+        ctx,
+        `全服共庆 ${Math.min(coop.currentDeliveries, coop.goalDeliveries).toLocaleString()}/${coop.goalDeliveries.toLocaleString()}单 · 我已送 ${coop.personalDeliveries}单`,
+        coopBarX,
+        festCoopY + fl.s(2),
+        coopBarW
+      );
+      const barTrackY = Math.min(festBodyBot - coopBarH, festCoopY + fl.s(6));
+      ctx.fillStyle = '#EFE3CE';
+      ctx.beginPath();
+      ctx.roundRect(coopBarX, barTrackY, coopBarW, coopBarH, coopBarH * 0.5);
+      ctx.fill();
+      ctx.fillStyle = coop.goalReached ? '#16A34A' : '#F59E0B';
+      ctx.beginPath();
+      ctx.roundRect(
+        coopBarX,
+        barTrackY,
+        Math.max(coopBarH, coopBarW * coop.progressRatio),
+        coopBarH,
+        coopBarH * 0.5
+      );
+      ctx.fill();
+
+      const claimX = er.x + er.w - fl.s(14) - coopPillW;
+      const claimH = fl.s(19);
+      const claimY = Math.min(festBodyBot - claimH + fl.s(2), festCoopY - fl.s(5));
+      if (coop.canClaimBadge) {
+        this.festivalCoopClaimRect = { x: claimX, y: claimY, w: coopPillW, h: claimH };
+      }
+      ctx.fillStyle = coop.canClaimBadge ? '#FACC15' : coop.badgeClaimed ? '#DCFCE7' : '#FFF7ED';
+      ctx.strokeStyle = coop.canClaimBadge ? '#B45309' : coop.badgeClaimed ? '#16A34A' : '#D9A557';
+      ctx.lineWidth = fl.lw(coop.canClaimBadge ? 1.5 : 1.1);
+      ctx.beginPath();
+      ctx.roundRect(claimX, claimY, coopPillW, claimH, claimH * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = coop.canClaimBadge ? '#7C2D12' : coop.badgeClaimed ? '#15803D' : '#92400E';
+      ctx.font = `900 ${fl.font(7.8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const coopActionLabel = coop.canClaimBadge
+        ? '🎁领共庆章'
+        : coop.badgeClaimed
+          ? '✓已领共庆'
+          : coop.goalReached
+            ? '送1单领章'
+            : `全服 ${Math.round(coop.progressRatio * 100)}%`;
+      ResourceManager.drawText(
+        ctx,
+        coopActionLabel,
+        claimX + coopPillW * 0.5,
+        claimY + claimH * 0.52,
+        coopPillW - fl.s(6)
+      );
+    } else {
+      ResourceManager.drawText(ctx, '老街节日', er.x + fl.s(14), festTitleY, er.w - fl.s(28));
     }
     ResourceManager.drawCandyButton(
       ctx,
@@ -37377,31 +38688,44 @@ export class GameCore {
       fl.eventCta.y,
       fl.eventCta.w,
       fl.eventCta.h,
-      active ? '开始本期活动 · 120秒' : '暂无活动',
+      active ? `${this.getFestivalMechanicInfo(active.id).tag} · 105秒8单` : '暂无活动',
       active ? 'gold' : 'cream',
-      fl.font(12, 10),
+      fl.font(11.5, 9.6),
       false
     );
 
     // 3. Endless Run Card (无尽冲分)
     const xr = fl.endlessRect;
+    const dsEndless = dailySystem.snapshot;
     ResourceManager.drawCreamPanel(ctx, xr.x, xr.y, xr.w, xr.h, fl.s(13));
     drawChip(xr.x + fl.s(12), xr.y + fl.s(10), '无尽冲分', '#EDE9FE', '#6D28D9');
     const best = platform.loadData<number>('endlessBest', 0);
     ctx.fillStyle = '#15803D';
-    ctx.font = `bold ${fl.font(8.8, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `bold ${fl.font(8.6, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, `最佳 ¥${best}`, xr.x + xr.w - fl.s(14), xr.y + fl.s(19), xr.w - fl.s(104));
+    ResourceManager.drawText(
+      ctx,
+      `最佳 ¥${best} · 局内 ${dsEndless.endlessInRunCoins}/${ENDLESS_MODE_INRUN_COIN_CAP}`,
+      xr.x + xr.w - fl.s(14),
+      xr.y + fl.s(19),
+      xr.w - fl.s(104)
+    );
 
     ctx.fillStyle = INK;
     ctx.font = `900 ${fl.font(15.5, 12.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
-    ResourceManager.drawText(ctx, '老街连送冲分', xr.x + fl.s(14), xr.y + titleOff, xr.w - fl.s(28));
+    ResourceManager.drawText(ctx, '无尽续航叠塔冲分', xr.x + fl.s(14), xr.y + titleOff, xr.w - fl.s(28));
     ctx.fillStyle = '#6B4226';
-    ctx.font = `${fl.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, '180 秒 · 不限单量 · 时间随送达增加', xr.x + fl.s(14), xr.y + descOff, xr.w - fl.s(28));
+    ctx.font = `${fl.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(
+      ctx,
+      '180秒叠塔冲榜 · 叠塔越高倍率越高 · 送单可续时',
+      xr.x + fl.s(14),
+      xr.y + descOff,
+      xr.w - fl.s(28)
+    );
     const endlessPct = leaderboard.challengePercentiles.endless;
     const endlessPctLine = endlessPct
       ? endlessPct.total >= 20 && endlessPct.percentile !== null
@@ -37428,7 +38752,7 @@ export class GameCore {
     ctx.textAlign = 'center';
     ResourceManager.drawText(
       ctx,
-      '城市赛每逢周末结算全国前10名 · 发放限定涂装与稀有货塔配件',
+      '节日活动每 15 天轮换一次 · 全服共同达标人人可领共庆徽章',
       fl.cx,
       fl.noteY,
       fl.stageWidth - fl.s(36)
@@ -37441,6 +38765,30 @@ export class GameCore {
       return;
     }
     const fl = this.getFestivalLayout();
+    if (
+      this.festivalCoopClaimRect &&
+      x >= this.festivalCoopClaimRect.x - fl.s(4) &&
+      x <= this.festivalCoopClaimRect.x + this.festivalCoopClaimRect.w + fl.s(4) &&
+      y >= this.festivalCoopClaimRect.y - fl.s(4) &&
+      y <= this.festivalCoopClaimRect.y + this.festivalCoopClaimRect.h + fl.s(4)
+    ) {
+      const now = new Date();
+      const override = platform.loadData<string>('festivalOverride', '');
+      const active = getActiveFestival(now, override);
+      if (active) {
+        const res = claimFestivalCoopBadge(active.id, now);
+        if (res.claimed) {
+          if (!this.festivalCoopBadges.includes(active.id)) {
+            this.festivalCoopBadges.push(active.id);
+          }
+          this.saveProgress();
+          platform.playSound('upgrade');
+          this.showNotice(`🎊 已领取全服共庆徽章「${res.snapshot.badgeLabel}」！已收录至勋章馆`);
+          track('festival_coop_claim', { id: active.id, personal: res.snapshot.personalDeliveries });
+        }
+      }
+      return;
+    }
     if (
       x >= fl.backRect.x &&
       x <= fl.backRect.x + fl.backRect.w &&

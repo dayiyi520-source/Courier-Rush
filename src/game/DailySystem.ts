@@ -3,6 +3,12 @@
  * No stamina, no energy, no login wall - just three small reasons to return.
  */
 import { platform } from './PlatformAdapter';
+import {
+  DAILY_CHALLENGE_FIRST_CLEAR_COINS,
+  DAILY_MODE_INRUN_COIN_CAP,
+  ENDLESS_MODE_INRUN_COIN_CAP,
+  SPECIAL_QUEST_DAILY_LIMIT,
+} from './GameConfig';
 
 export type DailyTaskKind = 'deliver' | 'clean' | 'catch' | 'combo';
 
@@ -34,6 +40,27 @@ export interface DailyState {
   challengeDone: boolean;
   challengeClaimed: boolean;
   streakSkinUnlocked: boolean;
+  /** Number of cleared 老街限时5单 runs today (drives 25% -> 12.5% -> 5% decay). */
+  dailyChallengeClears: number;
+  /** In-run fare-converted coins earned in 老街限时5单 today (excludes 180 first-clear bonus, capped at 300). */
+  dailyChallengeInRunCoins: number;
+  /** Number of settled 无尽冲分 runs with deliveries today (drives 10% -> 5% -> 2.5% decay). */
+  endlessRuns: number;
+  /** In-run fare-converted coins earned in 无尽冲分 today (capped at 300). */
+  endlessInRunCoins: number;
+  /** Completed 街坊特需 missions today (max 2/day; failed attempts do not consume). */
+  specialQuestsCompleted: number;
+  /** Today's active special quest neighbor roster (max 2, reset daily at 00:00, never accumulates). */
+  dailySpecialQuestIds: string[];
+}
+
+export interface ModeInRunCoinGrant {
+  granted: number;
+  totalToday: number;
+  cap: number;
+  cappedBefore: boolean;
+  cappedAfter: boolean;
+  rate: number;
 }
 
 export interface DailyMission {
@@ -53,7 +80,7 @@ export interface SignInResult {
 
 const SIGN_IN_REWARDS = [30, 40, 50, 60, 80, 100, 200];
 export const SIGN_IN_SKIN_ID = 's7';
-export const CHALLENGE_REWARD = 120;
+export const CHALLENGE_REWARD = DAILY_CHALLENGE_FIRST_CLEAR_COINS;
 
 const TASK_POOL: DailyTask[] = [
   { kind: 'deliver', title: '送达 3 单', goal: 3, reward: 60 },
@@ -101,6 +128,12 @@ const EMPTY_STATE = (): DailyState => ({
   challengeDone: false,
   challengeClaimed: false,
   streakSkinUnlocked: false,
+  dailyChallengeClears: 0,
+  dailyChallengeInRunCoins: 0,
+  endlessRuns: 0,
+  endlessInRunCoins: 0,
+  specialQuestsCompleted: 0,
+  dailySpecialQuestIds: [],
 });
 
 class DailySystem {
@@ -137,6 +170,12 @@ class DailySystem {
     this.state.signInDoubled = false;
     this.state.challengeDone = false;
     this.state.challengeClaimed = false;
+    this.state.dailyChallengeClears = 0;
+    this.state.dailyChallengeInRunCoins = 0;
+    this.state.endlessRuns = 0;
+    this.state.endlessInRunCoins = 0;
+    this.state.specialQuestsCompleted = 0;
+    this.state.dailySpecialQuestIds = [];
     this.save();
   }
 
@@ -153,6 +192,134 @@ class DailySystem {
   public get snapshot(): DailyState {
     this.ensureToday();
     return this.state;
+  }
+
+  /** Current fare-to-coin conversion rate for 老街限时5单: 1st 25%, 2nd 12.5%, 3rd+ 5%. */
+  public getDailyChallengeCoinRate(runIndex?: number): number {
+    this.ensureToday();
+    const idx = runIndex ?? this.state.dailyChallengeClears;
+    if (idx <= 0) return 0.25;
+    if (idx === 1) return 0.125;
+    return 0.05;
+  }
+
+  /** Records one cleared 老街限时5单 run's in-run fare conversion against today's 300 cap (excludes 180 first-clear). */
+  public recordDailyChallengeInRunCoins(totalFare: number, minCoins: number): ModeInRunCoinGrant {
+    this.ensureToday();
+    const cap = DAILY_MODE_INRUN_COIN_CAP;
+    const rate = this.getDailyChallengeCoinRate();
+    const prev = Math.min(cap, Math.max(0, this.state.dailyChallengeInRunCoins));
+    const cappedBefore = prev >= cap;
+    const raw = totalFare > 0 ? Math.max(minCoins, Math.round(totalFare * rate)) : 0;
+    const remaining = Math.max(0, cap - prev);
+    const granted = Math.min(remaining, raw);
+    this.state.dailyChallengeClears += 1;
+    this.state.dailyChallengeInRunCoins = Math.min(cap, prev + granted);
+    this.save();
+    return {
+      granted,
+      totalToday: this.state.dailyChallengeInRunCoins,
+      cap,
+      cappedBefore,
+      cappedAfter: this.state.dailyChallengeInRunCoins >= cap,
+      rate,
+    };
+  }
+
+  /** Current fare-to-coin conversion rate for 无尽冲分: 1st 10%, 2nd 5%, 3rd+ 2.5%. */
+  public getEndlessCoinRate(runIndex?: number): number {
+    this.ensureToday();
+    const idx = runIndex ?? this.state.endlessRuns;
+    if (idx <= 0) return 0.1;
+    if (idx === 1) return 0.05;
+    return 0.025;
+  }
+
+  /** Records one settled 无尽冲分 run's in-run fare conversion against today's 300 cap. */
+  public recordEndlessInRunCoins(totalFare: number, minCoins: number): ModeInRunCoinGrant {
+    this.ensureToday();
+    const cap = ENDLESS_MODE_INRUN_COIN_CAP;
+    const rate = this.getEndlessCoinRate();
+    const prev = Math.min(cap, Math.max(0, this.state.endlessInRunCoins));
+    const cappedBefore = prev >= cap;
+    const raw = totalFare > 0 ? Math.max(minCoins, Math.round(totalFare * rate)) : 0;
+    const remaining = Math.max(0, cap - prev);
+    const granted = Math.min(remaining, raw);
+    this.state.endlessRuns += 1;
+    this.state.endlessInRunCoins = Math.min(cap, prev + granted);
+    this.save();
+    return {
+      granted,
+      totalToday: this.state.endlessInRunCoins,
+      cap,
+      cappedBefore,
+      cappedAfter: this.state.endlessInRunCoins >= cap,
+      rate,
+    };
+  }
+
+  /** Special quest daily cap: max 2 completed special quests per day. */
+  public getSpecialQuestsCompletedToday(): number {
+    this.ensureToday();
+    return Math.max(0, this.state.specialQuestsCompleted);
+  }
+
+  public canStartSpecialQuest(): boolean {
+    this.ensureToday();
+    return this.state.specialQuestsCompleted < SPECIAL_QUEST_DAILY_LIMIT;
+  }
+
+  public recordSpecialQuestCompleted(): number {
+    this.ensureToday();
+    this.state.specialQuestsCompleted += 1;
+    this.save();
+    return this.state.specialQuestsCompleted;
+  }
+
+  /**
+   * Returns today's capped Special Request neighbor roster (at most SPECIAL_QUEST_DAILY_LIMIT = 2).
+   * Resets automatically at 00:00 so unfinished quests from previous days never accumulate.
+   */
+  public getDailySpecialQuestRoster(unlockedNeighborIds: string[]): string[] {
+    this.ensureToday();
+    const unlockedSet = new Set(unlockedNeighborIds);
+    const cur = Array.isArray(this.state.dailySpecialQuestIds)
+      ? this.state.dailySpecialQuestIds.filter((id) => unlockedSet.has(id))
+      : [];
+    let changed =
+      !Array.isArray(this.state.dailySpecialQuestIds) ||
+      cur.length !== this.state.dailySpecialQuestIds.length;
+
+    if (cur.length > SPECIAL_QUEST_DAILY_LIMIT) {
+      cur.length = SPECIAL_QUEST_DAILY_LIMIT;
+      changed = true;
+    }
+
+    if (cur.length < SPECIAL_QUEST_DAILY_LIMIT && unlockedNeighborIds.length > cur.length) {
+      const remaining = unlockedNeighborIds.filter((id) => !cur.includes(id));
+      // Deterministic daily order seeded by todayKey() so roster rotates cleanly each day
+      const dateKey = this.state.date || todayKey();
+      const score = (id: string): number => {
+        let h = 2166136261;
+        const s = `${dateKey}:${id}`;
+        for (let i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+      };
+      remaining.sort((a, b) => score(a) - score(b));
+      while (cur.length < SPECIAL_QUEST_DAILY_LIMIT && remaining.length > 0) {
+        cur.push(remaining.shift()!);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      this.state.dailySpecialQuestIds = cur;
+      this.save();
+    }
+    return cur;
   }
 
   public needsSignIn(): boolean {

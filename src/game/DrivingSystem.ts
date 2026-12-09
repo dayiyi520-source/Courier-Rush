@@ -67,6 +67,7 @@ export interface RoadEntity {
   pickupWeight?: number;
   pickupW?: number;
   pickupH?: number;
+  pickupPatience?: number;
   cleared: boolean;
   grazed: boolean;
   scaredOffset: number; // for pedestrians scattered by horn
@@ -77,6 +78,8 @@ export interface RoadPickupOffer {
   mountTarget: 'front_hook' | 'bed' | 'side_left' | 'side_right' | 'rack';
   parcelName: string;
   parcelType: ParcelType;
+  urgency?: ParcelUrgency;
+  patience?: number;
   reward: number;
   tip: number;
   w: number;
@@ -266,6 +269,8 @@ export class DrivingSystem {
   private spawnTimer: number = 0;
   private pickupSpawnTimer: number = 999;
   private pickupSpawnInterval: number = 0;
+  private pickupDualChance: number = 0;
+  public pickupRng: () => number = Math.random;
   private zoneCounter: number = 0;
   private elapsedTime: number = 0;
 
@@ -346,6 +351,8 @@ export class DrivingSystem {
     this.hitstopTimer = 0;
     this.hitFlashTimer = 0;
     this.spawnTimer = 0.9;
+    this.pickupDualChance = 0;
+    this.pickupRng = Math.random;
     if (pickupConfig && pickupConfig.intervalSec > 0) {
       this.pickupSpawnInterval = pickupConfig.intervalSec;
       this.pickupSpawnTimer =
@@ -363,6 +370,16 @@ export class DrivingSystem {
     this.entityPool.resetAll();
     this.particlePool.resetAll();
     this.textPool.resetAll();
+  }
+
+  /** Dynamically adjusts roadside temporary pickup frequency & dual-choice wave odds during long modes. */
+  public setPickupPacing(intervalSec: number, dualChance: number = 0): void {
+    const clampedInterval = Math.max(0, intervalSec);
+    this.pickupSpawnInterval = clampedInterval;
+    this.pickupDualChance = Math.max(0, Math.min(0.65, dualChance));
+    if (clampedInterval > 0 && this.pickupSpawnTimer > clampedInterval * 1.15) {
+      this.pickupSpawnTimer = clampedInterval * 0.85;
+    }
   }
 
   private getLaneCenterX(lane: number, y: number): number {
@@ -440,6 +457,8 @@ export class DrivingSystem {
             entity.mountTarget = offer.mountTarget;
             entity.targetParcelName = offer.parcelName;
             entity.targetParcelType = offer.parcelType;
+            entity.urgency = offer.urgency ?? 'normal';
+            entity.pickupPatience = offer.patience;
             entity.reward = offer.reward;
             entity.pickupTag = offer.subtitle;
             entity.pickupWeight = offer.weight;
@@ -447,10 +466,12 @@ export class DrivingSystem {
             entity.pickupH = offer.h;
           } else {
             entity.mountTarget = 'front_hook';
-            entity.targetParcelName = '顺路急件';
+            entity.targetParcelName = '顺路普通件';
             entity.targetParcelType = 'normal';
-            entity.reward = 75;
-            entity.pickupTag = '挂车头 · 前方送达';
+            entity.urgency = 'normal';
+            entity.pickupPatience = 28;
+            entity.reward = 70;
+            entity.pickupTag = '挂车头 · 普通顺路';
           }
           entity.targetRouteColor = 'green';
         } else {
@@ -634,6 +655,23 @@ export class DrivingSystem {
       }
     });
     return deferredOrderId;
+  }
+
+  /** Silently clears the unchosen sibling of a dual-lane roadside pickup pair. */
+  public clearSiblingPickup(chosen: RoadEntity): void {
+    const ws = viewportAdapter.worldScale;
+    this.entityPool.forEachActive((ent) => {
+      if (
+        ent !== chosen &&
+        !ent.gate &&
+        ent.kind === 'zone' &&
+        ent.zoneType === 'pickup_point' &&
+        !ent.cleared &&
+        Math.abs(ent.y - chosen.y) < 70 * ws
+      ) {
+        ent.cleared = true;
+      }
+    });
   }
 
   /** Keeps the automatic gate spawn timer at or above minSec (used during controlled revive waves). */
@@ -958,15 +996,23 @@ export class DrivingSystem {
         if (!hasActivePickup && !hasTopGate) {
           const canSpawnOffer = !this.getRoadPickupOffer || this.getRoadPickupOffer() !== null;
           if (canSpawnOffer) {
-            const laneChoices = [0, 1, 2];
-            const lane = laneChoices[Math.floor(Math.random() * laneChoices.length)];
-            this.spawnRoadEntity(this.horizonY + 8, 'zone', 'pickup_point', lane);
-            this.pickupSpawnTimer = this.pickupSpawnInterval * (0.9 + Math.random() * 0.3);
+            const rng = this.pickupRng ?? Math.random;
+            const wantDual = this.pickupDualChance > 0 && rng() < this.pickupDualChance;
+            if (wantDual) {
+              // Dual-choice roadside pickup wave: left vs right lane (player picks one)
+              this.spawnRoadEntity(this.horizonY + 8, 'zone', 'pickup_point', 0);
+              this.spawnRoadEntity(this.horizonY + 8, 'zone', 'pickup_point', 2);
+            } else {
+              const laneChoices = [0, 1, 2];
+              const lane = laneChoices[Math.floor(rng() * laneChoices.length)];
+              this.spawnRoadEntity(this.horizonY + 8, 'zone', 'pickup_point', lane);
+            }
+            this.pickupSpawnTimer = this.pickupSpawnInterval * (0.88 + rng() * 0.28);
           } else {
             this.pickupSpawnTimer = 1.4;
           }
         } else {
-          this.pickupSpawnTimer = 0.9;
+          this.pickupSpawnTimer = 0.85;
         }
       }
     }
@@ -1281,6 +1327,22 @@ export class DrivingSystem {
           routeBadge = '[送达·顺路]';
           routeTitleColor = '#15803D';
         }
+      } else if (ent.urgency === 'express') {
+        const urgentPulse = 0.7 + Math.sin(this.elapsedTime * 12) * 0.3;
+        routeBorder = '#EF4444';
+        routeGlow = `rgba(239, 68, 68, ${0.42 * urgentPulse})`;
+        routeBadge = '[⚡特急揽件]';
+        routeTitleColor = '#DC2626';
+      } else if (ent.urgency === 'priority') {
+        routeBorder = '#F59E0B';
+        routeGlow = `rgba(245, 158, 11, ${0.38 * glowPulse})`;
+        routeBadge = '[★加急揽件]';
+        routeTitleColor = '#B45309';
+      } else {
+        routeBorder = '#22D3EE';
+        routeGlow = `rgba(34, 211, 238, ${0.34 * glowPulse})`;
+        routeBadge = '[普通揽件]';
+        routeTitleColor = '#0E7490';
       }
 
       // 1. Perspective Landing Pad
@@ -1363,10 +1425,17 @@ export class DrivingSystem {
         ctx.font = 'bold 10px sans-serif';
         ResourceManager.drawText(ctx, `收件: ${ent.customerName || '街坊'}`, 0, 14);
       } else {
-        const pReward = ent.reward ?? 75;
+        const pReward = ent.reward ?? 70;
         const pName = ent.targetParcelName || '顺路单';
-        ResourceManager.drawText(ctx, `[揽件] ${pName} +¥${pReward}`, 0, -4);
-        ctx.fillStyle = ent.mountTarget === 'side_left' || ent.mountTarget === 'side_right' ? '#FDE68A' : '#FEF08A';
+        const pPrefix =
+          ent.urgency === 'express' ? '⚡特急' : ent.urgency === 'priority' ? '★加急' : '普通';
+        ResourceManager.drawText(ctx, `[${pPrefix}] ${pName} +¥${pReward}`, 0, -4);
+        ctx.fillStyle =
+          ent.urgency === 'express'
+            ? '#FEE2E2'
+            : ent.urgency === 'priority'
+              ? '#FEF08A'
+              : '#CFFAFE';
         ctx.font = 'bold 10px sans-serif';
         ResourceManager.drawText(ctx, ent.pickupTag || '挂车头 · 前方送达', 0, 14);
       }

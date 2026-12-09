@@ -122,7 +122,7 @@ import {
   getFestivalStatuses,
 } from './Festivals';
 import { PickupSystem, VehicleCapacityProfile } from './PickupSystem';
-import { BoundingBox, DrivingSystem, GateBannerSide, HazardType, RoadPickupOffer } from './DrivingSystem';
+import { BoundingBox, DrivingSystem, GateBannerSide, GateOrderInfo, HazardType, RoadPickupOffer } from './DrivingSystem';
 import { spriteManager } from './SpriteManager';
 import { GameParticleSystem } from './GameParticleSystem';
 import { viewportAdapter } from './ViewportAdapter';
@@ -4495,6 +4495,7 @@ export class GameCore {
   private districtTutorialTimer: number = 0;
   private lastCollisionHint: number = -99;
   private repairAdUsed: boolean = false;
+  private reviveAdUsed: boolean = false;
   private repairOfferTimer: number = 0;
   private reviveOfferActive: boolean = false;
   private reviveCountdown: number = 0;
@@ -4622,6 +4623,15 @@ export class GameCore {
   private runRoadPickups: number = 0;
   private gateTargets: number[] = [];
   private gateSpawnCount: number = 0;
+  private gateIdleTimer: number = 0;
+  private nextGateGapOverride: number | null = null;
+  private reviveBonusWindow: {
+    active: boolean;
+    elapsed: number;
+    nextGateDelay: number;
+    wavesSpawned: number;
+  } = { active: false, elapsed: 0, nextGateDelay: 0, wavesSpawned: 0 };
+  private expiredRouteOrders: { order: DeliveryOrder; parcel: ParcelInstance | null }[] = [];
   private runTimeLimit: number = 0;
   private runTempDelivered: number = 0;
   private runEventDodges: number = 0;
@@ -4635,7 +4645,7 @@ export class GameCore {
   private levelPassed: boolean = false;
   private runExpired: number = 0;
   private runTimeoutPenalty: number = 0;
-  private runRating: 1 | 2 | 3 = 3;
+  private runRating: 0 | 1 | 2 | 3 = 3;
   private runProfitGrade: 1 | 2 | 3 = 2;
   private runRatingBonus: number = 0;
   private newlyUnlockedNames: string[] = [];
@@ -4926,6 +4936,21 @@ export class GameCore {
     pulseTime: number;
     cooldownBlock: number;
   } | null = null;
+  private lv9BrakeGuideSeen: boolean = false;
+  private lv9BrakeGuide: {
+    stage: 'wait_cross' | 'approach_cross' | 'prompt_brake' | 'yielding' | 'done';
+    timer: number;
+    pulseTime: number;
+    cooldownBlock: number;
+    crosswalkY: number;
+    walkers: {
+      normX: number;
+      speed: number;
+      yOffset: number;
+      neighborId: NeighborProfile['id'];
+      phase: number;
+    }[];
+  } | null = null;
   private lv5CrashRescueGuide: {
     active: boolean;
     parcelName: string;
@@ -5148,6 +5173,15 @@ export class GameCore {
     const savedDay = platform.loadData<string>('greetingDay', '');
     const savedId = platform.loadData<string>('greetingNeighbor', '');
     const savedSeen = platform.loadData<boolean>('greetingSeen', true);
+
+    // Never trigger neighbor greetings before 街坊图鉴 is unlocked.
+    if (this.maxUnlockedLevel < CODEX_UNLOCK_LEVEL) {
+      if (savedId) platform.saveData('greetingNeighbor', '');
+      if (!savedSeen) platform.saveData('greetingSeen', true);
+      if (savedDay) platform.saveData('greetingDay', '');
+      return;
+    }
+
     const unlocked = this.neighbors.filter((n) => this.isNeighborUnlocked(n));
 
     if (savedDay === today) {
@@ -5172,13 +5206,14 @@ export class GameCore {
       return;
     }
 
-    const questReady = unlocked.filter((n) => this.isNeighborDailyQuestReady(n));
+    const dailyOpen = this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL;
+    const questReady = dailyOpen ? unlocked.filter((n) => this.isNeighborDailyQuestReady(n)) : [];
     const pool = questReady.length > 0 ? questReady : unlocked;
     const pick = pool[Math.floor(Math.random() * pool.length)];
     platform.saveData('greetingDay', today);
     platform.saveData('greetingNeighbor', pick.id);
     platform.saveData('greetingSeen', false);
-    if (this.isNeighborDailyQuestReady(pick)) {
+    if (dailyOpen && this.isNeighborDailyQuestReady(pick)) {
       const qTitle = NEIGHBOR_PREFERENCE_CONFIGS[pick.id]?.specialRequest.title ?? '特别需求';
       this.showNotice(`★ ${pick.name} 发布了今日特需「${qTitle}」，去【每日挑战】接单！`);
     } else {
@@ -5668,6 +5703,7 @@ export class GameCore {
   }
 
   public getActiveLevelConfig(): LevelConfig {
+    const hasClearedLv9 = this.maxUnlockedLevel >= MODES_UNLOCK_LEVEL;
     if (this.activeSpecialQuestNeighborId) {
       const nb = this.neighbors.find((n) => n.id === this.activeSpecialQuestNeighborId);
       const prefCfg = NEIGHBOR_PREFERENCE_CONFIGS[this.activeSpecialQuestNeighborId];
@@ -5689,7 +5725,7 @@ export class GameCore {
           weather: false,
           suddenEvent: true,
           boost: true,
-          pedals: true,
+          pedals: hasClearedLv9,
           horn: true,
           gateMode: 'pair',
         },
@@ -5818,7 +5854,7 @@ export class GameCore {
           weather: true,
           suddenEvent: true,
           boost: true,
-          pedals: true,
+          pedals: this.challengeMode === 'daily' ? hasClearedLv9 : true,
           horn: true,
           gateMode: 'pair',
         },
@@ -6185,6 +6221,7 @@ export class GameCore {
     this.lv5BoostGuideSeen = platform.loadData<boolean>('lv5BoostGuideSeen', false);
     this.lv5DualGateGuideSeen = platform.loadData<boolean>('lv5DualGateGuideSeen', false);
     this.lv6HornGuideSeen = platform.loadData<boolean>('lv6HornGuideSeen', false);
+    this.lv9BrakeGuideSeen = platform.loadData<boolean>('lv9BrakeGuideSeen', false);
     this.failStreak = platform.loadData('failStreak', 0);
     this.failStreakLevel = platform.loadData('failStreakLevel', this.currentLevel);
     if (this.failStreakLevel !== this.currentLevel) {
@@ -6291,6 +6328,8 @@ export class GameCore {
     this.lv5DriveGuide = null;
     this.lv6HornGuideSeen = false;
     this.lv6HornGuide = null;
+    this.lv9BrakeGuideSeen = false;
+    this.lv9BrakeGuide = null;
     this.lv5ContractHintDismissRect = null;
     this.tutorialTracked.clear();
     this.selectedContract = 'express_rush';
@@ -6363,6 +6402,7 @@ export class GameCore {
     platform.saveData('lv5BoostGuideSeen', this.lv5BoostGuideSeen);
     platform.saveData('lv5DualGateGuideSeen', this.lv5DualGateGuideSeen);
     platform.saveData('lv6HornGuideSeen', this.lv6HornGuideSeen);
+    platform.saveData('lv9BrakeGuideSeen', this.lv9BrakeGuideSeen);
     platform.saveData('failStreak', this.failStreak);
     platform.saveData('failStreakLevel', this.failStreakLevel);
     platform.saveData('strapDailyDate', this.strapDailyDate || todayKey());
@@ -8182,7 +8222,12 @@ export class GameCore {
       !showRecoveryCta &&
       this.levelPassed &&
       (activeLvl >= 4 || this.challengeMode !== null || this.isFestivalChallenge);
-    const adEnabled = !this.adBonusClaimed && !this.runNoCoinReplay && activeLvl >= 4;
+    const adEnabled =
+      !this.adBonusClaimed &&
+      !this.runNoCoinReplay &&
+      (this.levelPassed || this.challengeMode === 'endless') &&
+      this.lastCoinReward > 0 &&
+      activeLvl >= 4;
     const rw = Math.min(vm.stageWidth - vm.s(28), vm.s(315));
     const btnH = vm.s(42);
     const actionH = vm.s(50);
@@ -9364,6 +9409,17 @@ export class GameCore {
         ? this.selectedContract
         : undefined;
     const codexPerks = this.getActiveCodexPerks();
+    const isStandardCampaign = !challenge && !festival && !this.activeSpecialQuestNeighborId;
+    const hasClearedLv9 = this.maxUnlockedLevel >= MODES_UNLOCK_LEVEL;
+    const maxShelfCount = isStandardCampaign
+      ? levelCfg.level >= 5 && levelCfg.level <= 7
+        ? 6
+        : levelCfg.level >= 8 && levelCfg.level <= 9
+          ? 7
+          : undefined
+      : !hasClearedLv9 && (challenge === 'daily' || !!this.activeSpecialQuestNeighborId)
+        ? 7
+        : undefined;
     this.pickup.init(
       acc.freshBonusSec + codexPerks.freshBonusSec,
       acc.fragileExtraDurability + codexPerks.fragileExtra,
@@ -9374,7 +9430,8 @@ export class GameCore {
       this.runDestinationPool.map((n) => n.id),
       this.getPickupUpgradeBonus(),
       activeContract,
-      this.getActiveFocusedNeighborId(levelCfg)
+      this.getActiveFocusedNeighborId(levelCfg),
+      maxShelfCount
     );
     this.applySpecialOrder(levelCfg);
     this.applySpecialQuestOrder(levelCfg);
@@ -10044,9 +10101,12 @@ export class GameCore {
     this.runCollisionPenalty = 0;
     this.runNeighborThanks = [];
     this.repairAdUsed = false;
+    this.reviveAdUsed = false;
     this.repairOfferTimer = 0;
     this.reviveOfferActive = false;
     this.reviveCountdown = 0;
+    this.reviveBonusWindow = { active: false, elapsed: 0, nextGateDelay: 0, wavesSpawned: 0 };
+    this.expiredRouteOrders = [];
     this.runAdDoubleBonus = 0;
     this.runNoCoinReplay = false;
     this.runFirstClearCoins = 0;
@@ -10092,6 +10152,23 @@ export class GameCore {
       };
     } else {
       this.lv6HornGuide = null;
+    }
+    const isLv9StandardGuideRun =
+      levelCfg.level === 9 &&
+      !this.challengeMode &&
+      !this.isFestivalChallenge &&
+      !this.activeSpecialQuestNeighborId;
+    if (isLv9StandardGuideRun && !this.lv9BrakeGuideSeen) {
+      this.lv9BrakeGuide = {
+        stage: 'wait_cross',
+        timer: 0,
+        pulseTime: 0,
+        cooldownBlock: 0,
+        crosswalkY: 0,
+        walkers: [],
+      };
+    } else {
+      this.lv9BrakeGuide = null;
     }
     this.towerLostCount = 0;
     this.towerLostPenalty = 0;
@@ -10400,21 +10477,26 @@ export class GameCore {
       return Math.max(0.14, Math.min(0.9, base + jitter));
     });
     this.gateSpawnCount = 0;
+    this.gateIdleTimer = 0;
+    this.nextGateGapOverride = null;
     const paceGates = levelCfg.level >= 5;
-    this.driving.getGateReady = paceGates
-      ? () => {
-          if (this.lv5DriveGuide && this.lv5DriveGuide.stage !== 'done') {
-            return this.lv5DriveGuide.stage === 'wait_gate_vis' && this.gateSpawnCount === 0;
-          }
-          if (this.lv6HornGuide && this.lv6HornGuide.stage !== 'done') {
-            return false;
-          }
-          const limit = this.runTimeLimit > 0 ? this.runTimeLimit : this.maxDrivingTime;
-          const progress = limit > 0 ? 1 - this.drivingTime / limit : 1;
-          const idx = Math.min(this.gateSpawnCount, this.gateTargets.length - 1);
-          return progress >= this.gateTargets[idx];
-        }
-      : null;
+    this.driving.getGateReady = () => {
+      if (this.lv5DriveGuide && this.lv5DriveGuide.stage !== 'done') {
+        return this.lv5DriveGuide.stage === 'wait_gate_vis' && this.gateSpawnCount === 0;
+      }
+      if (this.lv6HornGuide && this.lv6HornGuide.stage !== 'done') {
+        return false;
+      }
+      if (this.lv9BrakeGuide && this.lv9BrakeGuide.stage !== 'done') {
+        return false;
+      }
+      if (this.reviveBonusWindow.active) {
+        return this.reviveBonusWindow.nextGateDelay <= 0;
+      }
+      if (!paceGates) return true;
+      const requiredGap = this.gateSpawnCount === 0 ? 3.2 : (this.nextGateGapOverride ?? 3.6);
+      return this.gateIdleTimer >= requiredGap;
+    };
 
     // Provide next undelivered parcel to DrivingSystem for target delivery zones!
     this.driving.getNextDeliveryOrder = () => {
@@ -10425,7 +10507,96 @@ export class GameCore {
       const pending = this.activeDeliveryOrders.filter((o) => !o.delivered && !o.atRisk);
       if (pending.length === 0) return [];
 
+      const mapOrderToGate = (o: DeliveryOrder, isRevivePair: boolean): GateOrderInfo => {
+        if (!o.patienceStarted) {
+          o.patienceStarted = true;
+          const floor = getRemoteConfig().expressPatienceFloor;
+          if (o.urgency === 'express') o.patience = Math.max(o.patience, floor);
+          else if (o.urgency === 'priority') o.patience = Math.max(o.patience, Math.min(floor, 7));
+        }
+        const eff = levelCfg.level >= 5 ? this.evaluateOrderUnloadEffect(o) : null;
+        const isMandatory = o.orderRole !== 'bonus' && !o.isTemp;
+        return {
+          orderId: o.orderId,
+          parcelName: o.parcelName,
+          parcelType: o.parcelType,
+          routeColor: o.routeColor,
+          customerId: o.recipientId ?? o.customerId,
+          customerName: o.recipientName ?? o.customerName,
+          destLabel: o.destLabel,
+          door: o.door,
+          reward: o.fee + o.tip,
+          patience: o.patience,
+          urgency: o.urgency,
+          timeoutPenalty: o.timeoutPenalty,
+          plannedLane: o.plannedLane,
+          shapeTag: isRevivePair
+            ? isMandatory
+              ? '★必送达标'
+              : eff?.shapeTag ?? '临时顺路单'
+            : eff?.shapeTag,
+          shapeKind: isRevivePair
+            ? isMandatory
+              ? 'high_reward'
+              : eff?.shapeKind ?? 'rebalance'
+            : eff?.shapeKind,
+          gateKind: 'delivery',
+          isMandatory,
+        };
+      };
+
+      // Post-revive 15s bonus pair-gate rule:
+      // - 1 order left in hand: pair 1 temporary pickup gate with 1 delivery gate for that order.
+      // - 2+ orders left in hand: pair 2 doors prioritizing mandatory (必送) orders first, falling back to temp/bonus orders.
+      if (this.reviveBonusWindow.active) {
+        const mandatory = pending
+          .filter((o) => o.orderRole !== 'bonus' && !o.isTemp)
+          .sort(
+            (a, b) =>
+              urgencyRank(a.urgency) - urgencyRank(b.urgency) ||
+              a.patience - b.patience ||
+              (a.stopOrder ?? 99) - (b.stopOrder ?? 99)
+          );
+        const secondary = pending
+          .filter((o) => o.orderRole === 'bonus' || !!o.isTemp)
+          .sort(
+            (a, b) =>
+              (a.isTemp ? -1 : 0) - (b.isTemp ? -1 : 0) ||
+              urgencyRank(a.urgency) - urgencyRank(b.urgency) ||
+              b.fee + b.tip - (a.fee + a.tip)
+          );
+        const prioritized = [...mandatory, ...secondary];
+        this.gateSpawnCount++;
+        this.reviveBonusWindow.wavesSpawned++;
+
+        if (prioritized.length === 1) {
+          const deliveryGate = mapOrderToGate(prioritized[0], true);
+          const deliveryLane: 0 | 2 =
+            deliveryGate.plannedLane !== undefined
+              ? deliveryGate.plannedLane
+              : this.reviveBonusWindow.wavesSpawned % 2 === 1
+                ? 0
+                : 2;
+          deliveryGate.plannedLane = deliveryLane;
+          const pickupGate = this.buildRevivePickupGateOrder(deliveryLane);
+          return [deliveryGate, pickupGate];
+        }
+
+        const firstGate = mapOrderToGate(prioritized[0], true);
+        const secondGate = mapOrderToGate(prioritized[1], true);
+        const firstLane: 0 | 2 =
+          firstGate.plannedLane !== undefined
+            ? firstGate.plannedLane
+            : this.reviveBonusWindow.wavesSpawned % 2 === 1
+              ? 0
+              : 2;
+        firstGate.plannedLane = firstLane;
+        secondGate.plannedLane = firstLane === 0 ? 2 : 0;
+        return [firstGate, secondGate];
+      }
+
       let ordered: DeliveryOrder[];
+      const lifoRank = new Map<string, number>();
       if (lifo) {
         const hookIds = new Set(this.hookParcels.map((p) => p.id));
         const mountIds = new Set([
@@ -10441,7 +10612,6 @@ export class GameCore {
         const pool = deliverable.length >= Math.min(limit, pending.length) ? deliverable : pending;
 
         // Tower order is the sole truth for route order: top of tower (and accessible mounts) come out first.
-        const lifoRank = new Map<string, number>();
         topOrdered.forEach((p, idx) => lifoRank.set(p.id, idx));
         this.hookParcels.forEach((p, idx) => lifoRank.set(p.id, 0.4 + idx * 0.01));
         this.sideParcels.forEach((p, idx) => lifoRank.set(p.id, 1.2 + idx * 0.01));
@@ -10467,36 +10637,38 @@ export class GameCore {
       }
 
       const selected = ordered.slice(0, limit);
-      if (selected.length > 0) this.gateSpawnCount++;
-      // Patience starts only when the gate is actually spawned; queued orders stay frozen.
-      for (const o of selected) {
-        if (!o.patienceStarted) {
-          o.patienceStarted = true;
-          const floor = getRemoteConfig().expressPatienceFloor;
-          if (o.urgency === 'express') o.patience = Math.max(o.patience, floor);
-          else if (o.urgency === 'priority') o.patience = Math.max(o.patience, Math.min(floor, 7));
+      // Mandatory slot protection: when main route orders are still undelivered, guarantee at least 1 door is mandatory (必送).
+      const isMandatoryOrder = (o: DeliveryOrder): boolean => o.orderRole !== 'bonus' && !o.isTemp;
+      if (this.tracksRouteGoalOnly() && limit >= 2 && !selected.some(isMandatoryOrder)) {
+        const mandatoryPool = pending
+          .filter(isMandatoryOrder)
+          .sort(
+            (a, b) =>
+              (lifoRank.get(a.parcelId) ?? 99) - (lifoRank.get(b.parcelId) ?? 99) ||
+              urgencyRank(a.urgency) - urgencyRank(b.urgency) ||
+              a.patience - b.patience
+          );
+        if (mandatoryPool.length > 0) {
+          const guaranteed = mandatoryPool[0];
+          if (selected.length >= 2) {
+            selected[selected.length - 1] = guaranteed;
+          } else {
+            selected.push(guaranteed);
+          }
         }
       }
-      return selected.map((o) => {
-        const eff = levelCfg.level >= 5 ? this.evaluateOrderUnloadEffect(o) : null;
-        return {
-          orderId: o.orderId,
-          parcelName: o.parcelName,
-          parcelType: o.parcelType,
-          routeColor: o.routeColor,
-          customerId: o.recipientId ?? o.customerId,
-          customerName: o.recipientName ?? o.customerName,
-          destLabel: o.destLabel,
-          door: o.door,
-          reward: o.fee + o.tip,
-          patience: o.patience,
-          urgency: o.urgency,
-          timeoutPenalty: o.timeoutPenalty,
-          plannedLane: o.plannedLane,
-          shapeTag: eff?.shapeTag,
-          shapeKind: eff?.shapeKind,
-        };
-      });
+
+      if (selected.length > 0) this.gateSpawnCount++;
+      const hasMixedMandatoryAndExtra =
+        this.tracksRouteGoalOnly() &&
+        selected.length >= 2 &&
+        selected.some(isMandatoryOrder) &&
+        selected.some((o) => !isMandatoryOrder(o));
+      const gates = selected.map((o) => mapOrderToGate(o, hasMixedMandatoryAndExtra));
+      if (gates.length >= 2 && gates[0].plannedLane !== undefined && gates[0].plannedLane === gates[1].plannedLane) {
+        gates[1].plannedLane = gates[0].plannedLane === 0 ? 2 : 0;
+      }
+      return gates;
     };
     this.driving.getRoadPickupOffer = () => this.buildRoadPickupOffer();
 
@@ -11765,9 +11937,13 @@ export class GameCore {
     return 'boost';
   }
 
-  /** Applies mid-run rescue/repair reward: heals cargo, clears tower & hook wobble, restores fragile hearts & adds time. */
+  /** Applies mid-run repair (护货修车 +10s) or timeout revive (紧急复活 +15s) independently. */
   private grantRepairAdReward(isRevive: boolean): void {
-    this.repairAdUsed = true;
+    if (isRevive) {
+      this.reviveAdUsed = true;
+    } else {
+      this.repairAdUsed = true;
+    }
     this.crashTimer = 0;
     this.crashInvulnTimer = isRevive ? 2.5 : 2.0;
     this.collisionPenalty.active = false;
@@ -11803,22 +11979,120 @@ export class GameCore {
     if (isRevive) {
       this.reviveOfferActive = false;
       this.drivingTime = 15.0; // Emergency rescue revive: +15 seconds
-      this.driving.spawnText('🚑 紧急救援到位！满血复活 +15秒！', cx, playerY - 92 * ws, '#4ADE80', 1.3);
+      this.driving.clearActiveGates();
+
+      // Refresh patience & risk flags on all undelivered orders so they survive the 15s rescue window
+      for (const order of this.activeDeliveryOrders) {
+        if (!order.delivered) {
+          order.atRisk = false;
+          order.patience = Math.max(order.patience, 16);
+          order.maxPatience = Math.max(order.maxPatience ?? 0, 16);
+          order.patienceStarted = false;
+        }
+      }
+
+      // If mandatory orders expired earlier and the player can't meet goalDeliveries with what's left,
+      // restore the needed expired mandatory order(s) back onto the bike for the rescue pair gate.
+      const levelCfg = this.getActiveLevelConfig();
+      const goalShortfall = Math.max(0, levelCfg.goalDeliveries - this.getGoalProgressCount());
+      let pendingMandatory = this.activeDeliveryOrders.filter(
+        (o) => !o.delivered && o.orderRole !== 'bonus' && !o.isTemp
+      ).length;
+      while (pendingMandatory < goalShortfall && this.expiredRouteOrders.length > 0) {
+        const recovered = this.expiredRouteOrders.pop()!;
+        const recOrder: DeliveryOrder = {
+          ...recovered.order,
+          delivered: false,
+          atRisk: false,
+          damage: 0,
+          broken: false,
+          compensation: 0,
+          patience: 16,
+          maxPatience: 16,
+          patienceStarted: false,
+        };
+        this.activeDeliveryOrders.push(recOrder);
+        if (recovered.parcel) {
+          const recParcel: ParcelInstance = {
+            ...recovered.parcel,
+            mountKind: 'front_hook',
+            mountSlotId: `revive_hook_${this.hookParcels.length + 1}`,
+          };
+          this.hookParcels.push(recParcel);
+        }
+        pendingMandatory++;
+      }
+
+      const hasUndelivered = this.activeDeliveryOrders.some((o) => !o.delivered);
+      if (hasUndelivered) {
+        this.reviveBonusWindow = {
+          active: true,
+          elapsed: 0,
+          nextGateDelay: 1.4,
+          wavesSpawned: 0,
+        };
+        this.driving.holdGateSpawnTimer(3.0);
+        this.driving.spawnText('🚑 紧急复活 +15秒！前方重开送达对门！', cx, playerY - 92 * ws, '#4ADE80', 1.28);
+        this.showNotice('🚑 紧急复活成功 +15秒！未完成订单将在前方重开对门，注意切道选择！');
+      } else {
+        this.driving.spawnText('🚑 紧急复活到位！满血续航 +15秒！', cx, playerY - 92 * ws, '#4ADE80', 1.3);
+        this.showNotice('🚑 紧急复活到位！时间 +15秒，货损已清零！');
+      }
       platform.playSound('upgrade');
       platform.vibrateHeavy();
-      this.showNotice('🚑 紧急救援到位！时间 +15秒，货损已清零！');
     } else {
       this.drivingTime = Math.min(this.maxDrivingTime + 15, this.drivingTime + 10);
-      this.driving.spawnText('🔧 紧急护货救援！稳车修货 +10s！', cx, playerY - 92 * ws, '#4ADE80', 1.25);
+      this.driving.spawnText('🔧 护货修车完成！稳车修货 +10s！', cx, playerY - 92 * ws, '#4ADE80', 1.25);
       platform.playSound('upgrade');
       platform.vibrateShort();
-      this.showNotice('🔧 车辆与货物已紧急修护，额外获得 +10秒！');
+      this.showNotice('🔧 护货修车完成！车辆货物已修护，额外 +10秒！');
     }
   }
 
-  /** P2: optional rewarded video after crash/fragile-crisis/timeout; repairs scooter, heals fragile cargo and adds time. */
+  /** Builds a paired temporary roadside pickup gate option opposite a single remaining order during revive. */
+  private buildRevivePickupGateOrder(excludeLane?: 0 | 2): GateOrderInfo {
+    const offer = this.buildRoadPickupOffer() ?? {
+      mountTarget: 'front_hook' as const,
+      parcelName: '顺路急件',
+      parcelType: 'normal' as ParcelType,
+      reward: 75,
+      tip: 25,
+      w: 1,
+      h: 1,
+      weight: 0.7,
+      subtitle: '挂车头 · 临时揽件',
+    };
+    const contact = pickTransientContact();
+    const lane: 0 | 2 = excludeLane === 0 ? 2 : 0;
+    return {
+      orderId: `revive_pickup_${Date.now()}_${this.reviveBonusWindow.wavesSpawned}`,
+      parcelName: offer.parcelName,
+      parcelType: offer.parcelType,
+      routeColor: 'green',
+      customerId: contact.id,
+      customerName: contact.name,
+      destLabel: '临时揽件',
+      door: offer.subtitle,
+      reward: offer.reward,
+      patience: 15,
+      urgency: 'normal',
+      plannedLane: lane,
+      shapeTag: '临时揽件',
+      shapeKind: 'rebalance',
+      gateKind: 'pickup',
+      isMandatory: false,
+      mountTarget: offer.mountTarget,
+      pickupTag: offer.subtitle,
+      pickupWeight: offer.weight,
+      pickupW: offer.w,
+      pickupH: offer.h,
+    };
+  }
+
+  /** P2: optional rewarded video for independent mid-run repair (护货修车) or timeout revive (紧急复活). */
   private showRepairAd(isRevive: boolean = false): void {
-    if (this.repairAdUsed || this.adShowing || this.strapAdModal.active) return;
+    const alreadyUsed = isRevive ? this.reviveAdUsed : this.repairAdUsed;
+    if (alreadyUsed || this.adShowing || this.strapAdModal.active) return;
     this.holdBrakePointer = false;
     this.holdAccelPointer = false;
     this.pointerDown = false;
@@ -11834,10 +12108,10 @@ export class GameCore {
           if (isRevive) {
             this.reviveOfferActive = false;
             this.finishDriving();
-            this.showNotice('救援未完成，放弃本次配送');
+            this.showNotice('未看完视频，放弃复活结算');
           } else {
             this.repairOfferTimer = 3;
-            this.showNotice('广告未完成，未触发救援');
+            this.showNotice('广告未完成，未触发护货修车');
           }
           return;
         }
@@ -11897,7 +12171,37 @@ export class GameCore {
     return (
       this.lv5DriveGuide?.stage === 'prompt_boost' ||
       this.lv5DriveGuide?.stage === 'dual_gate_modal' ||
-      this.lv6HornGuide?.stage === 'prompt_horn'
+      this.lv6HornGuide?.stage === 'prompt_horn' ||
+      this.lv9BrakeGuide?.stage === 'prompt_brake' ||
+      this.lv9BrakeGuide?.stage === 'yielding'
+    );
+  }
+
+  private activateLv9BrakeYield(): void {
+    if (!this.lv9BrakeGuide || this.lv9BrakeGuide.stage !== 'prompt_brake') return;
+    this.lv9BrakeGuide.stage = 'yielding';
+    this.lv9BrakeGuide.timer = 0;
+    this.lv9BrakeGuide.pulseTime = 0;
+    this.holdBrakePointer = false;
+    this.contextBrakeTimer = 0;
+    this.driving.isBraking = true;
+    this.driving.isAccelerating = false;
+    this.driving.speed = 0;
+    platform.playSound('brake');
+    platform.vibrateShort();
+    const ws = viewportAdapter.worldScale;
+    this.driving.spawnBurst(
+      this.driving.renderLaneX,
+      this.driving.getPlayerScreenY() + 18 * ws,
+      '#FCA5A5',
+      10
+    );
+    this.driving.spawnText(
+      '🛡 礼让行人中 · 等人群通过',
+      this.driving.renderLaneX,
+      this.driving.getPlayerScreenY() - 56 * ws,
+      '#FDE047',
+      1.12
     );
   }
 
@@ -12316,6 +12620,95 @@ export class GameCore {
         }
       }
     }
+    if (this.lv9BrakeGuide && this.lv9BrakeGuide.stage !== 'done') {
+      const bg = this.lv9BrakeGuide;
+      bg.pulseTime += dt;
+      bg.cooldownBlock = Math.max(0, bg.cooldownBlock - dt);
+      if (bg.stage === 'prompt_brake') {
+        this.driving.speed = 0;
+        this.driving.isAccelerating = false;
+        this.driving.isBraking = false;
+        this.particleSystem.update(dt);
+        return;
+      }
+      this.obstacleManager.holdSafeGrace(0.9);
+      if (bg.stage === 'yielding') {
+        bg.timer += dt;
+        this.driving.speed = 0;
+        this.driving.isAccelerating = false;
+        this.driving.isBraking = true;
+        for (const w of bg.walkers) {
+          w.normX += w.speed * 1.15 * dt;
+          w.phase += dt * 10;
+        }
+        this.particleSystem.update(dt);
+        const allCleared = bg.walkers.every((w) => w.normX > 1.18);
+        if (allCleared || bg.timer >= 2.2) {
+          this.lv9BrakeGuideSeen = true;
+          platform.saveData('lv9BrakeGuideSeen', true);
+          this.lv9BrakeGuide = null;
+          this.holdBrakePointer = false;
+          this.contextBrakeTimer = 0;
+          this.driving.isBraking = false;
+          const cfg = PHASE_CONFIGS[this.phase];
+          const district = this.getActiveDistrict();
+          const veh = this.getCurrentVehicle();
+          this.driving.speed =
+            cfg.cruiseSpeed * district.speedScale * veh.speedMult * this.getTowerDragMult() * 0.85;
+          platform.playSound('combo');
+          const ws = viewportAdapter.worldScale;
+          this.driving.spawnBurst(
+            this.driving.renderLaneX,
+            this.driving.getPlayerScreenY() + 14 * ws,
+            '#4ADE80',
+            14
+          );
+          this.driving.spawnText(
+            '✓ 礼让行人成功！重新起步',
+            this.driving.renderLaneX,
+            this.driving.getPlayerScreenY() - 62 * ws,
+            '#4ADE80',
+            1.15
+          );
+        }
+        return;
+      }
+      if (bg.stage === 'wait_cross') {
+        bg.timer += dt;
+        if (bg.timer >= 2.2) {
+          bg.stage = 'approach_cross';
+          bg.timer = 0;
+          bg.crosswalkY = vm.horizonY + 14 * vm.ws;
+          bg.walkers = [
+            { normX: -0.9, speed: 0.82, yOffset: -6, neighborId: 'grandpa', phase: 0.2 },
+            { normX: -0.52, speed: 0.86, yOffset: 1, neighborId: 'auntie_lin', phase: 1.7 },
+            { normX: -0.16, speed: 0.8, yOffset: 7, neighborId: 'mask_girl', phase: 3.1 },
+          ];
+        }
+      } else if (bg.stage === 'approach_cross') {
+        bg.timer += dt;
+        const depthT = Math.max(0.18, (bg.crosswalkY - vm.horizonY) / Math.max(1, vm.h - vm.horizonY));
+        bg.crosswalkY += Math.max(85, this.driving.speed) * (0.48 + 0.92 * depthT) * dt;
+        for (const w of bg.walkers) {
+          w.normX += w.speed * 0.36 * dt;
+          w.phase += dt * 7;
+        }
+        const playerY = this.driving.getPlayerScreenY();
+        const stopY = Math.min(playerY - 168 * vm.ws, vm.horizonY + 124 * vm.ws);
+        if (bg.crosswalkY >= stopY || bg.timer >= 0.95) {
+          bg.crosswalkY = Math.min(bg.crosswalkY, playerY - 165 * vm.ws);
+          bg.stage = 'prompt_brake';
+          bg.timer = 0;
+          bg.pulseTime = 0;
+          bg.cooldownBlock = 0.2;
+          this.driving.speed = 0;
+          this.driving.isAccelerating = false;
+          this.driving.isBraking = false;
+          platform.playSound('alert');
+          return;
+        }
+      }
+    }
     if (this.hitStop > 0) {
       this.hitStop = Math.max(0, this.hitStop - dt);
       simDt *= 0.55;
@@ -12536,11 +12929,22 @@ export class GameCore {
     if (this.drivingTime <= 0) {
       this.drivingTime = 0;
       const levelCfg = this.getActiveLevelConfig();
+      const missingRoadPickup =
+        Boolean(levelCfg.requiredRoadPickups) &&
+        this.runTempDelivered < (levelCfg.requiredRoadPickups ?? 0);
+      const missingSpecialQuest =
+        this.activeSpecialQuestNeighborId !== null &&
+        !this.runSpecialQuestCompleted.some(
+          (q) => q.neighborId === this.activeSpecialQuestNeighborId
+        );
       const needsRevive =
-        !this.repairAdUsed &&
+        !this.reviveAdUsed &&
         !this.reviveOfferActive &&
         !this.isFestivalChallenge &&
-        (this.getGoalProgressCount() < levelCfg.goalDeliveries || this.challengeMode === 'endless');
+        (this.getGoalProgressCount() < levelCfg.goalDeliveries ||
+          missingRoadPickup ||
+          missingSpecialQuest ||
+          this.challengeMode === 'endless');
       if (needsRevive) {
         this.reviveOfferActive = true;
         this.reviveCountdown = 6.0;
@@ -12809,6 +13213,45 @@ export class GameCore {
     ) {
       this.finishDriving();
       return;
+    }
+
+    // Controlled revive 15s pair-gate scheduler: guarantees fresh pair-gate chances for remaining orders
+    if (this.reviveBonusWindow.active) {
+      this.reviveBonusWindow.elapsed += simDt;
+      this.driving.holdGateSpawnTimer(2.5);
+      const hasPendingReviveOrder = this.activeDeliveryOrders.some((o) => !o.delivered && !o.atRisk);
+      if (!hasPendingReviveOrder) {
+        this.reviveBonusWindow.active = false;
+      } else if (!this.driving.hasActiveGate() && !this.doorstep) {
+        this.reviveBonusWindow.nextGateDelay -= simDt;
+        if (this.reviveBonusWindow.nextGateDelay <= 0) {
+          const spawned = this.driving.triggerGatePairNow(true);
+          this.reviveBonusWindow.nextGateDelay = spawned ? 1.6 : 0.45;
+        }
+      }
+    } else if (levelCfg.level >= 5) {
+      // Reliable continuous Lv.5+ gate wave pacing: never locks at 1:1 with order count or stalls when delivery adds time.
+      const tutorialHoldingGates =
+        (!!this.lv5DriveGuide && this.lv5DriveGuide.stage !== 'done') ||
+        (!!this.lv6HornGuide && this.lv6HornGuide.stage !== 'done') ||
+        (!!this.lv9BrakeGuide && this.lv9BrakeGuide.stage !== 'done');
+      this.driving.holdGateSpawnTimer(2.5);
+      if (!tutorialHoldingGates && !this.driving.hasActiveGate() && !this.doorstep && !this.towerDrop) {
+        const hasPendingOrder = this.activeDeliveryOrders.some((o) => !o.delivered && !o.atRisk);
+        if (hasPendingOrder) {
+          this.gateIdleTimer += simDt;
+          const requiredGap = this.gateSpawnCount === 0 ? 3.2 : (this.nextGateGapOverride ?? 3.6);
+          if (this.gateIdleTimer >= requiredGap) {
+            const spawned = this.driving.triggerGatePairNow();
+            if (spawned) {
+              this.gateIdleTimer = 0;
+              this.nextGateGapOverride = null;
+            }
+          }
+        }
+      } else {
+        this.gateIdleTimer = 0;
+      }
     }
 
     // Run AABB bounding-box collision detection between player vehicle and spawned road entities
@@ -14024,9 +14467,31 @@ export class GameCore {
     });
   }
 
+  /** Pauses patience and tops up a safe floor for an order deferred from a dual-gate choice or missed gate. */
+  private deferGateOrderPatience(orderId: string | null | undefined, minFloorSec: number = 12): void {
+    if (!orderId) return;
+    const deferred = this.activeDeliveryOrders.find((o) => o.orderId === orderId && !o.delivered);
+    if (!deferred) return;
+    deferred.patienceStarted = false;
+    const safeFloor = Math.min(deferred.maxPatience ?? minFloorSec, minFloorSec);
+    deferred.patience = Math.max(deferred.patience, safeFloor);
+  }
+
   private expireDeliveryOrder(order: DeliveryOrder): void {
     const idx = this.activeDeliveryOrders.indexOf(order);
     if (idx >= 0) this.activeDeliveryOrders.splice(idx, 1);
+    const savedParcel =
+      this.remainingParcels.find((p) => p.id === order.parcelId) ??
+      this.hookParcels.find((p) => p.id === order.parcelId) ??
+      this.sideParcels.find((p) => p.id === order.parcelId) ??
+      this.bedParcels.find((p) => p.id === order.parcelId) ??
+      null;
+    if (order.orderRole !== 'bonus' && !order.isTemp) {
+      this.expiredRouteOrders.push({
+        order: { ...order },
+        parcel: savedParcel ? { ...savedParcel } : null,
+      });
+    }
     // The customer is gone: take the parcel off the bike so the tower matches reality.
     const cargoIdx = this.remainingParcels.findIndex((p) => p.id === order.parcelId);
     if (cargoIdx >= 0) this.remainingParcels.splice(cargoIdx, 1);
@@ -14193,9 +14658,13 @@ export class GameCore {
       if (ent.kind === 'zone' && ent.y > playerY + 44 * ws) {
         ent.cleared = true;
         const missPos = this.driving.getEntityScreenCenter(ent);
-        if (ent.gate) {
+        if (ent.gate && ent.zoneType === 'pickup_point') {
+          this.driving.spawnText('跳过临时揽件', missPos.x, playerY - 96 * ws, '#94A3B8', 0.95);
+        } else if (ent.gate) {
+          this.deferGateOrderPatience(ent.targetOrderId, 10);
+          this.nextGateGapOverride = Math.min(this.nextGateGapOverride ?? 99, 2.6);
           this.driving.spawnText(
-            `错过 ${ent.destLabel ?? '客户'} 的件`,
+            `错过 ${ent.destLabel ?? '客户'} · 延后重送`,
             missPos.x,
             playerY - 102 * ws,
             '#FCA5A5',
@@ -14229,9 +14698,16 @@ export class GameCore {
             this.tutorialSwiped = true;
           }
           ent.cleared = true;
+          if (ent.gate) {
+            const deferredOrderId = this.driving.clearSiblingGate(ent);
+            this.deferGateOrderPatience(deferredOrderId, 12);
+          }
           if (ent.zoneType === 'delivery_zone') {
             this.handleDeliveryZoneHit(ent, center.x, center.y);
           } else {
+            if (ent.gate) {
+              this.driving.notifyDelivered();
+            }
             this.driving.spawnBurst(center.x, center.y, '#22D3EE', 12);
             platform.playSound('pickup');
             platform.vibrateShort();
@@ -14387,7 +14863,7 @@ export class GameCore {
     });
   }
 
-  private handleDeliveryZoneHit(ent: { customerId?: string; targetOrderId?: string; targetParcelName?: string; customerName?: string }, zx: number, zy: number): void {
+  private handleDeliveryZoneHit(ent: { gate?: boolean; customerId?: string; targetOrderId?: string; targetParcelName?: string; customerName?: string }, zx: number, zy: number): void {
     this.trackTutorial('deliver');
     // A gated door only delivers its own order; if that order is already gone/slipping, nothing happens.
     if (ent.targetOrderId) {
@@ -14397,8 +14873,9 @@ export class GameCore {
       if (!exists) return;
     }
 
-    // LIFO pilot: only the parcel on top of the tower may be delivered; hook temp orders are exempt.
-    if (this.getActiveLevelConfig().mechanics.lifoTower) {
+    // LIFO pilot: only the parcel on top of the tower may be delivered; hook/mount orders, revive gates,
+    // and mandatory (必送) orders explicitly offered on a protected dual gate are exempt.
+    if (this.getActiveLevelConfig().mechanics.lifoTower && !this.reviveBonusWindow.active) {
       const candidate = ent.targetOrderId
         ? this.activeDeliveryOrders.find((o) => o.orderId === ent.targetOrderId && !o.delivered && !o.atRisk)
         : this.activeDeliveryOrders.find((o) => !o.delivered && !o.atRisk);
@@ -14407,8 +14884,9 @@ export class GameCore {
           this.sideParcels.some((p) => p.id === candidate.parcelId) ||
           this.bedParcels.some((p) => p.id === candidate.parcelId)
         : false;
+      const isMandatoryGate = !!ent.gate && !!candidate && candidate.orderRole !== 'bonus' && !candidate.isTemp;
       const topIds = this.getTopParcels(2).map((p) => p.id);
-      if (candidate && topIds.length > 0 && !topIds.includes(candidate.parcelId) && !onHook) {
+      if (candidate && topIds.length > 0 && !topIds.includes(candidate.parcelId) && !onHook && !isMandatoryGate) {
         this.showGuide('先送塔顶那一件', {
           icon: '📦',
           tone: 'blocked',
@@ -14669,14 +15147,7 @@ export class GameCore {
       if (this.lastDeliveredRecipientKey === recipientKey) {
         this.runRouteCombos++;
         this.runPerformanceBonus += 35;
-        if (this.gateSpawnCount < this.gateTargets.length) {
-          const limit = this.runTimeLimit > 0 ? this.runTimeLimit : this.maxDrivingTime;
-          const progress = limit > 0 ? Math.max(0, Math.min(1, 1 - this.drivingTime / limit)) : 0;
-          const curTarget = this.gateTargets[this.gateSpawnCount];
-          if (curTarget > progress) {
-            this.gateTargets[this.gateSpawnCount] = progress + (curTarget - progress) * 0.62;
-          }
-        }
+        this.nextGateGapOverride = Math.min(this.nextGateGapOverride ?? 99, 2.0);
         this.driving.spawnText(
           '🔗 同站顺路连送！下门加速 +¥35',
           this.driving.renderLaneX,
@@ -15652,9 +16123,17 @@ export class GameCore {
     }
     // Check level clear goal first so pass bonuses & rating stay strictly consistent with pass/fail outcome.
     const levelCfg = this.getActiveLevelConfig();
+    const isSpecialQuestMission = this.activeSpecialQuestNeighborId !== null;
     this.levelPassed =
       this.getGoalProgressCount() >= levelCfg.goalDeliveries &&
       (!levelCfg.requiredRoadPickups || this.runTempDelivered >= levelCfg.requiredRoadPickups);
+    if (isSpecialQuestMission) {
+      this.levelPassed =
+        this.levelPassed &&
+        this.runSpecialQuestCompleted.some(
+          (q) => q.neighborId === this.activeSpecialQuestNeighborId
+        );
+    }
 
     // Neighbour medal (+5% tips per tier) + Codex District Page 3 perk (+15%) + City climate, weekly affix & stamp bonuses.
     const codexPerks = this.getActiveCodexPerks();
@@ -15722,14 +16201,6 @@ export class GameCore {
 
     this.runProfitGrade = this.computeProfitGrade();
     const isChallenge = this.challengeMode !== null;
-    const isSpecialQuestMission = this.activeSpecialQuestNeighborId !== null;
-    if (isSpecialQuestMission) {
-      this.levelPassed =
-        this.levelPassed &&
-        this.runSpecialQuestCompleted.some(
-          (q) => q.neighborId === this.activeSpecialQuestNeighborId
-        );
-    }
     this.runContractMet = false;
     this.runContractBonus = 0;
     if (levelCfg.level >= 5 && !levelCfg.tutorialSteps && !this.activeSpecialQuestNeighborId) {
@@ -15984,7 +16455,9 @@ export class GameCore {
       }
     }
     const coinRate = getRunCoinRate(lvl, isSpecialMode);
-    this.lastCoinReward = this.runNoCoinReplay
+    const canEarnCoins =
+      !this.runNoCoinReplay && (this.levelPassed || this.challengeMode === 'endless');
+    this.lastCoinReward = !canEarnCoins
       ? 0
       : this.runDeliveries > 0 && totalRun > 0
         ? Math.max(MIN_RUN_COINS, Math.round(totalRun * coinRate)) +
@@ -16191,6 +16664,44 @@ export class GameCore {
     );
     this.summaryAnimTime = 0;
     this.stateManager.transitionTo('GAMEOVER');
+  }
+
+  /** Concise single-line failure reason displayed in the star header slot on failed settlements. */
+  private buildFailureReasonSummary(): string {
+    const levelCfg = this.getActiveLevelConfig();
+    const goal = levelCfg.goalDeliveries;
+    const done = this.getGoalProgressCount();
+    const short = Math.max(0, goal - done);
+    const reqRoad = levelCfg.requiredRoadPickups ?? 0;
+    const missingRoad = reqRoad > 0 && this.runTempDelivered < reqRoad;
+    const missingSpecial =
+      this.activeSpecialQuestNeighborId !== null &&
+      !this.runSpecialQuestCompleted.some(
+        (q) => q.neighborId === this.activeSpecialQuestNeighborId
+      );
+
+    const remainingUndelivered = this.activeDeliveryOrders.filter((o) => !o.delivered).length;
+    const causeTag =
+      this.towerLostCount > 0
+        ? `掉件${this.towerLostCount}件`
+        : this.runExpired > 0
+          ? `超时${this.runExpired}单`
+          : this.runAbandonedRouteCount > 0 && done + remainingUndelivered < goal
+            ? '装车不足'
+            : this.drivingTime <= 0
+              ? '时间耗尽'
+              : '单数不足';
+
+    if (missingSpecial) {
+      return `特需专送件未送达 · ${causeTag}`;
+    }
+    if (missingRoad && short > 0) {
+      return `差${short}单且缺顺路单 (${this.runTempDelivered}/${reqRoad})`;
+    }
+    if (missingRoad) {
+      return `顺路临时单未达标 (${this.runTempDelivered}/${reqRoad})`;
+    }
+    return `已送 ${done}/${goal} 单 · ${causeTag}`;
   }
 
   /** Translate the run's "Select - Pack - Deliver" outcome into a single tactical review or root-cause diagnosis. */
@@ -16758,15 +17269,18 @@ export class GameCore {
     );
   }
 
-  /** Evaluates star rating (1-3): failed runs always cap at 1 star; collisions & losses pull stars down. */
-  private computeRunRating(): 1 | 2 | 3 {
-    const required =
-      this.challengeMode === 'endless'
-        ? Math.max(1, this.runTotalOrders)
-        : this.getActiveLevelConfig().goalDeliveries;
+  /** Evaluates star rating (0-3): failed runs always get 0 stars; collisions & losses pull passed runs down. */
+  private computeRunRating(): 0 | 1 | 2 | 3 {
+    if (this.challengeMode === 'endless') {
+      if (this.runDeliveries <= 0) return 0;
+      if (this.runDeliveries >= 6 && this.runCollisions <= 2) return 3;
+      if (this.runDeliveries >= 3) return 2;
+      return 1;
+    }
+    const required = this.getActiveLevelConfig().goalDeliveries;
     const shortfall = Math.max(0, required - this.getGoalProgressCount());
     if (!this.levelPassed || shortfall > 0) {
-      return 1;
+      return 0;
     }
     let rating: 1 | 2 | 3 = 3;
     if (this.runCollisions >= 4 || this.towerLostCount >= 2 || this.runAbandonedRouteCount >= 2) {
@@ -16804,7 +17318,7 @@ export class GameCore {
   }
 
   private get runRatingLabel(): string {
-    return this.runRating === 3 ? 'S' : this.runRating === 2 ? 'A' : 'B';
+    return this.runRating === 3 ? 'S' : this.runRating === 2 ? 'A' : this.runRating === 1 ? 'B' : '未达标';
   }
 
   // ==================== INPUT HANDLERS ====================
@@ -17027,6 +17541,15 @@ export class GameCore {
         if (key === ' ' || key === 'Enter') {
           this.triggerHorn();
         }
+        return;
+      }
+      if (this.lv9BrakeGuide?.stage === 'prompt_brake') {
+        if (key === 's' || key === 'S' || key === 'ArrowDown' || key === ' ' || key === 'Enter') {
+          this.activateLv9BrakeYield();
+        }
+        return;
+      }
+      if (this.lv9BrakeGuide?.stage === 'yielding') {
         return;
       }
       if (this.reviveOfferActive) {
@@ -17756,6 +18279,24 @@ export class GameCore {
       this.swipeHandled = true;
       return;
     }
+    if (this.lv9BrakeGuide?.stage === 'prompt_brake') {
+      const hitBrake =
+        x >= dl.brakeRect.x - dl.s(14) &&
+        x <= dl.brakeRect.x + dl.brakeRect.w + dl.s(14) &&
+        y >= dl.brakeRect.y - dl.s(14) &&
+        y <= dl.brakeRect.y + dl.brakeRect.h + dl.s(14);
+      if (hitBrake) {
+        this.activateLv9BrakeYield();
+      } else {
+        platform.playSound('tap');
+      }
+      this.swipeHandled = true;
+      return;
+    }
+    if (this.lv9BrakeGuide?.stage === 'yielding') {
+      this.swipeHandled = true;
+      return;
+    }
     const hitStrapCircle =
       this.departCountdown <= 0 &&
       !this.pendingPickup.active &&
@@ -17833,6 +18374,7 @@ export class GameCore {
       return;
     }
     if (this.lv6HornGuide?.stage === 'prompt_horn') return;
+    if (this.lv9BrakeGuide?.stage === 'prompt_brake' || this.lv9BrakeGuide?.stage === 'yielding') return;
     if (this.checkTutorialSkip(x, y)) return;
     // Emergency accident rescue revive modal (check before pause/drive controls)
     if (this.reviveOfferActive) {
@@ -18672,6 +19214,7 @@ export class GameCore {
       if (
         sm.adEnabled &&
         !this.runNoCoinReplay &&
+        (this.levelPassed || this.challengeMode === 'endless') &&
         !this.adPending &&
         x >= sm.adBtnRect.x &&
         x <= sm.adBtnRect.x + sm.adBtnRect.w &&
@@ -21242,10 +21785,10 @@ export class GameCore {
       if (rewardType === 'revive') {
         this.reviveOfferActive = false;
         this.finishDriving();
-        this.showNotice('救援未完成，放弃本次配送');
+        this.showNotice('未看完视频，放弃复活结算');
       } else if (rewardType === 'repair') {
         this.repairOfferTimer = 3;
-        this.showNotice('未看完广告，未触发救急护货');
+        this.showNotice('未看完视频，未触发护货修车');
       } else {
         this.showNotice(
           rewardType === 'inspect' ? '未看完广告，未解锁行前验车' : '未看完广告，未获得绑带'
@@ -21295,8 +21838,8 @@ export class GameCore {
         ? '行前透视仪 · 看视频解锁卸货验车'
         : isRescue
           ? isRevive
-            ? '应急救援车 · 看视频满血复活'
-            : '护货急救站 · 看视频稳车修货'
+            ? '紧急复活 · 看视频续时+15s重开对门'
+            : '护货修车 · 看视频稳车修货 +10s'
           : m.source === 'driving'
             ? '已暂停派送 · 看视频领防摔绑带'
             : '货塔稳固站 · 看视频领防摔绑带',
@@ -21325,10 +21868,10 @@ export class GameCore {
         : isRescue
           ? ready
             ? isRevive
-              ? '✓ 救援就绪 · 满血复活 +15s'
-              : '✓ 急救就绪 · 修货稳车 +10s'
+              ? '✓ 复活就绪 · +15s 前方重开送达对门'
+              : '✓ 护货就绪 · 修货稳车 +10s'
             : isRevive
-              ? '紧急抢修货箱与易碎品，立即加时 +15s'
+              ? '满血复活 +15s，并在前方重开未送对门'
               : '清零晃动货损 · 护脆回血 + 加时 10s'
           : ready
             ? '✓ 奖励已就绪 · 防摔绑带 ×2'
@@ -21348,8 +21891,12 @@ export class GameCore {
           : `提前预演①站卸完会不会塌晃侧翻 · 剩余 ${secs}s`
         : isRescue
           ? ready
-            ? '点击立即清零货损晃动并继续冲刺交单'
-            : `同步修复货损、稳住重心并抢回派送时间 · 剩余 ${secs}s`
+            ? isRevive
+              ? '点击立即复活续跑，把握前方对门完成订单'
+              : '点击立即清零货损晃动并继续冲刺交单'
+            : isRevive
+              ? `刷新剩余订单耐心并重开对门 · 剩余 ${secs}s`
+              : `同步修复货损、稳住重心并抢回派送时间 · 剩余 ${secs}s`
           : ready
             ? m.source === 'driving'
               ? '点击领取后将立即急绑稳塔并继续派送'
@@ -21897,14 +22444,15 @@ export class GameCore {
     const gNb = this.getActiveGreetingNeighbor();
     if (gNb) {
       const gr = this.getLobbyGreetingRect(ll);
-      const questReady = this.isNeighborDailyQuestReady(gNb);
+      const questReady =
+        this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL && this.isNeighborDailyQuestReady(gNb);
       const prefCfg = NEIGHBOR_PREFERENCE_CONFIGS[gNb.id];
       ResourceManager.drawCreamPanel(ctx, gr.x, gr.y, gr.w, gr.h, ll.s(16));
       // Character-first greeting card, like the in-level doorstep theatre.
       ResourceManager.drawNeighborCharacter(
         ctx,
         gr.x + ll.s(28),
-        gr.y + gr.h - ll.s(4),
+        gr.y + gr.h - ll.s(5),
         gNb.id,
         0.8,
         true,
@@ -21912,34 +22460,34 @@ export class GameCore {
         'wave',
         0.3
       );
+      const textX = gr.x + ll.s(58);
+      const textMaxW = gr.w - ll.s(68);
       ctx.fillStyle = questReady ? '#6D28D9' : '#7C4A21';
-      ctx.font = `900 ${ll.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `900 ${ll.font(11.5, 9.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
       ResourceManager.drawText(
         ctx,
         questReady ? `${gNb.name} · ★今日特需` : gNb.name,
-        gr.x + ll.s(58),
-        gr.y + ll.s(24),
-        gr.w - ll.s(70)
+        textX,
+        gr.y + ll.s(22),
+        textMaxW
       );
       ctx.fillStyle = '#6B4226';
-      ctx.font = `${ll.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `${ll.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       const greetLine =
         questReady && prefCfg
           ? `“今天有我的特别需求「${prefCfg.specialRequest.title}」，来送一趟？”`
           : '“今天也来跑单呀？进来坐坐。”';
-      ResourceManager.drawText(ctx, greetLine, gr.x + ll.s(58), gr.y + ll.s(44), gr.w - ll.s(70));
+      this.drawWrappedText(ctx, greetLine, textX, gr.y + ll.s(41), textMaxW, ll.s(14.5), 2);
       ctx.fillStyle = questReady ? '#7C3AED' : '#B45309';
-      ctx.font = `bold ${ll.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${ll.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'right';
       ResourceManager.drawText(
         ctx,
-        this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL && questReady
-          ? '去每日挑战接单 ›'
-          : '去图鉴看看 ›',
+        questReady ? '去每日挑战接单 ›' : '去图鉴看看 ›',
         gr.x + gr.w - ll.s(10),
-        gr.y + gr.h - ll.s(9)
+        gr.y + gr.h - ll.s(10)
       );
     }
 
@@ -22503,12 +23051,12 @@ export class GameCore {
   }
 
   private getLobbyGreetingRect(ll: ReturnType<GameCore['getLobbyLayout']>) {
-    const w = Math.min(ll.s(196), ll.stageWidth - ll.s(28));
+    const w = Math.min(ll.s(226), ll.stageWidth - ll.s(24));
     return {
       x: ll.festivalBtnRect.x,
       y: ll.festivalBtnRect.y + ll.festivalBtnRect.h + ll.s(24),
       w,
-      h: ll.s(86),
+      h: ll.s(94),
     };
   }
 
@@ -24095,24 +24643,32 @@ export class GameCore {
   } {
     const rawSnapX = this.getPreviewTowerX(parcel, centerX);
     const rawCheck = this.packing.getTowerPlaceCheck(parcel, rawSnapX);
-    if (!rawCheck.fits && parcel.w !== parcel.h && this.packing.getBestTowerOffset(parcel) === null) {
-      const rotProbe: ParcelInstance = {
-        ...parcel,
-        w: parcel.h,
-        h: parcel.w,
-        rotated: !parcel.rotated,
-      };
-      const rotBest = this.packing.getBestTowerOffset(rotProbe);
-      if (rotBest !== null) {
-        let rotSnapX = this.isDraggingParcel
-          ? this.getTowerSnapX(this.pointerCurrent.x || centerX, rotProbe)
-          : rotBest;
-        let rotCheck = this.packing.getTowerPlaceCheck(rotProbe, rotSnapX);
-        if (!rotCheck.fits && !this.isDraggingParcel) {
-          rotSnapX = rotBest;
-          rotCheck = this.packing.getTowerPlaceCheck(rotProbe, rotSnapX);
+    // When the current orientation cannot fit directly (without shoving an already-placed parcel sideways),
+    // prefer auto-rotating 90° (e.g. 1x3 -> 3x1 horizontal) if the rotated parcel fits cleanly directly.
+    if (parcel.w !== parcel.h && (!rawCheck.fits || Boolean(rawCheck.partnerShift))) {
+      const directBestOrig = this.packing.getBestTowerOffset(parcel, false);
+      if (directBestOrig === null) {
+        const rotProbe: ParcelInstance = {
+          ...parcel,
+          w: parcel.h,
+          h: parcel.w,
+          rotated: !parcel.rotated,
+        };
+        const rotBestDirect = this.packing.getBestTowerOffset(rotProbe, false);
+        const rotBest =
+          rotBestDirect ?? (!rawCheck.fits ? this.packing.getBestTowerOffset(rotProbe) : null);
+        if (rotBest !== null) {
+          const allowShiftForRot = rotBestDirect === null;
+          let rotSnapX = this.isDraggingParcel
+            ? this.getTowerSnapX(this.pointerCurrent.x || centerX, rotProbe)
+            : rotBest;
+          let rotCheck = this.packing.getTowerPlaceCheck(rotProbe, rotSnapX, allowShiftForRot);
+          if (!rotCheck.fits && !this.isDraggingParcel) {
+            rotSnapX = rotBest;
+            rotCheck = this.packing.getTowerPlaceCheck(rotProbe, rotSnapX, allowShiftForRot);
+          }
+          return { evalParcel: rotProbe, snapX: rotSnapX, check: rotCheck, autoRotated: true };
         }
-        return { evalParcel: rotProbe, snapX: rotSnapX, check: rotCheck, autoRotated: true };
       }
     }
     return { evalParcel: parcel, snapX: rawSnapX, check: rawCheck, autoRotated: false };
@@ -24138,23 +24694,38 @@ export class GameCore {
     const prevStats = this.packing.computeTowerStats(effectiveColorBonus, cfg.fullLoadMoneyBonus);
 
     let x = this.getTowerSnapX(pointerX, parcel);
-    let result = this.packing.placeTower(trayIdx, x);
+    const rawCheckAtPointer = this.packing.getTowerPlaceCheck(parcel, x);
+    let result: ReturnType<PackingSystem['placeTower']> = {
+      fits: false,
+      reason: rawCheckAtPointer.reason,
+      occupiedCells: [],
+    };
     let autoRotatedPlaced = false;
-    if (!result.fits && parcel.w !== parcel.h && this.packing.getBestTowerOffset(parcel) === null) {
+
+    // Mirror resolveTrayPlacementPreview: when current orientation cannot fit directly without shoving
+    // an existing placed parcel, prefer auto-rotating 90° (e.g. 1x3 -> 3x1) if it fits cleanly directly.
+    if (
+      parcel.w !== parcel.h &&
+      (!rawCheckAtPointer.fits || Boolean(rawCheckAtPointer.partnerShift)) &&
+      this.packing.getBestTowerOffset(parcel, false) === null
+    ) {
       const origW = parcel.w;
       const origH = parcel.h;
       const origRotated = parcel.rotated;
       const rotProbe: ParcelInstance = { ...parcel, w: origH, h: origW, rotated: !origRotated };
-      const rotBest = this.packing.getBestTowerOffset(rotProbe);
+      const rotBestDirect = this.packing.getBestTowerOffset(rotProbe, false);
+      const rotBest =
+        rotBestDirect ?? (!rawCheckAtPointer.fits ? this.packing.getBestTowerOffset(rotProbe) : null);
       if (rotBest !== null) {
+        const allowShiftForRot = rotBestDirect === null;
         let rotX = this.getTowerSnapX(pointerX, rotProbe);
-        if (!this.packing.canPlaceTower(rotProbe, rotX)) {
+        if (!this.packing.canPlaceTower(rotProbe, rotX, allowShiftForRot)) {
           rotX = rotBest;
         }
         parcel.w = origH;
         parcel.h = origW;
         parcel.rotated = !origRotated;
-        const rotResult = this.packing.placeTower(trayIdx, rotX);
+        const rotResult = this.packing.placeTower(trayIdx, rotX, allowShiftForRot);
         if (rotResult.fits) {
           x = rotX;
           result = rotResult;
@@ -24165,6 +24736,10 @@ export class GameCore {
           parcel.rotated = origRotated;
         }
       }
+    }
+
+    if (!autoRotatedPlaced) {
+      result = this.packing.placeTower(trayIdx, x);
     }
     if (result.fits) {
       this.packingUnloadPreview = false;
@@ -27362,6 +27937,7 @@ export class GameCore {
       const ph = parcel.h * unit - 4;
       const px = centerX + x * unit - pw / 2;
       const py = baseY - landingY * unit - ph;
+      const hasPartnerShift = fits && Boolean(check.partnerShift);
       // Clip ghost preview strictly inside Loading Bay below warning bar, aligned with tilted rack
       ctx.save();
       ctx.beginPath();
@@ -27370,7 +27946,48 @@ export class GameCore {
       ctx.translate(centerX, baseY + chassisSinkPx);
       ctx.rotate(chassisTilt);
       ctx.translate(-centerX, -baseY);
-      ctx.globalAlpha = this.isDraggingParcel ? 0.58 : 0.3;
+      // If placing here will nudge a top-layer parcel sideways, draw its shifted destination + direction arrow
+      if (hasPartnerShift && check.partnerShift) {
+        const peer = this.packing.placed[check.partnerShift.peerIdx];
+        if (peer) {
+          const peerW = peer.parcel.w * unit - 4;
+          const peerH = peer.parcel.h * unit - 4;
+          const peerOldCenterX = centerX + (peer.x ?? 0) * unit;
+          const peerNewCenterX = centerX + check.partnerShift.peerNewX * unit;
+          const peerDestX = peerNewCenterX - peerW / 2;
+          const peerDestY = baseY - ((peer.y ?? 0) + peer.parcel.h) * unit + 2;
+          ctx.save();
+          ctx.setLineDash([pk.s(5), pk.s(3)]);
+          ctx.fillStyle = 'rgba(14, 165, 233, 0.16)';
+          ctx.strokeStyle = 'rgba(2, 132, 199, 0.85)';
+          ctx.lineWidth = pk.lw(2);
+          ctx.beginPath();
+          ctx.roundRect(peerDestX, peerDestY, peerW, peerH, pk.s(7));
+          ctx.fill();
+          ctx.stroke();
+          ctx.setLineDash([]);
+          // Horizontal nudge arrow from peer's old center to new center
+          const arrowY = peerDestY + peerH * 0.5;
+          const dir = peerNewCenterX >= peerOldCenterX ? 1 : -1;
+          const aStart = peerOldCenterX + dir * pk.s(4);
+          const aEnd = peerNewCenterX - dir * pk.s(4);
+          ctx.strokeStyle = '#0284C7';
+          ctx.fillStyle = '#0284C7';
+          ctx.lineWidth = pk.lw(2.2);
+          ctx.beginPath();
+          ctx.moveTo(aStart, arrowY);
+          ctx.lineTo(aEnd, arrowY);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(aEnd + dir * pk.s(5), arrowY);
+          ctx.lineTo(aEnd - dir * pk.s(2), arrowY - pk.s(4));
+          ctx.lineTo(aEnd - dir * pk.s(2), arrowY + pk.s(4));
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+      ctx.globalAlpha = this.isDraggingParcel ? 0.58 : hasPartnerShift ? 0.46 : 0.3;
       ctx.fillStyle = !fits
         ? 'rgba(248, 113, 113, 0.44)'
         : isCantilever
@@ -27386,6 +28003,13 @@ export class GameCore {
       ctx.roundRect(px, drawPy, pw, drawPh, pk.s(8));
       ctx.fill();
       ctx.stroke();
+      if (hasPartnerShift) {
+        ctx.globalAlpha = 0.9;
+        ctx.setLineDash([pk.s(5), pk.s(3)]);
+        ctx.lineWidth = pk.lw(2.2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
       ctx.restore();
 
       const ghostBadge = !fits
@@ -27398,13 +28022,15 @@ export class GameCore {
           ? parcel.w > parcel.h
             ? '↻ 自动横放'
             : '↻ 自动竖放'
-          : isOuterOverhangPreview
-            ? '外探半格!'
-            : isCantilever
-              ? '半格咬合!'
-              : this.isDraggingParcel
-                ? '松手放置'
-                : '推荐放置';
+          : hasPartnerShift
+            ? '↔ 挤位并排'
+            : isOuterOverhangPreview
+              ? '外探半格!'
+              : isCantilever
+                ? '半格咬合!'
+                : this.isDraggingParcel
+                  ? '松手放置'
+                  : '推荐放置';
       ctx.save();
       const gbW = Math.max(pk.s(54), Math.min(pw + pk.s(20), pk.s(76)));
       const gbH = pk.s(16);
@@ -27694,15 +28320,22 @@ export class GameCore {
           ctx.fill();
           continue;
         }
-        const canFitCurrent = this.packing.getValidTowerOffsets(p).length > 0;
+        const canFitCurrentAny = this.packing.getValidTowerOffsets(p).length > 0;
+        const canFitCurrentDirect = this.packing.getValidTowerOffsets(p, false).length > 0;
         const canMountAny = pk.mountRects.some(
           (s) => !this.packing.getMount(s.id) && parcelCanMount(p.type, s.kind)
         );
-        const canFitRotated =
-          !canFitCurrent &&
-          p.w !== p.h &&
-          this.packing.getValidTowerOffsets({ ...p, w: p.h, h: p.w }).length > 0;
-        const trayUnfit = !canFitCurrent && !canMountAny && !canFitRotated;
+        const rotProbe = p.w !== p.h ? { ...p, w: p.h, h: p.w } : null;
+        const canFitRotatedDirect =
+          !canFitCurrentDirect &&
+          rotProbe !== null &&
+          this.packing.getValidTowerOffsets(rotProbe, false).length > 0;
+        const canFitRotatedAny =
+          !canFitCurrentAny &&
+          rotProbe !== null &&
+          this.packing.getValidTowerOffsets(rotProbe).length > 0;
+        const canFitRotated = canFitRotatedDirect || canFitRotatedAny;
+        const trayUnfit = !canFitCurrentAny && !canMountAny && !canFitRotatedAny;
         ctx.save();
         if (trayUnfit) ctx.globalAlpha = 0.58;
         ResourceManager.drawParcelArt(
@@ -28275,6 +28908,7 @@ export class GameCore {
       },
       {
         renderBehindPlayer: (layerCtx, splitY) => {
+          this.renderLv9Crosswalk(layerCtx, logicalH, roadBounds);
           this.obstacleManager.renderLayer(layerCtx, -Infinity, splitY);
           this.suddenEventManager.renderLayer(layerCtx, -Infinity, splitY);
           this.renderTerrainGates(layerCtx, -Infinity, splitY, logicalH, roadBounds, 'behind');
@@ -28490,7 +29124,8 @@ export class GameCore {
     const safeRem = this.obstacleManager.getSafeRemaining();
     const hideSafePillForLv5Guide =
       (!!this.lv5DriveGuide && this.lv5DriveGuide.stage !== 'done') ||
-      (!!this.lv6HornGuide && this.lv6HornGuide.stage !== 'done');
+      (!!this.lv6HornGuide && this.lv6HornGuide.stage !== 'done') ||
+      (!!this.lv9BrakeGuide && this.lv9BrakeGuide.stage !== 'done');
     if (this.departCountdown <= 0 && safeRem > 0 && !hideSafePillForLv5Guide) {
       const sy = dl.topPad + dl.s(204);
       const sw = Math.min(dl.stageWidth - dl.s(40), dl.s(199));
@@ -28616,19 +29251,27 @@ export class GameCore {
         const row1Y = gy + (hasShapeTag ? gh * 0.33 : gh * 0.52);
         ctx.textBaseline = 'middle';
         if (gate.left) {
+          const isLeftPickup = gate.left.gateKind === 'pickup';
           const leftSecs = this.orderPatienceSec(gate.left.orderId);
           const leftUrgency = gate.left.urgency ?? 'normal';
-          const leftPrefix = leftUrgency === 'express' ? '⚡' : leftUrgency === 'priority' ? '★' : '';
+          const leftPrefix = isLeftPickup
+            ? ''
+            : leftUrgency === 'express'
+              ? '⚡'
+              : leftUrgency === 'priority' || gate.left.isMandatory
+                ? '★'
+                : '';
           ctx.textAlign = 'left';
-          ctx.fillStyle = leftUrgency === 'express' || leftSecs <= 6 ? '#DC2626' : INK;
+          ctx.fillStyle = isLeftPickup
+            ? '#0E7490'
+            : leftUrgency === 'express' || leftSecs <= 6
+              ? '#DC2626'
+              : INK;
           ctx.font = `bold ${dl.font(10.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-          ResourceManager.drawText(
-            ctx,
-            `← ${leftPrefix}${gate.left.customerName || gate.left.label} ¥${gate.left.reward}·${leftSecs}s`,
-            gx + dl.s(10),
-            row1Y,
-            sideColW
-          );
+          const leftText = isLeftPickup
+            ? `← 揽件·${gate.left.parcelName} +¥${gate.left.reward}`
+            : `← ${leftPrefix}${gate.left.customerName || gate.left.label} ¥${gate.left.reward}·${leftSecs}s`;
+          ResourceManager.drawText(ctx, leftText, gx + dl.s(10), row1Y, sideColW);
           if (gate.left.shapeTag) {
             drawBannerTagPill(
               gate.left.shapeTag,
@@ -28640,19 +29283,27 @@ export class GameCore {
           }
         }
         if (gate.right) {
+          const isRightPickup = gate.right.gateKind === 'pickup';
           const rightSecs = this.orderPatienceSec(gate.right.orderId);
           const rightUrgency = gate.right.urgency ?? 'normal';
-          const rightPrefix = rightUrgency === 'express' ? '⚡' : rightUrgency === 'priority' ? '★' : '';
+          const rightPrefix = isRightPickup
+            ? ''
+            : rightUrgency === 'express'
+              ? '⚡'
+              : rightUrgency === 'priority' || gate.right.isMandatory
+                ? '★'
+                : '';
           ctx.textAlign = 'right';
-          ctx.fillStyle = rightUrgency === 'express' || rightSecs <= 6 ? '#DC2626' : INK;
+          ctx.fillStyle = isRightPickup
+            ? '#0E7490'
+            : rightUrgency === 'express' || rightSecs <= 6
+              ? '#DC2626'
+              : INK;
           ctx.font = `bold ${dl.font(10.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-          ResourceManager.drawText(
-            ctx,
-            `${rightPrefix}${gate.right.customerName || gate.right.label} ¥${gate.right.reward}·${rightSecs}s →`,
-            gx + gw - dl.s(10),
-            row1Y,
-            sideColW
-          );
+          const rightText = isRightPickup
+            ? `揽件·${gate.right.parcelName} +¥${gate.right.reward} →`
+            : `${rightPrefix}${gate.right.customerName || gate.right.label} ¥${gate.right.reward}·${rightSecs}s →`;
+          ResourceManager.drawText(ctx, rightText, gx + gw - dl.s(10), row1Y, sideColW);
           if (gate.right.shapeTag) {
             drawBannerTagPill(
               gate.right.shapeTag,
@@ -29156,7 +29807,7 @@ export class GameCore {
         dl.repairCx,
         dl.repairCy,
         dl.repairR,
-        fragileCritical ? '护货' : '救急',
+        fragileCritical ? '护货' : '修车',
         '+10s',
         fragileCritical ? '#E11D48' : '#F59E0B',
         false
@@ -29297,16 +29948,31 @@ export class GameCore {
       ctx.fillStyle = '#DC2626';
       ctx.font = `900 ${dl.font(16.5, 12.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
-      ResourceManager.drawText(ctx, '🚨 事故救援 · 配送告急！', dl.cx, dl.reviveY + dl.reviveH * 0.20, dl.reviveW - dl.s(20));
+      ResourceManager.drawText(ctx, '🚨 配送告急 · 紧急复活！', dl.cx, dl.reviveY + dl.reviveH * 0.20, dl.reviveW - dl.s(20));
 
-      const shortfall = Math.max(1, this.getActiveLevelConfig().goalDeliveries - this.getGoalProgressCount());
+      const activeLvCfg = this.getActiveLevelConfig();
+      const shortfall = Math.max(0, activeLvCfg.goalDeliveries - this.getGoalProgressCount());
+      const missingRoad =
+        Boolean(activeLvCfg.requiredRoadPickups) &&
+        this.runTempDelivered < (activeLvCfg.requiredRoadPickups ?? 0);
+      const missingSpecial =
+        this.activeSpecialQuestNeighborId !== null &&
+        !this.runSpecialQuestCompleted.some(
+          (q) => q.neighborId === this.activeSpecialQuestNeighborId
+        );
+      const reviveSub =
+        this.challengeMode === 'endless'
+          ? '紧急复活继续冲分 (+15s · 满血修货)'
+          : missingSpecial
+            ? '特需件尚未送达！复活 +15s · 前方重开对门'
+            : missingRoad && shortfall === 0
+              ? '还差顺路临时单！复活 +15s · 继续抢单'
+              : `差 ${Math.max(1, shortfall)} 单达标！复活 +15s · 前方重开送达对门`;
       ctx.fillStyle = INK;
       ctx.font = `bold ${dl.font(13, 10)}px sans-serif`;
       ResourceManager.drawText(
         ctx,
-        this.challengeMode === 'endless'
-          ? '呼叫应急救援队立即复活 (+15s · 满血修复)'
-          : `差 ${shortfall} 单达标！呼叫救援队立即复活 (+15s · 满血修复)`,
+        reviveSub,
         dl.cx,
         dl.reviveY + dl.reviveH * 0.35,
         dl.reviveW - dl.s(24)
@@ -29323,7 +29989,9 @@ export class GameCore {
         dl.reviveAcceptRect.y,
         dl.reviveAcceptRect.w,
         dl.reviveAcceptRect.h,
-        '🎬 观看视频 · 满血复活 (+15s)',
+        this.challengeMode === 'endless'
+          ? '🎬 观看视频 · 紧急复活 (+15s)'
+          : '🎬 紧急复活 (+15s · 重开对门)',
         'gold',
         dl.font(14, 10.5),
         false
@@ -29727,6 +30395,103 @@ export class GameCore {
       ctx.restore();
     }
 
+    // Lv.9 Pedestrian Crosswalk + Brake Guide Spotlight Modal (pauses before hitting crossing walkers)
+    if (this.lv9BrakeGuide?.stage === 'prompt_brake') {
+      const bg = this.lv9BrakeGuide;
+      ctx.save();
+      ctx.fillStyle = 'rgba(20, 12, 8, 0.42)';
+      ctx.fillRect(0, 0, dl.w, dl.h);
+
+      // Spotlight ring & re-drawn red Brake button above the dim layer
+      const pulse = platform.getReducedMotion() ? 0 : Math.sin(bg.pulseTime * 7);
+      const ringR = dl.brakeR + dl.s(8) + pulse * dl.s(4);
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = dl.lw(3.5);
+      ctx.beginPath();
+      ctx.arc(dl.brakeCx, dl.brakeCy, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      drawRoundBtn(dl.brakeCx, dl.brakeCy, dl.brakeR, '刹车', '长按', '#DC2626', false);
+
+      // Animated downward pointer arrow pointing directly at the Brake button
+      const bounce = platform.getReducedMotion() ? 0 : Math.sin(bg.pulseTime * 8) * dl.s(5);
+      const tipX = dl.brakeCx;
+      const tipY = dl.brakeCy - dl.brakeR - dl.s(12) + bounce;
+      ctx.fillStyle = '#FACC15';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = dl.lw(2.2);
+      ctx.beginPath();
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX - dl.s(10), tipY - dl.s(14));
+      ctx.lineTo(tipX - dl.s(4), tipY - dl.s(14));
+      ctx.lineTo(tipX - dl.s(4), tipY - dl.s(26));
+      ctx.lineTo(tipX + dl.s(4), tipY - dl.s(26));
+      ctx.lineTo(tipX + dl.s(4), tipY - dl.s(14));
+      ctx.lineTo(tipX + dl.s(10), tipY - dl.s(14));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Guide card sitting in lower-mid view so the crosswalk & pedestrians ahead remain clearly visible above
+      const cw = Math.min(dl.stageWidth - dl.s(30), dl.s(288));
+      const ch = dl.s(126);
+      const cxCard = Math.min(
+        dl.stageRight - dl.s(14) - cw,
+        Math.max(dl.stageLeft + dl.s(14), dl.brakeCx - cw * 0.72)
+      );
+      const cyCard = Math.max(dl.topPad + dl.s(250), tipY - dl.s(30) - ch);
+      ResourceManager.drawCreamPanel(ctx, cxCard, cyCard, cw, ch, dl.s(16));
+
+      const hdrH = dl.s(32);
+      spriteManager.drawCelPanel(
+        ctx,
+        cxCard + dl.s(10),
+        cyCard + dl.s(10),
+        cw - dl.s(20),
+        hdrH,
+        dl.s(10),
+        '#FEE2E2',
+        '#FCA5A5',
+        dl.lw(1.8)
+      );
+      ctx.fillStyle = '#991B1B';
+      ctx.font = `900 ${dl.font(13, 10.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '⚠ 新增操作 · 刹车礼让', cxCard + cw * 0.5, cyCard + dl.s(10) + hdrH * 0.5, cw - dl.s(28));
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = INK;
+      ctx.font = `bold ${dl.font(11.2, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '前方有行人正在过马路，切道也避不开！', cxCard + dl.s(14), cyCard + dl.s(57), cw - dl.s(28));
+
+      ctx.fillStyle = '#5C3A21';
+      ctx.font = `${dl.font(10.4, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '作用：点按或长按【刹车】减速停稳，等人群通过', cxCard + dl.s(14), cyCard + dl.s(78), cw - dl.s(28));
+
+      ctx.fillStyle = '#B91C1C';
+      ctx.font = `bold ${dl.font(10.5, 8.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, '⚡ 点击右下角红色【刹车】按钮礼让行人', cxCard + dl.s(14), cyCard + dl.s(102), cw - dl.s(28));
+      ctx.restore();
+    }
+
+    // Lv.9 Yielding feedback banner while braked and waiting for crossing pedestrians to finish passing
+    if (this.lv9BrakeGuide?.stage === 'yielding') {
+      ctx.save();
+      drawRoundBtn(dl.brakeCx, dl.brakeCy, dl.brakeR, '刹车', '停稳', '#B91C1C', true);
+      const pw = Math.min(dl.stageWidth - dl.s(36), dl.s(236));
+      const ph = dl.s(30);
+      const px = dl.cx - pw * 0.5;
+      const py = dl.topPad + dl.s(202);
+      spriteManager.drawCelPanel(ctx, px, py, pw, ph, ph * 0.5, '#FEF2F2', '#FCA5A5', dl.lw(2));
+      ctx.fillStyle = '#991B1B';
+      ctx.font = `bold ${dl.font(11.5, 9.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '🛡 已刹车停稳 · 等行人安全通过...', dl.cx, py + ph * 0.5, pw - dl.s(16));
+      ctx.restore();
+    }
+
     // Three-level feedback language: delivery = soft green, drop/crash = red, catch = green.
     if (this.feedbackFlash.timer > 0) {
       const a = (this.feedbackFlash.timer / this.feedbackFlash.max) * 0.24;
@@ -29747,6 +30512,113 @@ export class GameCore {
       ctx.fillRect(0, 0, dl.w, dl.h);
     }
 
+    ctx.restore();
+  }
+
+  /** Renders the Lv.9 tutorial zebra crosswalk and crossing pedestrians on the road ahead. */
+  private renderLv9Crosswalk(
+    ctx: CanvasRenderingContext2D,
+    logicalH: number,
+    roadBounds: RoadPerspectiveBounds
+  ): void {
+    const bg = this.lv9BrakeGuide;
+    if (!bg || bg.stage === 'wait_cross' || bg.stage === 'done') return;
+    const horizonY = roadBounds.horizonY;
+    const ws = viewportAdapter.worldScale;
+    const y = bg.crosswalkY;
+    if (y <= horizonY) return;
+
+    const span = Math.max(1, logicalH - horizonY);
+    const bandHalf = 16 * ws;
+    const yTop = Math.max(horizonY + 2, y - bandHalf);
+    const yBot = Math.min(logicalH, y + bandHalf);
+    const tTop = Math.max(0, Math.min(1.22, (yTop - horizonY) / span));
+    const tMid = Math.max(0, Math.min(1.22, (y - horizonY) / span));
+    const tBot = Math.max(0, Math.min(1.22, (yBot - horizonY) / span));
+
+    const leftTop = roadBounds.roadTopLeft + (roadBounds.roadBotLeft - roadBounds.roadTopLeft) * tTop;
+    const rightTop = roadBounds.roadTopRight + (roadBounds.roadBotRight - roadBounds.roadTopRight) * tTop;
+    const leftMid = roadBounds.roadTopLeft + (roadBounds.roadBotLeft - roadBounds.roadTopLeft) * tMid;
+    const rightMid = roadBounds.roadTopRight + (roadBounds.roadBotRight - roadBounds.roadTopRight) * tMid;
+    const leftBot = roadBounds.roadTopLeft + (roadBounds.roadBotLeft - roadBounds.roadTopLeft) * tBot;
+    const rightBot = roadBounds.roadTopRight + (roadBounds.roadBotRight - roadBounds.roadTopRight) * tBot;
+
+    ctx.save();
+    // Subtle dark asphalt backing band under the zebra stripes for crisp contrast
+    ctx.fillStyle = 'rgba(30, 41, 59, 0.28)';
+    ctx.beginPath();
+    ctx.moveTo(leftTop, yTop);
+    ctx.lineTo(rightTop, yTop);
+    ctx.lineTo(rightBot, yBot);
+    ctx.lineTo(leftBot, yBot);
+    ctx.closePath();
+    ctx.fill();
+
+    // Perspective white zebra stripes across all 3 lanes
+    const stripeCount = 6;
+    ctx.fillStyle = 'rgba(255, 253, 245, 0.92)';
+    for (let i = 0; i < stripeCount; i++) {
+      const u0 = (i + 0.14) / stripeCount;
+      const u1 = (i + 0.78) / stripeCount;
+      ctx.beginPath();
+      ctx.moveTo(leftTop + (rightTop - leftTop) * u0, yTop + 2 * ws);
+      ctx.lineTo(leftTop + (rightTop - leftTop) * u1, yTop + 2 * ws);
+      ctx.lineTo(leftBot + (rightBot - leftBot) * u1, yBot - 2 * ws);
+      ctx.lineTo(leftBot + (rightBot - leftBot) * u0, yBot - 2 * ws);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Yellow stop line right in front of the crosswalk
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = Math.max(2, 3.2 * ws);
+    ctx.beginPath();
+    ctx.moveTo(leftBot, yBot + 4 * ws);
+    ctx.lineTo(rightBot, yBot + 4 * ws);
+    ctx.stroke();
+
+    // Draw crossing pedestrians walking left-to-right across the crosswalk
+    const scale = (0.44 + 0.78 * tMid) * ws;
+    const midCenterX = (leftMid + rightMid) * 0.5;
+    const midHalfW = Math.max(30, (rightMid - leftMid) * 0.5);
+    const sortedWalkers = [...bg.walkers].sort((a, b) => a.yOffset - b.yOffset);
+    for (const w of sortedWalkers) {
+      if (w.normX < -1.15 || w.normX > 1.25) continue;
+      const wx = midCenterX + w.normX * midHalfW;
+      const wy = y + w.yOffset * ws * 0.55;
+      const bob = Math.abs(Math.sin(w.phase)) * 3.5 * scale;
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.scale(scale, scale);
+      ctx.fillStyle = 'rgba(20, 12, 8, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(0, 6, 13, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ResourceManager.drawNeighborCharacter(
+        ctx,
+        0,
+        -6 - bob,
+        w.neighborId,
+        1.02,
+        false,
+        this.visualTime,
+        'walk',
+        w.phase
+      );
+      ctx.restore();
+    }
+
+    // Overhead warning badge above the crosswalk
+    const badgeW = 84 * Math.max(0.75, scale);
+    const badgeH = 20 * Math.max(0.75, scale);
+    const badgeX = midCenterX - badgeW * 0.5;
+    const badgeY = y - 58 * Math.max(0.75, scale);
+    spriteManager.drawCelPanel(ctx, badgeX, badgeY, badgeW, badgeH, badgeH * 0.5, '#FEF2F2', '#DC2626', 2);
+    ctx.fillStyle = '#991B1B';
+    ctx.font = `900 ${Math.max(9, Math.round(11 * Math.max(0.75, scale)))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '⚠ 行人过马路', midCenterX, badgeY + badgeH * 0.5, badgeW - 8);
     ctx.restore();
   }
 
@@ -31775,32 +32647,59 @@ export class GameCore {
     ctx.font = `900 ${Math.max(18, Math.min(sm.font(32, 22), 32 * ky))}px sans-serif`;
     ResourceManager.drawText(ctx, `+¥${displayEarnings}`, sm.cx + sm.s(6), ry + sm.s(112), Math.max(96, rw - sm.s(132)));
 
-    const starR = Math.max(4.5, Math.min(sm.s(8), 8 * ky));
-    const starStep = starR * 3.1;
-    for (let i = 0; i < 3; i++) {
-      const starDelay = 0.2 + i * 0.25;
-      const starT = Math.max(0, Math.min(1, (this.summaryAnimTime - starDelay) / 0.3));
-      if (starT > 0) {
-        ctx.save();
-        const starX = sm.cx + (i - 1) * starStep;
-        const starY = ry + sm.s(55);
-        ctx.translate(starX, starY);
-        const scale = starT >= 1 ? 1 : (starT < 0.75 ? starT * 1.33 : 1 + 0.25 * Math.sin((starT - 0.75) * Math.PI * 4));
-        ctx.scale(Math.max(0.01, scale), Math.max(0.01, scale));
-        this.drawRatingStar(ctx, 0, 0, starR, i < this.runRating);
-        ctx.restore();
+    const failedNoCoins = !this.levelPassed && this.challengeMode !== 'endless';
+    if (failedNoCoins) {
+      const reasonText = this.buildFailureReasonSummary();
+      const pillFont = Math.max(9.5, Math.min(sm.font(11, 9.5), 11 * ky));
+      ctx.save();
+      ctx.font = `bold ${pillFont}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const maxPillW = rw - sm.s(32);
+      const measuredW = ctx.measureText(reasonText).width + sm.s(20);
+      const pillW = Math.max(sm.s(124), Math.min(maxPillW, measuredW));
+      const pillH = Math.max(17, Math.min(sm.s(22), 22 * ky));
+      const pillX = sm.cx - pillW * 0.5;
+      const pillY = ry + sm.s(55) - pillH * 0.5;
+      ctx.fillStyle = '#FEE2E2';
+      ctx.strokeStyle = '#EF4444';
+      ctx.lineWidth = sm.lw(1.3);
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#B91C1C';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, reasonText, sm.cx, pillY + pillH * 0.52, pillW - sm.s(12));
+      ctx.restore();
+    } else {
+      const starR = Math.max(4.5, Math.min(sm.s(8), 8 * ky));
+      const starStep = starR * 3.1;
+      for (let i = 0; i < 3; i++) {
+        const starDelay = 0.2 + i * 0.25;
+        const starT = Math.max(0, Math.min(1, (this.summaryAnimTime - starDelay) / 0.3));
+        if (starT > 0) {
+          ctx.save();
+          const starX = sm.cx + (i - 1) * starStep;
+          const starY = ry + sm.s(55);
+          ctx.translate(starX, starY);
+          const scale = starT >= 1 ? 1 : (starT < 0.75 ? starT * 1.33 : 1 + 0.25 * Math.sin((starT - 0.75) * Math.PI * 4));
+          ctx.scale(Math.max(0.01, scale), Math.max(0.01, scale));
+          this.drawRatingStar(ctx, 0, 0, starR, i < this.runRating);
+          ctx.restore();
+        }
       }
     }
-
-    ctx.fillStyle = this.runNoCoinReplay ? '#8C6239' : '#6B4226';
+    ctx.fillStyle = this.runNoCoinReplay || failedNoCoins ? '#8C6239' : '#6B4226';
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 9), 11.5 * ky))}px sans-serif`;
-    const coinText = this.runNoCoinReplay
-      ? `金币 +${displayCoins}`
-      : this.runFirstClearCoins > 0
-        ? `金币 +${displayCoins} (含首通+${this.runFirstClearCoins})`
-        : this.isNewTowerRecord
-          ? `金币 +${displayCoins} · 🏆新高`
-          : `金币 +${displayCoins}`;
+    const coinText = failedNoCoins
+      ? '未达标 · 金币 +0'
+      : this.runNoCoinReplay
+        ? `金币 +${displayCoins}`
+        : this.runFirstClearCoins > 0
+          ? `金币 +${displayCoins} (含首通+${this.runFirstClearCoins})`
+          : this.isNewTowerRecord
+            ? `金币 +${displayCoins} · 🏆新高`
+            : `金币 +${displayCoins}`;
     ResourceManager.drawText(ctx,
       coinText,
       sm.cx + sm.s(4),
@@ -32257,9 +33156,17 @@ export class GameCore {
     const stampR = Math.max(14, Math.min(sm.s(24), 24 * ky));
     ctx.translate(rx + rw - sm.s(42), ry + sm.s(120));
     ctx.rotate(-0.22);
-    const profitLabel = this.runProfitGrade === 3 ? 'S' : this.runProfitGrade === 2 ? 'A' : 'B';
-    const profitColor =
-      this.runProfitGrade === 3
+    const failedStamp = !this.levelPassed && this.challengeMode !== 'endless';
+    const profitLabel = failedStamp
+      ? '未达标'
+      : this.runProfitGrade === 3
+        ? 'S 收益'
+        : this.runProfitGrade === 2
+          ? 'A 收益'
+          : 'B 收益';
+    const profitColor = failedStamp
+      ? 'rgba(153, 27, 27, 0.78)'
+      : this.runProfitGrade === 3
         ? 'rgba(180, 83, 9, 0.9)'
         : this.runProfitGrade === 2
           ? 'rgba(29, 78, 216, 0.82)'
@@ -32273,7 +33180,7 @@ export class GameCore {
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(12.5, 9), stampR * 0.52))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, `${profitLabel} 收益`, 0, 0);
+    ResourceManager.drawText(ctx, profitLabel, 0, 0);
     ctx.restore();
 
     ctx.restore();

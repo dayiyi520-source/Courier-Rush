@@ -85,7 +85,7 @@ export interface RoadPickupOffer {
   subtitle: string;
 }
 
-/** One undelivered order offered at a gate. */
+/** One undelivered order (or paired temporary pickup) offered at a gate. */
 export interface GateOrderInfo {
   orderId: string;
   parcelName: string;
@@ -102,6 +102,14 @@ export interface GateOrderInfo {
   plannedLane?: 0 | 2;
   shapeTag?: string;
   shapeKind?: 'drop_height' | 'clear_wide' | 'rebalance' | 'high_reward';
+  /** 'delivery' (default) delivers an order in hand; 'pickup' offers a paired temporary roadside pickup. */
+  gateKind?: 'delivery' | 'pickup';
+  isMandatory?: boolean;
+  mountTarget?: 'front_hook' | 'bed' | 'side_left' | 'side_right' | 'rack';
+  pickupTag?: string;
+  pickupWeight?: number;
+  pickupW?: number;
+  pickupH?: number;
 }
 
 /** Screen-space route-choice banner content (left / right gate). */
@@ -117,6 +125,8 @@ export interface GateBannerSide {
   timeoutPenalty?: number;
   shapeTag?: string;
   shapeKind?: 'drop_height' | 'clear_wide' | 'rebalance' | 'high_reward';
+  gateKind?: 'delivery' | 'pickup';
+  isMandatory?: boolean;
 }
 
 export interface GateBanner {
@@ -463,7 +473,7 @@ export class DrivingSystem {
     }
   }
 
-  /** Spawns one delivery gate (a shop doorway) in a side lane. */
+  /** Spawns one delivery gate (or paired temporary pickup gate) in a side lane. */
   private spawnGate(lane: number, order: GateOrderInfo): void {
     const entity = this.entityPool.acquire();
     entity.lane = lane;
@@ -472,7 +482,7 @@ export class DrivingSystem {
     entity.grazed = false;
     entity.scaredOffset = 0;
     entity.kind = 'zone';
-    entity.zoneType = 'delivery_zone';
+    entity.zoneType = order.gateKind === 'pickup' ? 'pickup_point' : 'delivery_zone';
     entity.gate = true;
     entity.targetOrderId = order.orderId;
     entity.targetParcelName = order.parcelName;
@@ -488,24 +498,33 @@ export class DrivingSystem {
     entity.timeoutPenalty = order.timeoutPenalty ?? 0;
     entity.shapeTag = order.shapeTag;
     entity.shapeKind = order.shapeKind;
+    if (order.gateKind === 'pickup') {
+      entity.mountTarget = order.mountTarget ?? 'front_hook';
+      entity.pickupTag = order.pickupTag ?? '临时揽件 · 自由选择';
+      entity.pickupWeight = order.pickupWeight ?? 0.7;
+      entity.pickupW = order.pickupW ?? 1;
+      entity.pickupH = order.pickupH ?? 1;
+    } else {
+      entity.mountTarget = undefined;
+      entity.pickupTag = undefined;
+      entity.pickupWeight = undefined;
+      entity.pickupW = undefined;
+      entity.pickupH = undefined;
+    }
   }
 
   /**
    * Route choice: two doors appear side by side (left / right lane).
-   * Driving through one delivers that customer; the middle lane skips both.
+   * Driving through one delivers that customer (or picks up a paired temp order); the middle lane skips both.
    */
-  private spawnGatePair(): void {
+  private spawnGatePair(forcePair: boolean = false): void {
     if (!this.getGateOrders) {
       this.spawnRoadEntity(this.horizonY + 8, 'zone');
       return;
     }
     // One route choice at a time: never let a second pair spawn behind the first,
     // otherwise the banner would describe doors that are off-screen while older doors pass by.
-    let hasActiveGate = false;
-    this.entityPool.forEachActive((ent) => {
-      if (ent.gate && !ent.cleared) hasActiveGate = true;
-    });
-    if (hasActiveGate) {
+    if (this.hasActiveGate()) {
       this.spawnTimer = 0.6;
       return;
     }
@@ -516,36 +535,41 @@ export class DrivingSystem {
       return;
     }
 
-    const orderLimit = this.gateMode === 'pair' ? 2 : 1;
+    const effectiveMode = forcePair ? 'pair' : this.gateMode;
+    const orderLimit = effectiveMode === 'pair' ? 2 : 1;
     const orders = this.getGateOrders(orderLimit);
     if (orders.length === 0) {
       this.gateBanner = null;
       return;
     }
 
-    if (this.gateMode === 'center') {
+    if (effectiveMode === 'center') {
       this.spawnGate(1, orders[0]);
       this.gateBanner = null;
       return;
     }
 
-    if (this.gateMode === 'single') {
+    const toBannerSide = (lane: number, order: GateOrderInfo): GateBannerSide => ({
+      lane,
+      orderId: order.orderId,
+      label: order.destLabel,
+      customerName: order.customerName,
+      door: order.door,
+      parcelName: order.parcelName,
+      reward: order.reward,
+      urgency: order.urgency,
+      timeoutPenalty: order.timeoutPenalty,
+      shapeTag: order.shapeTag,
+      shapeKind: order.shapeKind,
+      gateKind: order.gateKind,
+      isMandatory: order.isMandatory,
+    });
+
+    if (effectiveMode === 'single') {
       const order = orders[0];
       const lane = order.plannedLane !== undefined ? order.plannedLane : Math.random() < 0.5 ? 0 : 2;
       this.spawnGate(lane, order);
-      const side: GateBannerSide = {
-        lane,
-        orderId: order.orderId,
-        label: order.destLabel,
-        customerName: order.customerName,
-        door: order.door,
-        parcelName: order.parcelName,
-        reward: order.reward,
-        urgency: order.urgency,
-        timeoutPenalty: order.timeoutPenalty,
-        shapeTag: order.shapeTag,
-        shapeKind: order.shapeKind,
-      };
+      const side = toBannerSide(lane, order);
       this.gateBanner = { left: lane === 0 ? side : null, right: lane === 2 ? side : null, timer: 6.0 };
       return;
     }
@@ -567,53 +591,54 @@ export class DrivingSystem {
       this.spawnGate(0, a);
       this.spawnGate(2, b);
       this.gateBanner = {
-        left: {
-          lane: 0,
-          orderId: a.orderId,
-          label: a.destLabel,
-          customerName: a.customerName,
-          door: a.door,
-          parcelName: a.parcelName,
-          reward: a.reward,
-          urgency: a.urgency,
-          timeoutPenalty: a.timeoutPenalty,
-          shapeTag: a.shapeTag,
-          shapeKind: a.shapeKind,
-        },
-        right: {
-          lane: 2,
-          orderId: b.orderId,
-          label: b.destLabel,
-          customerName: b.customerName,
-          door: b.door,
-          parcelName: b.parcelName,
-          reward: b.reward,
-          urgency: b.urgency,
-          timeoutPenalty: b.timeoutPenalty,
-          shapeTag: b.shapeTag,
-          shapeKind: b.shapeKind,
-        },
+        left: toBannerSide(0, a),
+        right: toBannerSide(2, b),
         timer: 6.0,
       };
     } else {
       const order = orders[0];
       const lane = order.plannedLane !== undefined ? order.plannedLane : Math.random() < 0.5 ? 0 : 2;
       this.spawnGate(lane, order);
-      const side: GateBannerSide = {
-        lane,
-        orderId: order.orderId,
-        label: order.destLabel,
-        customerName: order.customerName,
-        door: order.door,
-        parcelName: order.parcelName,
-        reward: order.reward,
-        urgency: order.urgency,
-        timeoutPenalty: order.timeoutPenalty,
-        shapeTag: order.shapeTag,
-        shapeKind: order.shapeKind,
-      };
+      const side = toBannerSide(lane, order);
       this.gateBanner = { left: lane === 0 ? side : null, right: lane === 2 ? side : null, timer: 6.0 };
     }
+  }
+
+  /** Returns true if any un-cleared gate door is currently on the street. */
+  public hasActiveGate(): boolean {
+    let active = false;
+    this.entityPool.forEachActive((ent) => {
+      if (ent.gate && !ent.cleared) active = true;
+    });
+    return active;
+  }
+
+  /** Clears all active gate doors and banner (used on revive before spawning a fresh pair). */
+  public clearActiveGates(): void {
+    this.entityPool.forEachActive((ent) => {
+      if (ent.gate) ent.cleared = true;
+    });
+    this.gateBanner = null;
+  }
+
+  /** Clears the opposite paired gate door when the player commits to one side of a pair gate, returning its orderId if it was a delivery gate. */
+  public clearSiblingGate(chosen: RoadEntity): string | null {
+    const ws = viewportAdapter.worldScale;
+    let deferredOrderId: string | null = null;
+    this.entityPool.forEachActive((ent) => {
+      if (ent !== chosen && ent.gate && !ent.cleared && Math.abs(ent.y - chosen.y) < 70 * ws) {
+        ent.cleared = true;
+        if (ent.zoneType === 'delivery_zone' && ent.targetOrderId) {
+          deferredOrderId = ent.targetOrderId;
+        }
+      }
+    });
+    return deferredOrderId;
+  }
+
+  /** Keeps the automatic gate spawn timer at or above minSec (used during controlled revive waves). */
+  public holdGateSpawnTimer(minSec: number): void {
+    this.spawnTimer = Math.max(this.spawnTimer, minSec);
   }
 
   /** Called by GameCore after a delivery: clears the choice banner and gives the doorstep beat air. */
@@ -635,13 +660,9 @@ export class DrivingSystem {
   }
 
   /** Spawns the next gate pair immediately if ready and resets spawnTimer. */
-  public triggerGatePairNow(): boolean {
-    let hasActiveGate = false;
-    this.entityPool.forEachActive((ent) => {
-      if (ent.gate && !ent.cleared) hasActiveGate = true;
-    });
-    if (hasActiveGate) return false;
-    this.spawnGatePair();
+  public triggerGatePairNow(forcePair: boolean = false): boolean {
+    if (this.hasActiveGate()) return false;
+    this.spawnGatePair(forcePair);
     if (this.gateBanner) {
       this.spawnTimer = PHASE_CONFIGS.phase1.spawnInterval * 2.2 * this.gateGapScale;
       return true;

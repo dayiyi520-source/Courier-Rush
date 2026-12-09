@@ -3764,7 +3764,7 @@ export function getLevelFocus(level: number): LevelFocus | null {
   if (level === 9) {
     return {
       title: '货品联动·启',
-      tip: '新手收官！首开「同站联单」与「同色氮气」，贴靠叠放赚高薪',
+      tip: '新手收官！解锁刹车礼让 +「同站联单」「同色氮气」',
       mix: ['fragile', 'fresh', 'long', 'fan'],
       awkward: 0.52,
       blocked: 1,
@@ -3799,8 +3799,8 @@ export function getLevelFocus(level: number): LevelFocus | null {
   }
   if (level === 12) {
     return {
-      title: '油门与刹车',
-      tip: '单题专注：解锁油门刹车 · 慢车堵路稳刹避让或鸣笛清道',
+      title: '控速清道',
+      tip: '单题专注：慢车堵路 · 巧用刹车控速避让与鸣笛清道',
       mix: ['long', 'fan', 'normal', 'fragile'],
       awkward: 0.5,
       blocked: 2,
@@ -3975,7 +3975,7 @@ export function getLevelConfig(level: number): LevelConfig {
     weather: lv >= 10,
     suddenEvent: lv >= 11,
     boost: lv >= 5,
-    pedals: lv >= 12,
+    pedals: lv >= 9,
     horn: lv >= 6,
     gateMode: 'pair',
     lifoTower: true,

@@ -1342,19 +1342,21 @@ export class PackingSystem {
 
   public getTowerPlaceCheck(
     parcel: ParcelInstance,
-    x: number
+    x: number,
+    allowPartnerShift = true
   ): {
     fits: boolean;
     reason?: TowerPlaceResult['reason'];
     landingY: number;
     supportRatio: number;
     supportQuality: 'flat' | 'cantilever';
+    partnerShift?: { peerIdx: number; peerNewX: number };
   } {
     const raw = this.getRawTowerPlaceCheck(parcel, x, this.placed);
     if (raw.fits) {
       // If x is aimed toward a side overhang (e.g. x = -1 or +1) and raw would stack a new layer on top of
       // a centered top-layer parcel, check if nudging that top parcel allows sitting side-by-side on the lower layer.
-      if (raw.landingY > 0.01 && Math.abs(x) >= 0.45) {
+      if (allowPartnerShift && raw.landingY > 0.01 && Math.abs(x) >= 0.45) {
         const shift = this.findSideBySidePartnerShift(parcel, x, false);
         if (shift && shift.landingY < raw.landingY - 0.01) {
           return {
@@ -1362,13 +1364,14 @@ export class PackingSystem {
             landingY: shift.landingY,
             supportRatio: shift.supportRatio,
             supportQuality: shift.supportQuality,
+            partnerShift: { peerIdx: shift.peerIdx, peerNewX: shift.peerNewX },
           };
         }
       }
       return raw;
     }
 
-    if (raw.reason !== 'OUT_OF_WIDTH') {
+    if (allowPartnerShift && raw.reason !== 'OUT_OF_WIDTH') {
       const shift = this.findSideBySidePartnerShift(parcel, x, false);
       if (shift) {
         return {
@@ -1376,18 +1379,19 @@ export class PackingSystem {
           landingY: shift.landingY,
           supportRatio: shift.supportRatio,
           supportQuality: shift.supportQuality,
+          partnerShift: { peerIdx: shift.peerIdx, peerNewX: shift.peerNewX },
         };
       }
     }
     return raw;
   }
 
-  public canPlaceTower(parcel: ParcelInstance, x: number): boolean {
-    return this.getTowerPlaceCheck(parcel, x).fits;
+  public canPlaceTower(parcel: ParcelInstance, x: number, allowPartnerShift = true): boolean {
+    return this.getTowerPlaceCheck(parcel, x, allowPartnerShift).fits;
   }
 
   /** Lists all half-grid-aligned (0.5 step) valid x offsets where this parcel fits. */
-  public getValidTowerOffsets(parcel: ParcelInstance): number[] {
+  public getValidTowerOffsets(parcel: ParcelInstance, allowPartnerShift = true): number[] {
     const max = this.getMaxTowerOffset(parcel);
     if (max < 0) return [];
     const results: number[] = [];
@@ -1396,14 +1400,14 @@ export class PackingSystem {
       const x = Math.round((-max + s * 0.5) * 2) / 2;
       if (x > max + 0.001) break;
       if (results.length > 0 && Math.abs(results[results.length - 1] - x) < 0.01) continue;
-      if (this.canPlaceTower(parcel, x)) results.push(x);
+      if (this.canPlaceTower(parcel, x, allowPartnerShift)) results.push(x);
     }
     return results;
   }
 
   /** Picks the smartest valid x offset (flat/low first, half-grid/cantilever fallback, CoM balance & synergy). */
-  public getBestTowerOffset(parcel: ParcelInstance): number | null {
-    const candidates = this.getValidTowerOffsets(parcel);
+  public getBestTowerOffset(parcel: ParcelInstance, allowPartnerShift = true): number | null {
+    const candidates = this.getValidTowerOffsets(parcel, allowPartnerShift);
     if (candidates.length === 0) return null;
 
     let bestX = candidates[0];
@@ -1411,7 +1415,7 @@ export class PackingSystem {
     const isHeavy = (parcel.weight ?? 1) >= 1.5;
 
     for (const x of candidates) {
-      const check = this.getTowerPlaceCheck(parcel, x);
+      const check = this.getTowerPlaceCheck(parcel, x, allowPartnerShift);
       const landingY = check.landingY;
       const ax1 = x - parcel.w / 2;
       const ax2 = x + parcel.w / 2;
@@ -1420,6 +1424,9 @@ export class PackingSystem {
 
       // 1. Prefer packing low and flat first, while still welcoming flexible 1x2/2x2 cantilevers when needed
       let score = -landingY * 100 + (check.supportQuality === 'flat' ? 95 : 0);
+      if (check.partnerShift) {
+        score -= 18;
+      }
 
       // Keep cargo inside the deck edge first; use outer overhang as deliberate fallback when width is tight
       if (Math.abs(x) + parcel.w / 2 > this.towerWidth / 2 + 0.01) {
@@ -1533,7 +1540,7 @@ export class PackingSystem {
     return Math.round(clamped * 2) / 2;
   }
 
-  public placeTower(trayIdx: number, x: number): TowerPlaceResult {
+  public placeTower(trayIdx: number, x: number, allowPartnerShift = true): TowerPlaceResult {
     const parcel = this.tray[trayIdx];
     if (!parcel) return { fits: false, reason: 'INVALID_DIMENSIONS', occupiedCells: [] };
     const max = this.getMaxTowerOffset(parcel);
@@ -1547,7 +1554,7 @@ export class PackingSystem {
     let fits = raw.fits;
 
     const shouldTryPartnerShift =
-      !raw.fits || (raw.landingY > 0.01 && Math.abs(snapped) >= 0.45);
+      allowPartnerShift && (!raw.fits || (raw.landingY > 0.01 && Math.abs(snapped) >= 0.45));
     if (shouldTryPartnerShift) {
       const shift = this.findSideBySidePartnerShift(parcel, snapped, !raw.fits);
       if (shift && (!raw.fits || shift.landingY < raw.landingY - 0.01)) {

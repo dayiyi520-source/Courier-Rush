@@ -76,28 +76,30 @@ export class PickupSystem {
     destinations?: NeighborId[],
     capacityBonus: number = 0,
     contract?: RouteContractId,
-    focusedNeighborId?: NeighborId
+    focusedNeighborId?: NeighborId,
+    maxShelfCount?: number
   ): void {
     const lv = levelCfg?.level ?? 1;
     this.minSelect = lv <= 4 ? (lv === 3 ? 3 : Math.min(2, levelCfg?.goalDeliveries ?? 2)) : 2;
     this.unlimitedSelect = lv >= 5;
 
+    const shelfCap = maxShelfCount !== undefined ? Math.max(3, Math.min(8, maxShelfCount)) : 8;
     const routeShelfFloor =
-      lv >= 5 ? Math.min(8, Math.max(6, (levelCfg?.goalDeliveries ?? 2) + 1)) : 6;
+      lv >= 5 ? Math.min(shelfCap, Math.max(6, (levelCfg?.goalDeliveries ?? 2) + 1)) : 6;
     const routeShelfTier =
       lv === 5
-        ? Math.min(8, Math.max(6, 6 + (capacityBonus >= 2 ? 1 : 0) + (rank.level >= 2 ? 1 : 0)))
-        : Math.min(8, Math.max(routeShelfFloor, 6 + Math.min(2, Math.floor(Math.max(0, capacityBonus) / 2) + (rank.level >= 2 ? 1 : 0))));
+        ? Math.min(shelfCap, Math.max(6, 6 + (capacityBonus >= 2 ? 1 : 0) + (rank.level >= 2 ? 1 : 0)))
+        : Math.min(shelfCap, Math.max(routeShelfFloor, 6 + Math.min(2, Math.floor(Math.max(0, capacityBonus) / 2) + (rank.level >= 2 ? 1 : 0))));
     const desiredShelf =
       lv <= 4
         ? lv >= 3
           ? 4
           : Math.max(3, (levelCfg?.goalDeliveries ?? 2) + 1)
-        : Math.max(routeShelfFloor, Math.min(8, routeShelfTier));
+        : Math.max(routeShelfFloor, Math.min(shelfCap, routeShelfTier));
     const targetShelfCount =
       lv <= 4
         ? levelCfg?.shelfMix?.length ?? desiredShelf
-        : Math.max(6, Math.min(8, desiredShelf));
+        : Math.max(Math.min(6, shelfCap), Math.min(shelfCap, desiredShelf));
 
     const awkwardPool: ParcelType[] = ['fragile', 'fresh', 'long', 'fragile', 'fresh', 'fan'];
     const calmPool: ParcelType[] = ['normal', 'fresh', 'fragile', 'normal', 'long', 'fresh'];
@@ -111,6 +113,9 @@ export class PickupSystem {
       while (types.length < targetShelfCount) {
         types.push(fillPool[k % fillPool.length]);
         k++;
+      }
+      if (types.length > targetShelfCount) {
+        types = types.slice(0, targetShelfCount);
       }
     } else if (targetShelfCount <= PICKUP_CANDIDATE_TYPES.length) {
       const rest = PICKUP_CANDIDATE_TYPES.slice(1, targetShelfCount);

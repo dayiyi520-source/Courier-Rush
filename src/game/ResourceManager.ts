@@ -5076,7 +5076,9 @@ export class ResourceManager {
 
   private static fontSize(ctx: CanvasRenderingContext2D): number {
     const m = /(\d+(?:\.\d+)?)px/.exec(ctx.font);
-    return m ? parseFloat(m[1]) : 12;
+    const parsed = m ? parseFloat(m[1]) : 12;
+    const emW = ctx.measureText('国').width;
+    return Math.max(parsed, emW > 0 ? emW : 12);
   }
 
   private static textCenterY(
@@ -5114,7 +5116,8 @@ export class ResourceManager {
       return;
     }
     const fontPx = this.fontSize(ctx);
-    const iconSize = fontPx * 1.02;
+    const iconSize = fontPx * 1.04;
+    const iconGap = Math.max(2.5, fontPx * 0.24);
     const tokens: { text?: string; icon?: string }[] = [];
     let buf = '';
     for (const ch of Array.from(text)) {
@@ -5135,10 +5138,13 @@ export class ResourceManager {
     for (const t of tokens) {
       if (t.text !== undefined) t.text = t.text.replace(/^ +| +$/g, '');
     }
+    const cleanTokens = tokens.filter((t) => t.icon || (t.text !== undefined && t.text.length > 0));
 
     let total = 0;
-    for (const t of tokens) {
+    for (let i = 0; i < cleanTokens.length; i++) {
+      const t = cleanTokens[i];
       total += t.icon ? iconSize : ctx.measureText(t.text ?? '').width;
+      if (i < cleanTokens.length - 1) total += iconGap;
     }
     if (maxWidth !== undefined && total > maxWidth) {
       const plain = this.stripEmoji(text);
@@ -5150,13 +5156,14 @@ export class ResourceManager {
     const cy = this.textCenterY(y, fontPx, ctx.textBaseline);
     ctx.save();
     ctx.textAlign = 'left';
-    for (const t of tokens) {
+    for (let i = 0; i < cleanTokens.length; i++) {
+      const t = cleanTokens[i];
       if (t.icon) {
-        this.drawIcon(ctx, t.icon, pen + iconSize * 0.5, cy, iconSize * 0.46);
-        pen += iconSize;
+        this.drawIcon(ctx, t.icon, pen + iconSize * 0.5, cy, iconSize * 0.42);
+        pen += iconSize + (i < cleanTokens.length - 1 ? iconGap : 0);
       } else if (t.text) {
         ctx.fillText(t.text, pen, y);
-        pen += ctx.measureText(t.text).width;
+        pen += ctx.measureText(t.text).width + (i < cleanTokens.length - 1 ? iconGap : 0);
       }
     }
     ctx.restore();

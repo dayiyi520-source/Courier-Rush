@@ -8485,8 +8485,8 @@ export class GameCore {
     const extraBtns = (showPosterBtn || showRecoveryCta ? 1 : 0) + (adEnabled ? 1 : 0);
     const bottomH = extraBtns * (btnH + gap) + actionH + gap;
     const maxRh = Math.max(
-      vm.s(220),
-      vm.safeHeight - vm.topPad - vm.botPad - bottomH - vm.s(22)
+      vm.s(250),
+      vm.safeHeight - bottomH - vm.s(14)
     );
     // Compact receipt: height follows the actual row count so there is no dead space.
     const showFailTipBadge =
@@ -8513,27 +8513,27 @@ export class GameCore {
     const rows = this.getSummaryRows();
     const thanksCard = this.getRunThanksCard();
     const neighborCard = thanksCard || !this.levelPassed ? null : this.getLastNeighborCard();
-    const neighborH = thanksCard || neighborCard ? vm.s(54) : 0;
+    const neighborH = thanksCard || neighborCard ? vm.s(50) : 0;
     const isLv5Standard =
       activeLvl === 5 &&
       !this.challengeMode &&
       !this.isFestivalChallenge &&
       !this.activeSpecialQuestNeighborId;
-    const lv5RouteCardH = isLv5Standard && this.settlementReviewMode === 'warn' ? vm.s(42) : 0;
-    const causeH = this.settlementCause ? vm.s(44) : 0;
+    const lv5RouteCardH = isLv5Standard && this.settlementReviewMode === 'warn' ? vm.s(40) : 0;
+    const causeH = this.settlementCause ? vm.s(42) : 0;
     const { current: layoutRank } = getRiderRank(this.totalEarnedCoins);
     const rankedUp = this.runRankUpFrom !== null && layoutRank.level > this.runRankUpFrom;
     const showRankCard = rankedUp || activeLvl >= 4 || isSpecialRun;
-    const rankH = !showRankCard ? 0 : rankedUp ? vm.s(44) : vm.s(32);
-    const badgeSpace = showBadge ? vm.s(this.newlyUnlockedNames.length > 1 ? 46 : 36) : 0;
+    const rankH = !showRankCard ? 0 : rankedUp ? vm.s(42) : vm.s(30);
+    const badgeSpace = showBadge ? vm.s(this.newlyUnlockedNames.length > 1 ? 44 : 34) : 0;
     const rh = Math.min(
-      vm.s(176 + rows.length * 23 + 46) + rankH + neighborH + lv5RouteCardH + causeH + badgeSpace,
+      vm.s(164 + rows.length * 20 + 34) + rankH + neighborH + lv5RouteCardH + causeH + badgeSpace,
       maxRh
     );
     const rx = vm.cx - rw * 0.5;
     const ry = Math.max(
-      vm.topPad + vm.s(12),
-      Math.round((vm.h - vm.botPad - (rh + gap + bottomH)) * 0.45)
+      vm.topPad + vm.s(8),
+      Math.round(vm.topPad + (vm.safeHeight - (rh + gap + bottomH)) * 0.45)
     );
     const hasTopSlotBtn = showPosterBtn || showRecoveryCta;
     const posterBtnY = ry + rh + gap;
@@ -8585,7 +8585,7 @@ export class GameCore {
   private getReceiptPosterLayout() {
     const vm = this.getViewportMetrics();
     const topReserve = vm.s(38);
-    const btnH = vm.s(40);
+    const btnH = vm.s(42);
     const btnGapTop = vm.s(12);
     const botReserve = btnH + btnGapTop + vm.s(10);
     const availW = vm.stageWidth - vm.s(28);
@@ -8607,14 +8607,11 @@ export class GameCore {
       w: closeSize,
       h: closeSize,
     };
-    const btnGap = vm.s(10);
     const btnY = py + ph + btnGapTop;
-    const shareW = Math.round((pw - btnGap) * 0.56);
-    const saveW = pw - btnGap - shareW;
-    const shareBtnRect = { x: px, y: btnY, w: shareW, h: btnH };
-    const saveBtnRect = { x: px + shareW + btnGap, y: btnY, w: saveW, h: btnH };
-    const shareRect = { x: px, y: btnY, w: pw, h: btnH };
-    return { ...vm, px, py, pw, ph, closeRect, shareRect, shareBtnRect, saveBtnRect };
+    const shareW = Math.min(pw, Math.round(pw * 0.78));
+    const shareBtnRect = { x: Math.round(vm.cx - shareW * 0.5), y: btnY, w: shareW, h: btnH };
+    const shareRect = { ...shareBtnRect };
+    return { ...vm, px, py, pw, ph, closeRect, shareRect, shareBtnRect };
   }
 
   private getGarageLayout() {
@@ -24936,28 +24933,36 @@ export class GameCore {
           const active = this.selectedContract === cId;
           this.pickupContractRects.push({ id: cId, x: px, y: py, w: pillW, h: tr.h });
 
-          spriteManager.drawCelPanel(
-            ctx,
-            px,
-            py,
-            pillW,
-            tr.h,
-            pl.s(10),
-            active ? cDef.bgColor : 'rgba(255, 253, 245, 0.9)',
-            active ? cDef.borderColor : '#DECBB1',
-            pl.lw(active ? 2.2 : 1.5)
-          );
-          ctx.fillStyle = active ? cDef.color : '#6B4226';
-          ctx.font = `900 ${pl.font(9.8, 8.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.save();
+          ctx.fillStyle = active ? cDef.bgColor : 'rgba(255, 253, 245, 0.94)';
+          ctx.beginPath();
+          ctx.roundRect(px, py, pillW, tr.h, pl.s(10));
+          ctx.fill();
+
+          ctx.save();
+          ctx.clip();
+          ctx.fillStyle = active ? 'rgba(180, 83, 9, 0.14)' : 'rgba(180, 140, 90, 0.14)';
+          ctx.fillRect(px, py + tr.h * 0.74, pillW, tr.h * 0.28);
+          ctx.restore();
+
+          ctx.strokeStyle = active ? cDef.borderColor : '#8C6239';
+          ctx.lineWidth = pl.lw(active ? 2.2 : 1.5);
+          ctx.beginPath();
+          ctx.roundRect(px, py, pillW, tr.h, pl.s(10));
+          ctx.stroke();
+
+          ctx.fillStyle = active ? cDef.color : '#5C3A21';
+          ctx.font = `bold ${Math.round(pl.font(10.5, 9))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ResourceManager.drawText(
             ctx,
             `${cDef.shortLabel} +¥${cDef.bonusCoins}`,
             px + pillW * 0.5,
-            py + tr.h * 0.52,
-            pillW - pl.s(4)
+            py + tr.h * 0.5,
+            pillW - pl.s(8)
           );
+          ctx.restore();
         });
       } else {
         spriteManager.drawCelPanel(
@@ -34146,33 +34151,78 @@ export class GameCore {
     }
 
     // Lower stack is measured below the courier rank card (or directly below header when rank card is hidden on Lv.1-3).
-    let lowerTop = sm.showRankCard ? rankY + rankH + sm.s(8) : ry + sm.s(158);
+    let lowerTop = sm.showRankCard ? rankY + rankH + sm.s(6) : ry + sm.s(154);
     const isLv5Main =
       levelCfg.level === 5 &&
       !this.challengeMode &&
       !this.isFestivalChallenge &&
       !this.activeSpecialQuestNeighborId;
 
+    // Pre-calculate bottom barcode, unlock badge & summary rows budget so middle cards scale cleanly without ever overlapping
+    const rows = this.getSummaryRows();
+    const barMargin = Math.min(rw * 0.22, sm.s(65));
+    const barStep = Math.max(3, sm.s(6));
+    const barH = Math.max(8, sm.s(14));
+    const barY = ry + sm.rh - sm.s(26);
+
+    const hasUnlockBadge =
+      this.newlyUnlockedNames.length > 0 ||
+      ((this.challengeMode === 'daily' || this.challengeMode === 'endless' || this.challengeMode === 'city') &&
+        !!this.runModeInRunGrant?.cappedAfter) ||
+      (this.isFestivalChallenge && !!this.activeFestival && !!getFestivalById(this.activeFestival)) ||
+      this.runNoCoinReplay ||
+      (!this.levelPassed &&
+        levelCfg.level >= 5 &&
+        !this.isFestivalChallenge &&
+        !this.challengeMode &&
+        !this.activeSpecialQuestNeighborId) ||
+      (this.levelPassed &&
+        !this.runNoCoinReplay &&
+        !this.isFestivalChallenge &&
+        !this.challengeMode &&
+        !this.activeSpecialQuestNeighborId);
+    const twoLineUnlock = this.newlyUnlockedNames.length > 1;
+    const preBadgeH = !hasUnlockBadge
+      ? 0
+      : twoLineUnlock
+        ? Math.max(26, sm.s(34))
+        : Math.max(18, sm.s(24));
+    const preRowsBottomLimit = hasUnlockBadge
+      ? barY - preBadgeH - sm.s(12)
+      : barY - sm.s(8);
+
+    const hasLv5WarnCard = isLv5Main && this.settlementReviewMode === 'warn';
+    const hasCauseCard = !!this.settlementCause;
+    const hasStoryCard = !!(sm.thanksCard || sm.neighborCard);
+    const rawCardsH =
+      (hasLv5WarnCard ? sm.s(40) : 0) +
+      (hasCauseCard ? sm.s(40) : 0) +
+      (hasStoryCard ? sm.s(48) : 0);
+    const minRowsReserve = rows.length * sm.s(15) + sm.s(6);
+    const availCardsH = Math.max(sm.s(36), preRowsBottomLimit - minRowsReserve - lowerTop);
+    const cardScale = rawCardsH > availCardsH ? Math.max(0.72, availCardsH / rawCardsH) : 1;
+    const cardGap = sm.s(5.5) * cardScale;
+
     // On Lv.5, when a warning/review (`本趟复盘`) is active, always place Route Selection Echo FIRST and demote `复盘` below it.
-    if (isLv5Main && this.settlementReviewMode === 'warn') {
+    if (hasLv5WarnCard) {
       const cDef = ROUTE_CONTRACTS[this.selectedContract];
       const rcX = rx + sm.s(18);
       const rcW = rw - sm.s(36);
       const rcY = lowerTop;
-      const rcH = sm.s(36);
+      const rcH = sm.s(34) * cardScale;
       spriteManager.drawCelPanel(ctx, rcX, rcY, rcW, rcH, sm.s(9), cDef.bgColor, cDef.borderColor, sm.lw(1.4));
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = cDef.color;
-      ctx.font = `900 ${Math.max(8, Math.min(sm.font(9.5, 8), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, `路线抉择 · ${cDef.label}`, rcX + sm.s(10), rcY + sm.s(11), rcW - sm.s(20));
+      ctx.font = `bold ${Math.max(8, Math.min(sm.font(9.5, 8), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, `路线抉择 · ${cDef.label}`, rcX + sm.s(10), rcY + rcH * 0.32, rcW - sm.s(20));
       ctx.fillStyle = '#4A2C18';
       ctx.font = `bold ${Math.max(8, Math.min(sm.font(10, 8), 10 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       const routeEchoLine = this.runContractMet
         ? `✓ 已按「${cDef.shortLabel}」履约 +¥${this.runContractBonus}`
         : `目标：${cDef.goalDesc}`;
-      ResourceManager.drawText(ctx, routeEchoLine, rcX + sm.s(10), rcY + sm.s(25), rcW - sm.s(20));
-      lowerTop = rcY + rcH + sm.s(6);
+      ResourceManager.drawText(ctx, routeEchoLine, rcX + sm.s(10), rcY + rcH * 0.72, rcW - sm.s(20));
+      lowerTop = rcY + rcH + cardGap;
     }
 
     // Strategy / cause review card: showcases win highlights / Lv.5 route echo or pinpoint warning (secondary on Lv.5).
@@ -34180,31 +34230,31 @@ export class GameCore {
       const ccX = rx + sm.s(18);
       const ccW = rw - sm.s(36);
       const ccY = lowerTop;
-      const ccH = sm.s(36);
+      const ccH = sm.s(34) * cardScale;
       const isWinReview = this.settlementReviewMode === 'win';
       ResourceManager.drawCreamPanel(ctx, ccX, ccY, ccW, ccH, sm.s(9));
       ctx.fillStyle = isWinReview ? '#22C55E' : '#FACC15';
       ctx.strokeStyle = isWinReview ? '#15803D' : '#B45309';
       ctx.lineWidth = sm.lw(1.2);
       ctx.beginPath();
-      ctx.roundRect(ccX + sm.s(6), ccY + sm.s(6), sm.s(4), ccH - sm.s(12), sm.s(2));
+      ctx.roundRect(ccX + sm.s(6), ccY + sm.s(5), sm.s(4), Math.max(sm.s(12), ccH - sm.s(10)), sm.s(2));
       ctx.fill();
       ctx.stroke();
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = isWinReview ? '#15803D' : '#92400E';
-      ctx.font = `900 ${Math.max(8, Math.min(sm.font(9.5, 8), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${Math.max(8, Math.min(sm.font(9.5, 8), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
         isWinReview ? (isLv5Main ? '路线高光 · 抉择回响' : '本趟高光') : '本趟复盘',
         ccX + sm.s(12),
-        ccY + sm.s(11),
+        ccY + ccH * 0.31,
         ccW - sm.s(24)
       );
       ctx.fillStyle = isWinReview ? '#14532D' : '#7C2D12';
-      ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(10.5, 8.5), 10.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, this.settlementCause, ccX + sm.s(12), ccY + sm.s(25), ccW - sm.s(24));
-      lowerTop = ccY + ccH + sm.s(8);
+      ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(10.2, 8.5), 10.2 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, this.settlementCause, ccX + sm.s(12), ccY + ccH * 0.72, ccW - sm.s(24));
+      lowerTop = ccY + ccH + cardGap;
     }
 
     // Neighbor Special Thanks (replaces the story card slot when a 心头好 / preferred parcel / quest was delivered).
@@ -34212,9 +34262,9 @@ export class GameCore {
       const cardX = rx + sm.s(18);
       const cardW = rw - sm.s(36);
       const cardY = lowerTop;
-      const cardH = sm.s(46);
+      const cardH = sm.s(42) * cardScale;
       spriteManager.drawCelPanel(ctx, cardX, cardY, cardW, cardH, sm.s(10), '#FFF5F6', '#FDA4AF', sm.lw(1.4));
-      const avR = sm.s(12);
+      const avR = sm.s(11) * cardScale;
       const avX = cardX + sm.s(18);
       const avY = cardY + cardH * 0.5;
       ctx.fillStyle = '#FB7185';
@@ -34225,31 +34275,31 @@ export class GameCore {
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = `900 ${sm.font(10.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${sm.font(10, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(ctx, '♥', avX, avY + 0.5);
       ctx.textAlign = 'left';
       ctx.fillStyle = '#BE123C';
-      ctx.font = `900 ${sm.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${sm.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
         sm.thanksCard.title,
-        cardX + sm.s(36),
-        cardY + sm.s(15),
-        cardW - sm.s(44)
+        cardX + sm.s(34),
+        cardY + cardH * 0.33,
+        cardW - sm.s(42)
       );
       ctx.fillStyle = '#7C2D12';
-      ctx.font = `bold ${sm.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, sm.thanksCard.line, cardX + sm.s(36), cardY + sm.s(31), cardW - sm.s(44));
-      lowerTop = cardY + cardH + sm.s(8);
+      ctx.font = `bold ${sm.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, sm.thanksCard.line, cardX + sm.s(34), cardY + cardH * 0.71, cardW - sm.s(42));
+      lowerTop = cardY + cardH + cardGap;
     } else if (sm.neighborCard) {
       const cardX = rx + sm.s(18);
       const cardW = rw - sm.s(36);
       const cardY = lowerTop;
-      const cardH = sm.s(46);
+      const cardH = sm.s(42) * cardScale;
       ResourceManager.drawCreamPanel(ctx, cardX, cardY, cardW, cardH, sm.s(10));
-      const avR = sm.s(12);
+      const avR = sm.s(11) * cardScale;
       const avX = cardX + sm.s(18);
       const avY = cardY + cardH * 0.5;
       ctx.fillStyle = '#FACC15';
@@ -34260,31 +34310,27 @@ export class GameCore {
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = INK;
-      ctx.font = `900 ${sm.font(10.5, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${sm.font(10, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ResourceManager.drawText(ctx, sm.neighborCard.name.slice(0, 1), avX, avY + 1);
       ctx.textAlign = 'left';
       ctx.fillStyle = '#7C4A21';
-      ctx.font = `900 ${sm.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.font = `bold ${sm.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ResourceManager.drawText(
         ctx,
         `${sm.neighborCard.name} · ${sm.neighborCard.chapterTitle}`,
-        cardX + sm.s(36),
-        cardY + sm.s(15),
-        cardW - sm.s(44)
+        cardX + sm.s(34),
+        cardY + cardH * 0.33,
+        cardW - sm.s(42)
       );
       ctx.fillStyle = '#6B4226';
-      ctx.font = `${sm.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, sm.neighborCard.line, cardX + sm.s(36), cardY + sm.s(31), cardW - sm.s(44));
-      lowerTop = cardY + cardH + sm.s(8);
+      ctx.font = `${sm.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, sm.neighborCard.line, cardX + sm.s(34), cardY + cardH * 0.71, cardW - sm.s(42));
+      lowerTop = cardY + cardH + cardGap;
     }
 
     // Bottom barcode & optional unlock badge — compute first so rows clamp safely above them
-    const barMargin = Math.min(rw * 0.22, sm.s(65));
-    const barStep = Math.max(3, sm.s(6));
-    const barH = Math.max(8, sm.s(16));
-    const barY = ry + sm.rh - sm.s(34);
     ctx.fillStyle = INK;
     for (let bx = rx + barMargin; bx < rx + rw - barMargin; bx += barStep) {
       ctx.fillRect(
@@ -34296,13 +34342,13 @@ export class GameCore {
     }
 
     const badgeMaxW = rw - sm.s(46);
-    let rowsBottomLimit = barY - sm.s(8);
+    let rowsBottomLimit = barY - sm.s(6);
     if (this.newlyUnlockedNames.length > 0) {
       const names = this.newlyUnlockedNames;
       const twoLine = names.length > 1;
-      const badgeH = twoLine ? Math.max(28, sm.s(38)) : Math.max(18, sm.s(26));
-      const badgeY = barY - badgeH - sm.s(8);
-      rowsBottomLimit = badgeY - sm.s(8);
+      const badgeH = twoLine ? Math.max(26, sm.s(34)) : Math.max(18, sm.s(24));
+      const badgeY = barY - badgeH - sm.s(6);
+      rowsBottomLimit = badgeY - sm.s(6);
       ctx.fillStyle = '#DCFCE7';
       ctx.strokeStyle = '#16A34A';
       ctx.lineWidth = sm.lw(1.5);
@@ -34312,11 +34358,12 @@ export class GameCore {
       ctx.stroke();
       ctx.fillStyle = '#15803D';
       ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       if (!twoLine) {
-        ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11.5, 8.5), 11.5 * ky))}px sans-serif`;
-        ResourceManager.drawText(ctx, `🎉 解锁街坊图鉴：${names[0]}`, sm.cx, badgeY + badgeH * 0.62, badgeMaxW);
+        ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(10.8, 8.5), 10.8 * ky))}px sans-serif`;
+        ResourceManager.drawText(ctx, `🎉 解锁街坊图鉴：${names[0]}`, sm.cx, badgeY + badgeH * 0.52, badgeMaxW);
       } else {
-        ctx.font = `bold ${Math.max(8, Math.min(sm.font(10.5, 8), 10.5 * ky))}px sans-serif`;
+        ctx.font = `bold ${Math.max(8, Math.min(sm.font(10, 8), 10 * ky))}px sans-serif`;
         ResourceManager.drawText(ctx, `🎉 解锁 ${names.length} 位新街坊`, sm.cx, badgeY + badgeH * 0.34, badgeMaxW);
         let namesLine = names.slice(0, 3).join('、');
         if (ctx.measureText(namesLine).width > badgeMaxW) {
@@ -34325,16 +34372,16 @@ export class GameCore {
         if (ctx.measureText(namesLine).width > badgeMaxW) {
           namesLine = `${names[0]} 等 ${names.length} 位`;
         }
-        ctx.font = `${Math.max(8, Math.min(sm.font(9.5, 7.5), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.font = `${Math.max(8, Math.min(sm.font(9.2, 7.5), 9.2 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ResourceManager.drawText(ctx, namesLine, sm.cx, badgeY + badgeH * 0.72, badgeMaxW);
       }
     } else if (
       (this.challengeMode === 'daily' || this.challengeMode === 'endless' || this.challengeMode === 'city') &&
       this.runModeInRunGrant?.cappedAfter
     ) {
-      const badgeH = Math.max(18, sm.s(26));
-      const badgeY = barY - badgeH - sm.s(8);
-      rowsBottomLimit = badgeY - sm.s(8);
+      const badgeH = Math.max(18, sm.s(24));
+      const badgeY = barY - badgeH - sm.s(6);
+      rowsBottomLimit = badgeY - sm.s(6);
       ctx.fillStyle = '#FEF3C7';
       ctx.strokeStyle = '#D97706';
       ctx.lineWidth = sm.lw(1.4);
@@ -34350,9 +34397,9 @@ export class GameCore {
     } else if (this.isFestivalChallenge && this.activeFestival) {
       const fest = getFestivalById(this.activeFestival);
       if (fest) {
-        const badgeH = Math.max(18, sm.s(26));
-        const badgeY = barY - badgeH - sm.s(8);
-        rowsBottomLimit = badgeY - sm.s(8);
+        const badgeH = Math.max(18, sm.s(24));
+        const badgeY = barY - badgeH - sm.s(6);
+        rowsBottomLimit = badgeY - sm.s(6);
         const fClears = this.festivalClears[fest.id] ?? 0;
         const fStars = this.festivalBestStars[fest.id] ?? 0;
         const fTier = getFestivalBadgeTier(fClears, fStars);
@@ -34376,9 +34423,9 @@ export class GameCore {
         ResourceManager.drawText(ctx, festSummaryLine, sm.cx, badgeY + badgeH * 0.52, badgeMaxW);
       }
     } else if (this.runNoCoinReplay) {
-      const badgeH = Math.max(18, sm.s(26));
-      const badgeY = barY - badgeH - sm.s(8);
-      rowsBottomLimit = badgeY - sm.s(8);
+      const badgeH = Math.max(18, sm.s(24));
+      const badgeY = barY - badgeH - sm.s(6);
+      rowsBottomLimit = badgeY - sm.s(6);
       ctx.fillStyle = '#FEF3C7';
       ctx.strokeStyle = '#D97706';
       ctx.lineWidth = sm.lw(1.4);
@@ -34402,9 +34449,9 @@ export class GameCore {
       !this.challengeMode &&
       !this.activeSpecialQuestNeighborId
     ) {
-      const badgeH = Math.max(18, sm.s(26));
-      const badgeY = barY - badgeH - sm.s(8);
-      rowsBottomLimit = badgeY - sm.s(8);
+      const badgeH = Math.max(18, sm.s(24));
+      const badgeY = barY - badgeH - sm.s(6);
+      rowsBottomLimit = badgeY - sm.s(6);
       ctx.fillStyle = '#FFF7ED';
       ctx.strokeStyle = '#EA580C';
       ctx.lineWidth = sm.lw(1.4);
@@ -34430,9 +34477,9 @@ export class GameCore {
       !this.challengeMode &&
       !this.activeSpecialQuestNeighborId
     ) {
-      const badgeH = Math.max(18, sm.s(26));
-      const badgeY = barY - badgeH - sm.s(8);
-      rowsBottomLimit = badgeY - sm.s(8);
+      const badgeH = Math.max(18, sm.s(24));
+      const badgeY = barY - badgeH - sm.s(6);
+      rowsBottomLimit = badgeY - sm.s(6);
       ctx.fillStyle = '#FEF3C7';
       ctx.strokeStyle = '#D97706';
       ctx.lineWidth = sm.lw(1.5);
@@ -34469,15 +34516,14 @@ export class GameCore {
       );
     }
 
-    const rows = this.getSummaryRows();
-    const rowsTop = lowerTop + sm.s(10);
-    const availRowsH = Math.max(sm.s(24), rowsBottomLimit - rowsTop - sm.s(2));
-    const rowSpacing = Math.min(sm.s(22), availRowsH / Math.max(1, rows.length));
-    const rowFont = Math.max(8, Math.min(sm.font(12, 8.5), rowSpacing * 0.74));
+    const availRowsZoneH = Math.max(sm.s(34), rowsBottomLimit - lowerTop);
+    const rowSpacing = Math.min(sm.s(18), Math.max(sm.s(12), availRowsZoneH / Math.max(1, rows.length + 0.15)));
+    const rowFont = Math.max(8, Math.min(sm.font(11.2, 8.2), rowSpacing * 0.74));
+    const rowsTop = lowerTop + Math.max(rowFont + sm.s(1), rowSpacing * 0.78);
     const rowPadX = sm.s(18);
     ctx.textBaseline = 'alphabetic';
     rows.forEach(([label, val], idx) => {
-      const y = rowsTop + idx * rowSpacing;
+      const y = Math.min(rowsBottomLimit - sm.s(2), rowsTop + idx * rowSpacing);
       ctx.textAlign = 'left';
       ctx.fillStyle = '#6B4226';
       ctx.font = `${rowFont}px sans-serif`;
@@ -35225,27 +35271,19 @@ export class GameCore {
     const serial = `${this.todayDate.replace(/-/g, '')}-${String(earned).padStart(4, '0')}`;
     ResourceManager.drawText(ctx, `NO.${serial}`, posterX + padX + contentW - rp.s(8), barY + 9 * u);
 
-    // 5. Bottom Footer: Challenge Hook + WeChat Mini-Program Sun Code (75% - 98%)
+    // 5. Bottom Footer: Centered Challenge Hook & Badge Pill (QR code removed)
     const footY = posterY + Math.round(338 * u);
-    const footH = posterY + posterH - footY - rp.s(12);
-    const qrR = Math.max(rp.s(26), Math.min(rp.s(38), footH * 0.43));
-    const qrCx = posterX + posterW - padX - qrR - rp.s(4);
-    const qrCy = footY + footH * 0.44;
+    const posterCx = posterX + posterW * 0.5;
 
-    const ctaW = qrCx - qrR - (posterX + padX) - rp.s(10);
     ctx.fillStyle = '#7C2D12';
-    ctx.font = `900 ${Math.max(12, rp.font(16, 12))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'left';
+    ctx.font = `bold ${Math.max(13, rp.font(17, 13))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
-    ResourceManager.drawText(ctx, copy.challengeHook, posterX + padX, footY + 24 * u, ctaW);
-
-    ctx.fillStyle = '#6B4226';
-    ctx.font = `bold ${Math.max(8, rp.font(9.5, 8))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, '长按识别右侧小程序码', posterX + padX, footY + 44 * u, ctaW);
+    ResourceManager.drawText(ctx, copy.challengeHook, posterCx, footY + 26 * u, contentW);
 
     ctx.fillStyle = '#B45309';
-    ctx.font = `${Math.max(7.5, rp.font(8.5, 7.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, '微信搜一搜「这单真装不下了」即玩', posterX + padX, footY + 60 * u, ctaW);
+    ctx.font = `bold ${Math.max(8.5, rp.font(9.5, 8.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ResourceManager.drawText(ctx, '微信搜一搜「这单真装不下了」即玩', posterCx, footY + 48 * u, contentW);
 
     // Small tag pill (showcases earned festival badge / tier when available)
     let showcaseTag = '单手开电驴 · 极限叠高高';
@@ -35259,34 +35297,27 @@ export class GameCore {
         showcaseTag = `🏅${bestFest.badge}${bt.tierLabel ? `·${bt.tierLabel}` : ''}${this.festivalCoopBadges.length > 0 ? ' · 全服共庆' : ''}`;
       }
     }
-    const tagW = Math.min(ctaW, rp.s(146));
-    const tagH = Math.round(18 * u);
-    const tagY = footY + 68 * u;
+    const tagW = Math.min(contentW, rp.s(176));
+    const tagH = Math.round(20 * u);
+    const tagX = posterCx - tagW * 0.5;
+    const tagY = footY + 60 * u;
     ctx.fillStyle = posterFest ? '#FEF3C7' : '#DCFCE7';
     ctx.strokeStyle = posterFest ? '#D97706' : '#16A34A';
-    ctx.lineWidth = rp.lw(1);
+    ctx.lineWidth = rp.lw(1.2);
     ctx.beginPath();
-    ctx.roundRect(posterX + padX, tagY, tagW, tagH, tagH * 0.5);
+    ctx.roundRect(tagX, tagY, tagW, tagH, tagH * 0.5);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = posterFest ? '#92400E' : '#15803D';
-    ctx.font = `bold ${Math.max(7.2, rp.font(7.8, 6.8))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.font = `bold ${Math.max(8, rp.font(8.8, 7.8))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ResourceManager.drawText(ctx, showcaseTag, posterX + padX + tagW * 0.5, tagY + tagH * 0.52, tagW - rp.s(8));
+    ResourceManager.drawText(ctx, showcaseTag, posterCx, tagY + tagH * 0.52, tagW - rp.s(12));
 
-    // Procedural WeChat Mini-Program Sun Code on bottom-right
-    this.drawWeChatMiniProgramCode(ctx, qrCx, qrCy, qrR);
-    ctx.fillStyle = '#78553A';
-    ctx.font = `bold ${Math.max(6.5, rp.font(7.5, 6.5))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
-    ResourceManager.drawText(ctx, '微信小程序码', qrCx, qrCy + qrR + Math.round(11 * u));
-
-    // External action buttons below poster + close button above poster
-    const { shareBtnRect, saveBtnRect } = rp;
+    // Centered single share action button below poster + close button above poster
+    const { shareBtnRect } = rp;
     this.sharePosterShareRect = { ...shareBtnRect };
-    this.sharePosterSaveRect = { ...saveBtnRect };
+    this.sharePosterSaveRect = null;
     ResourceManager.drawCandyButton(
       ctx,
       shareBtnRect.x,
@@ -35295,18 +35326,7 @@ export class GameCore {
       shareBtnRect.h,
       '分享战绩给好友',
       'gold',
-      rp.font(13.5, 10),
-      false
-    );
-    ResourceManager.drawCandyButton(
-      ctx,
-      saveBtnRect.x,
-      saveBtnRect.y,
-      saveBtnRect.w,
-      saveBtnRect.h,
-      '保存3:4海报',
-      'green',
-      rp.font(13.5, 10),
+      rp.font(14, 10.5),
       false
     );
 
@@ -35333,9 +35353,8 @@ export class GameCore {
 
   private handleReceiptPosterTap(x: number, y: number): void {
     const rp = this.getReceiptPosterLayout();
-    const { closeRect, shareBtnRect, saveBtnRect } = rp;
+    const { closeRect, shareBtnRect } = rp;
     const shareRect = this.sharePosterShareRect ?? shareBtnRect;
-    const saveRect = this.sharePosterSaveRect ?? saveBtnRect;
     const hitPad = rp.s(6);
     if (
       x >= closeRect.x - hitPad &&
@@ -35380,20 +35399,6 @@ export class GameCore {
       } else {
         platform.captureCanvasToTemp(onCaptured);
       }
-      return;
-    }
-    if (
-      x >= saveRect.x &&
-      x <= saveRect.x + saveRect.w &&
-      y >= saveRect.y - rp.s(2) &&
-      y <= saveRect.y + saveRect.h + rp.s(2)
-    ) {
-      platform.playSound('upgrade');
-      track('save_poster_click', { level: this.currentLevel, runTotal: this.getRunTotal() });
-      platform.saveImagePosterRect(this.sharePosterRect, (ok) => {
-        track('save_poster_result', { ok });
-        this.showNotice(ok ? '💾 3:4 海报已保存！去朋友圈晒一晒吧' : '保存取消或失败，请检查相册权限');
-      });
       return;
     }
   }

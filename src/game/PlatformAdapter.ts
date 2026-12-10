@@ -648,18 +648,50 @@ export class PlatformAdapter {
     rect: { x: number; y: number; w: number; h: number },
     targetSize?: { w: number; h: number }
   ): void {
-    if (this.isWxGame && WX?.canvasToTempFilePath) {
+    if (this.isWxGame && this.canvas) {
       try {
-        const rawCanvas = this.canvas;
-        if (rawCanvas) {
-          const scaleX = rawCanvas.width / Math.max(1, this.logicalWidth);
-          const scaleY = rawCanvas.height / Math.max(1, this.logicalHeight);
-          const sx = Math.max(0, Math.min(rawCanvas.width - 1, Math.round(rect.x * scaleX)));
-          const sy = Math.max(0, Math.min(rawCanvas.height - 1, Math.round(rect.y * scaleY)));
-          const sw = Math.max(1, Math.min(rawCanvas.width - sx, Math.round(rect.w * scaleX)));
-          const sh = Math.max(1, Math.min(rawCanvas.height - sy, Math.round(rect.h * scaleY)));
-          const destWidth = targetSize?.w ?? 900;
-          const destHeight = targetSize?.h ?? Math.max(1, Math.round((destWidth * rect.h) / Math.max(1, rect.w)));
+        const rawCanvas = this.canvas as any;
+        const scaleX = rawCanvas.width / Math.max(1, this.logicalWidth);
+        const scaleY = rawCanvas.height / Math.max(1, this.logicalHeight);
+        const sx = Math.max(0, Math.min(rawCanvas.width - 1, Math.round(rect.x * scaleX)));
+        const sy = Math.max(0, Math.min(rawCanvas.height - 1, Math.round(rect.y * scaleY)));
+        const sw = Math.max(1, Math.min(rawCanvas.width - sx, Math.round(rect.w * scaleX)));
+        const sh = Math.max(1, Math.min(rawCanvas.height - sy, Math.round(rect.h * scaleY)));
+        const destWidth = targetSize?.w ?? 900;
+        const destHeight = targetSize?.h ?? Math.max(1, Math.round((destWidth * rect.h) / Math.max(1, rect.w)));
+        if (typeof rawCanvas.toTempFilePathSync === 'function') {
+          const tempPath = rawCanvas.toTempFilePathSync({
+            x: sx,
+            y: sy,
+            width: sw,
+            height: sh,
+            destWidth,
+            destHeight,
+          });
+          if (tempPath) {
+            this.shareConfig.imageUrl = tempPath;
+            onDone(tempPath);
+            return;
+          }
+        }
+        if (typeof rawCanvas.toTempFilePath === 'function') {
+          rawCanvas.toTempFilePath({
+            x: sx,
+            y: sy,
+            width: sw,
+            height: sh,
+            destWidth,
+            destHeight,
+            success: (r: { tempFilePath?: string }) => {
+              const p = r?.tempFilePath || '';
+              if (p) this.shareConfig.imageUrl = p;
+              onDone(p);
+            },
+            fail: () => onDone(''),
+          });
+          return;
+        }
+        if (WX?.canvasToTempFilePath) {
           WX.canvasToTempFilePath({
             canvas: rawCanvas,
             x: sx,
@@ -668,7 +700,11 @@ export class PlatformAdapter {
             height: sh,
             destWidth,
             destHeight,
-            success: (r: { tempFilePath: string }) => onDone(r.tempFilePath),
+            success: (r: { tempFilePath?: string }) => {
+              const p = r?.tempFilePath || '';
+              if (p) this.shareConfig.imageUrl = p;
+              onDone(p);
+            },
             fail: () => onDone(''),
           });
           return;
@@ -682,10 +718,42 @@ export class PlatformAdapter {
 
   /** Capture the current game canvas for a custom share card (WeChat only). */
   public captureCanvasToTemp(onDone: (path: string) => void): void {
-    if (this.isWxGame && WX?.canvasToTempFilePath) {
+    if (this.isWxGame && this.canvas) {
       try {
-        const rawCanvas = this.canvas;
-        if (rawCanvas) {
+        const rawCanvas = this.canvas as any;
+        if (typeof rawCanvas.toTempFilePathSync === 'function') {
+          const tempPath = rawCanvas.toTempFilePathSync({
+            x: 0,
+            y: 0,
+            width: rawCanvas.width,
+            height: rawCanvas.height,
+            destWidth: 500,
+            destHeight: 400,
+          });
+          if (tempPath) {
+            this.shareConfig.imageUrl = tempPath;
+            onDone(tempPath);
+            return;
+          }
+        }
+        if (typeof rawCanvas.toTempFilePath === 'function') {
+          rawCanvas.toTempFilePath({
+            x: 0,
+            y: 0,
+            width: rawCanvas.width,
+            height: rawCanvas.height,
+            destWidth: rawCanvas.width,
+            destHeight: rawCanvas.height,
+            success: (r: { tempFilePath?: string }) => {
+              const p = r?.tempFilePath || '';
+              if (p) this.shareConfig.imageUrl = p;
+              onDone(p);
+            },
+            fail: () => onDone(''),
+          });
+          return;
+        }
+        if (WX?.canvasToTempFilePath) {
           WX.canvasToTempFilePath({
             canvas: rawCanvas,
             x: 0,

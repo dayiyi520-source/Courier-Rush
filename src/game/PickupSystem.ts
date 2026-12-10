@@ -80,7 +80,12 @@ export class PickupSystem {
     maxShelfCount?: number
   ): void {
     const lv = levelCfg?.level ?? 1;
-    this.minSelect = lv <= 4 ? (lv === 3 ? 3 : Math.min(2, levelCfg?.goalDeliveries ?? 2)) : 2;
+    this.minSelect =
+      lv <= 4
+        ? lv === 3
+          ? 3
+          : Math.min(2, levelCfg?.goalDeliveries ?? 2)
+        : Math.min(3, Math.max(2, levelCfg?.goalDeliveries ?? 2));
     this.unlimitedSelect = lv >= 5;
 
     const shelfCap = maxShelfCount !== undefined ? Math.max(3, Math.min(8, maxShelfCount)) : 8;

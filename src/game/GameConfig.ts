@@ -3975,7 +3975,7 @@ export function getLevelConfig(level: number): LevelConfig {
       : { pedestrian: 0.3, dog: 0.18, speed_bump: 0.24, puddle: 0.16, slow_cart: 0, cone: 0.12, gull: 0, fish_cart: 0, luggage_cart: 0, train: 0, dock_worker: 0, station_crowd: 0 };
 
   const goalDeliveries =
-    lv <= 5 ? 2 : lv <= 11 ? 3 : lv <= 16 ? 4 : lv <= 21 ? 5 : 6;
+    lv <= 7 ? 2 : lv <= 11 ? 3 : lv <= 16 ? 4 : lv <= 21 ? 5 : 6;
   const districtNames = DISTRICT_THEMES[district].name;
   const focus = getLevelFocus(lv);
   const weights = focus?.weights

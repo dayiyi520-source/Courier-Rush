@@ -10179,15 +10179,19 @@ export class GameCore {
       return;
     }
     const levelCfg = this.getActiveLevelConfig();
+    const totalLoadedParcels = this.packing.placed.length + this.packing.mounts.length;
+    const minRequiredLoaded = Math.min(
+      levelCfg.goalDeliveries,
+      totalLoadedParcels + this.packing.tray.length
+    );
     if (
       !this.challengeMode &&
       !this.isFestivalChallenge &&
       !this.activeSpecialQuestNeighborId &&
-      levelCfg.level <= 5 &&
-      this.packing.placed.length + this.packing.mounts.length < levelCfg.goalDeliveries
+      totalLoadedParcels < minRequiredLoaded
     ) {
       this.showGuide(
-        `第${levelCfg.level}关需送达 ${levelCfg.goalDeliveries} 单，请把挑好的 ${levelCfg.goalDeliveries} 件都装上货架再出发`,
+        `第${levelCfg.level}关需送达 ${levelCfg.goalDeliveries} 单，请至少把 ${minRequiredLoaded} 件快递装上车再出发`,
         {
           icon: '📦',
           tone: 'blocked',
@@ -10597,6 +10601,18 @@ export class GameCore {
       ...(lifo ? placedTopDown : this.packing.placed),
       ...this.packing.mounts.map((m) => ({ parcel: m.parcel })),
     ];
+    // Guarantee that at least goalDeliveries loaded parcels on the bike act as mandatory route orders
+    // so a rider who packs enough total parcels can never be short of mandatory orders on the road.
+    let loadedRouteCount = orderSource.filter((it) => it.parcel.orderRole !== 'bonus').length;
+    if (!this.challengeMode && loadedRouteCount < levelCfg.goalDeliveries) {
+      for (const it of orderSource) {
+        if (loadedRouteCount >= levelCfg.goalDeliveries) break;
+        if (it.parcel.orderRole === 'bonus') {
+          it.parcel.orderRole = 'route';
+          loadedRouteCount++;
+        }
+      }
+    }
     const rawOrders: DeliveryOrder[] = orderSource.map((item, idx) => {
       const urgency = item.parcel.urgency ?? 'normal';
       const basePatience =
@@ -10609,8 +10625,7 @@ export class GameCore {
           : basePatience;
       const orderId = `order_${idx}_${Date.now()}`;
 
-      // Extra-recipient bonus-income order (增收外单): addressed directly to a non-codex contact,
-      // boosts earnings without counting toward base-route level completion.
+      // Extra-recipient bonus-income order (增收外单): addressed directly to a non-codex contact.
       if (item.parcel.orderRole === 'bonus') {
         const contact =
           (item.parcel.extraRecipientId
@@ -15607,6 +15622,9 @@ export class GameCore {
     const isBonusOrder = targetOrder?.orderRole === 'bonus';
     if (isBonusOrder) {
       this.runBonusDeliveries++;
+      if (this.runRouteDeliveries < this.getActiveLevelConfig().goalDeliveries) {
+        this.runRouteDeliveries++;
+      }
     } else {
       this.runRouteDeliveries++;
     }
@@ -17847,7 +17865,7 @@ export class GameCore {
 
   /** Number of deliveries that count toward level completion goal. */
   private getGoalProgressCount(): number {
-    return this.tracksRouteGoalOnly() ? this.runRouteDeliveries : this.runDeliveries;
+    return Math.max(this.runRouteDeliveries, this.runDeliveries);
   }
 
   /** +1 familiarity for a special order, only after a successful mainline run; 2/day per neighbour. */

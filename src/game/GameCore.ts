@@ -7749,26 +7749,26 @@ export class GameCore {
       w: vm.stageWidth - padX * 2,
       h: coachH,
     };
-    // Summary ticket: 3 compact rows on Lv.1-8; adds Row 4 (active synergy strip) once packing synergies unlock at Lv.9+.
+    // Summary ticket: clean, spacious whitespace card
     const summaryY = coachY;
-    const summaryH = vm.s(this.getPackingSynergyStage() >= 1 ? 72 : 54);
+    const summaryH = vm.s(50);
     const summaryRect = {
       x: vm.stageLeft + padX,
       y: summaryY,
       w: vm.stageWidth - padX * 2,
       h: summaryH,
     };
-    const btnH = vm.s(48);
+    const btnH = vm.s(54);
     const btnY = vm.h - vm.botPad - btnH - vm.s(16);
     const actGap = vm.s(10);
-    const inspectW = vm.s(132);
+    const inspectW = vm.s(108);
     const inspectRect = { x: vm.stageLeft + vm.s(14), y: btnY, w: inspectW, h: btnH };
     const departX = inspectRect.x + inspectW + actGap;
     const departRect = {
       x: departX,
-      y: btnY - vm.s(2),
+      y: btnY,
       w: vm.stageRight - vm.s(14) - departX,
-      h: btnH + vm.s(2),
+      h: btnH,
     };
     const twoRowTray = this.packing.tray.length > 7;
     const trayPanelH = vm.s(twoRowTray ? 100 : 70);
@@ -11018,7 +11018,7 @@ export class GameCore {
       !this.isFestivalChallenge &&
       !this.activeSpecialQuestNeighborId &&
       levelCfg.level <= 3;
-    this.driving.gateGapScale = quickTutorialRun ? 0.58 : 1.0;
+    this.driving.gateGapScale = quickTutorialRun ? 1.65 : 1.0;
     const initialPickupInterval = this.isLongEscalationMode()
       ? this.isFestivalChallenge && this.activeFestival === 'double_eleven'
         ? 4.1
@@ -11059,12 +11059,19 @@ export class GameCore {
     const cfg = PHASE_CONFIGS[this.phase];
     const district = this.getActiveDistrict();
     const veh = this.getCurrentVehicle();
+    const quickTutorialRun =
+      !this.challengeMode &&
+      !this.isFestivalChallenge &&
+      !this.activeSpecialQuestNeighborId &&
+      this.getActiveLevelConfig().level <= 3;
+    const speedScale = quickTutorialRun ? 0.78 : 1.0;
     this.driving.speed =
       cfg.cruiseSpeed *
       district.speedScale *
       veh.speedMult *
       this.getTowerDragMult() *
-      (this.packingStats.isFull ? cfg.fullLoadSpeedMult : 1.0);
+      (this.packingStats.isFull ? cfg.fullLoadSpeedMult : 1.0) *
+      speedScale;
     this.weatherAlert = this.buildWeatherAlert(this.weather);
     const { cx, playerY, ws } = this.getViewportMetrics();
     this.driving.spawnBurst(this.driving.renderLaneX, this.driving.getPlayerScreenY() + 26 * ws, '#FACC15', 10);
@@ -19495,13 +19502,17 @@ export class GameCore {
         this.startPicking();
         return;
       }
-      // Progressive bottom dock: Garage (Lv.4 clear) -> Codex (Lv.5 clear) -> Leaderboard (Lv.7 clear)
+      // Progressive bottom dock: Garage / Codex / Leaderboard (always visible from Lv.1 with unlock hints)
       if (
-        this.maxUnlockedLevel >= GARAGE_PREVIEW_LEVEL &&
         y >= ll.dockY - ll.s(4) &&
         y <= ll.dockY + ll.garageRect.h + ll.s(8)
       ) {
         if (x >= ll.garageRect.x - ll.s(2) && x <= ll.garageRect.x + ll.garageRect.w + ll.s(2)) {
+          if (this.maxUnlockedLevel < GARAGE_PREVIEW_LEVEL) {
+            platform.playSound('tap');
+            this.showNotice('通关第 2 关即可解锁车库改装，升级您的电驴与货塔！');
+            return;
+          }
           const aff = this.isGarageBuyUnlocked() ? this.getFirstAffordableGarageUpgrade() : null;
           if (
             aff &&
@@ -19522,10 +19533,14 @@ export class GameCore {
           return;
         }
         if (
-          this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL &&
           x >= ll.codexRect.x - ll.s(2) &&
           x <= ll.codexRect.x + ll.codexRect.w + ll.s(2)
         ) {
+          if (this.maxUnlockedLevel < CODEX_UNLOCK_LEVEL) {
+            platform.playSound('tap');
+            this.showNotice('通关第 5 关即可解锁街坊图鉴，结识老街邻居与特需专送！');
+            return;
+          }
           this.state = 'CODEX';
           this.codexSelectedIdx = -1;
           this.ensureWeeklyGift();
@@ -19535,10 +19550,14 @@ export class GameCore {
           return;
         }
         if (
-          this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL &&
           x >= ll.leaderboardRect.x - ll.s(2) &&
           x <= ll.leaderboardRect.x + ll.leaderboardRect.w + ll.s(2)
         ) {
+          if (this.maxUnlockedLevel < DAILY_UNLOCK_LEVEL) {
+            platform.playSound('tap');
+            this.showNotice('通关第 7 关即可解锁今日单王与全国冲榜！');
+            return;
+          }
           this.state = 'LEADERBOARD';
           track('screen_open', { screen: 'leaderboard' });
           void leaderboard.refresh(this.leaderboardTab);
@@ -23144,14 +23163,28 @@ export class GameCore {
     ctx.stroke();
 
     if (this.maxUnlockedLevel > 1) {
-      ctx.fillStyle = this.currentLevel > 1 ? '#B45309' : 'rgba(140, 98, 57, 0.32)';
-      ctx.font = `bold ${ll.font(14)}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, '◀', lp.x + ll.s(19), lp.y + lp.h * 0.5);
+      const canPrev = this.currentLevel > 1;
+      const canNext = this.currentLevel < this.maxUnlockedLevel;
+      const lx = lp.x + ll.s(18);
+      const rx = lp.x + lp.w - ll.s(18);
+      const ly = lp.y + lp.h * 0.5;
+      const arrowSz = ll.s(5.5);
 
-      ctx.fillStyle = this.currentLevel < this.maxUnlockedLevel ? '#B45309' : 'rgba(140, 98, 57, 0.32)';
-      ResourceManager.drawText(ctx, '▶', lp.x + lp.w - ll.s(19), lp.y + lp.h * 0.5);
+      ctx.fillStyle = canPrev ? '#B45309' : 'rgba(140, 98, 57, 0.32)';
+      ctx.beginPath();
+      ctx.moveTo(lx + arrowSz, ly - arrowSz);
+      ctx.lineTo(lx - arrowSz * 0.4, ly);
+      ctx.lineTo(lx + arrowSz, ly + arrowSz);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = canNext ? '#B45309' : 'rgba(140, 98, 57, 0.32)';
+      ctx.beginPath();
+      ctx.moveTo(rx - arrowSz, ly - arrowSz);
+      ctx.lineTo(rx + arrowSz * 0.4, ly);
+      ctx.lineTo(rx - arrowSz, ly + arrowSz);
+      ctx.closePath();
+      ctx.fill();
     }
 
     ctx.fillStyle = INK;
@@ -23179,19 +23212,61 @@ export class GameCore {
     const cr = ll.ctaRect;
     ResourceManager.drawCandyButton(ctx, cr.x, cr.y, cr.w, cr.h, '准备接单', 'gold', ll.font(21, 15), false);
 
-    // Progressive Bottom Dock: completely hidden on Lv.1-4, unlocks one-by-one from Lv.4 clear onward
+    // Progressive Bottom Dock: always visible from Lv.1 with clear unlock progress hints
     const gr = ll.garageRect;
     const cdr = ll.codexRect;
     const lbr = ll.leaderboardRect;
-    if (this.maxUnlockedLevel >= GARAGE_PREVIEW_LEVEL) {
-      this.drawLobbyDockButton(ctx, gr.x, gr.y, gr.w, gr.h, 'garage', '车库升级', '#BAE6FD', '#0284C7');
-      if (!this.isGarageBuyUnlocked()) {
-        const pillW = ll.s(50);
+
+    const garageOpen = this.maxUnlockedLevel >= GARAGE_PREVIEW_LEVEL;
+    const codexOpen = this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL;
+    const lbOpen = this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL;
+
+    const drawLockPill = (rect: { x: number; y: number; w: number; h: number }, text: string) => {
+      const pillW = ll.s(52);
+      const pillH = ll.s(16);
+      const pillX = rect.x + rect.w - pillW + ll.s(3);
+      const pillY = rect.y - ll.s(7);
+      ctx.save();
+      ctx.fillStyle = '#64748B';
+      ctx.strokeStyle = '#FFFDF5';
+      ctx.lineWidth = ll.lw(1.6);
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `900 ${ll.font(8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, text, pillX + pillW * 0.5, pillY + pillH * 0.52, pillW - ll.s(6));
+      ctx.restore();
+    };
+
+    this.drawLobbyDockButton(
+      ctx,
+      gr.x,
+      gr.y,
+      gr.w,
+      gr.h,
+      'garage',
+      '车库升级',
+      garageOpen ? '#BAE6FD' : '#E2E8F0',
+      garageOpen ? '#0284C7' : '#94A3B8'
+    );
+    if (!garageOpen) {
+      drawLockPill(gr, '过2关解锁');
+    } else if (!this.isGarageBuyUnlocked()) {
+      drawLockPill(gr, '过5关解锁');
+    } else {
+      const affordableUpgrade = this.getFirstAffordableGarageUpgrade();
+      if (affordableUpgrade) {
+        const bob = platform.getReducedMotion() ? 0 : Math.sin(this.visualTime * 5) * ll.s(1.6);
+        const pillW = ll.s(42);
         const pillH = ll.s(16);
         const pillX = gr.x + gr.w - pillW + ll.s(3);
-        const pillY = gr.y - ll.s(7);
+        const pillY = gr.y - ll.s(7) + bob;
         ctx.save();
-        ctx.fillStyle = '#F59E0B';
+        ctx.fillStyle = '#16A34A';
         ctx.strokeStyle = '#FFFDF5';
         ctx.lineWidth = ll.lw(1.6);
         ctx.beginPath();
@@ -23199,60 +23274,50 @@ export class GameCore {
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = `900 ${ll.font(8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.font = `900 ${ll.font(8.5, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, '过5关解锁', pillX + pillW * 0.5, pillY + pillH * 0.52, pillW - ll.s(6));
+        ResourceManager.drawText(ctx, '可升级', pillX + pillW * 0.5, pillY + pillH * 0.52);
         ctx.restore();
-      } else {
-        const affordableUpgrade = this.getFirstAffordableGarageUpgrade();
-        if (affordableUpgrade) {
-          const bob = platform.getReducedMotion() ? 0 : Math.sin(this.visualTime * 5) * ll.s(1.6);
-          const pillW = ll.s(42);
-          const pillH = ll.s(16);
-          const pillX = gr.x + gr.w - pillW + ll.s(3);
-          const pillY = gr.y - ll.s(7) + bob;
-          ctx.save();
-          ctx.fillStyle = '#16A34A';
-          ctx.strokeStyle = '#FFFDF5';
-          ctx.lineWidth = ll.lw(1.6);
-          ctx.beginPath();
-          ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#FFFFFF';
-          ctx.font = `900 ${ll.font(8.5, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ResourceManager.drawText(ctx, '可升级', pillX + pillW * 0.5, pillY + pillH * 0.52);
-          ctx.restore();
-        }
       }
     }
-    if (this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL) {
-      this.drawLobbyDockButton(
-        ctx,
-        cdr.x,
-        cdr.y,
-        cdr.w,
-        cdr.h,
-        'codex',
-        '街坊图鉴',
-        '#FCE7F3',
-        '#DB2777'
-      );
-      if (this.hasAnyCodexNotif()) {
-        ctx.fillStyle = '#DC2626';
-        ctx.strokeStyle = '#FFFDF5';
-        ctx.lineWidth = ll.lw(1.5);
-        ctx.beginPath();
-        ctx.arc(cdr.x + cdr.w - ll.s(8), cdr.y + ll.s(8), ll.s(5), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
+
+    this.drawLobbyDockButton(
+      ctx,
+      cdr.x,
+      cdr.y,
+      cdr.w,
+      cdr.h,
+      'codex',
+      '街坊图鉴',
+      codexOpen ? '#FCE7F3' : '#E2E8F0',
+      codexOpen ? '#DB2777' : '#94A3B8'
+    );
+    if (!codexOpen) {
+      drawLockPill(cdr, '过5关解锁');
+    } else if (this.hasAnyCodexNotif()) {
+      ctx.fillStyle = '#DC2626';
+      ctx.strokeStyle = '#FFFDF5';
+      ctx.lineWidth = ll.lw(1.5);
+      ctx.beginPath();
+      ctx.arc(cdr.x + cdr.w - ll.s(8), cdr.y + ll.s(8), ll.s(5), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
-    if (this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL) {
-      this.drawLobbyDockButton(ctx, lbr.x, lbr.y, lbr.w, lbr.h, 'leaderboard', '今日单王', '#FEF08A', '#D97706');
+
+    this.drawLobbyDockButton(
+      ctx,
+      lbr.x,
+      lbr.y,
+      lbr.w,
+      lbr.h,
+      'leaderboard',
+      '今日单王',
+      lbOpen ? '#FEF08A' : '#E2E8F0',
+      lbOpen ? '#D97706' : '#94A3B8'
+    );
+    if (!lbOpen) {
+      drawLockPill(lbr, '过7关解锁');
     }
 
     const gNb = this.getActiveGreetingNeighbor();

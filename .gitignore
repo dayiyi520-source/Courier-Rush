@@ -15,5 +15,6 @@ dist-minigame/mp-qrcode.png
 server/data/
 
 .workbuddy/
+.aistudio/
 project.private.config.json
 !minigame-shell/project.private.config.json

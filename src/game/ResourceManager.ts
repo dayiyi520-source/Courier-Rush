@@ -5057,21 +5057,22 @@ export class ResourceManager {
     '🥈': 'medalSilver', '🥉': 'medalBronze', '📅': 'calendar', '📍': 'pin',
     '👆': 'hand', '🖐': 'hand', '🙋': 'hand', '🛒': 'cart', '🔧': 'tool',
     '🚪': 'door', '✨': 'sparkle', '🎉': 'sparkle', '💥': 'sparkle', '♥': 'heart',
-    '🛡': 'shield', '🪢': 'hook', '💪': 'shield', '🎂': 'cake', '🧋': 'cup',
+    '🛡': 'shield', '🪢': 'strap', '💪': 'shield', '🎂': 'cake', '🧋': 'cup',
     '🏮': 'lantern', '🎓': 'star', '🐱': 'cat', '🐶': 'dog', '🐾': 'paw',
     '🔗': 'link', '🚚': 'truck', '🚜': 'truck', '⚖': 'balance', '🚀': 'bolt',
     '🪶': 'sparkle', '🚧': 'warning', '🧱': 'box', '💰': 'coin', '🪙': 'coin',
+    '🔍': 'search', '🔮': 'search', '📡': 'radar', '▶': 'play', '💡': 'bulb',
   };
 
   private static readonly EMOJI_RE =
-    /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/u;
+    /[\u{1F300}-\u{1FAFF}\u{25A0}-\u{25FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}]/u;
 
   private static hasEmoji(text: string): boolean {
     return this.EMOJI_RE.test(text);
   }
 
   private static stripEmoji(text: string): string {
-    return text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/gu, '').replace(/\s{2,}/g, ' ').trim();
+    return text.replace(/[\u{1F300}-\u{1FAFF}\u{25A0}-\u{25FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/gu, '').replace(/\s{2,}/g, ' ').trim();
   }
 
   private static fontSize(ctx: CanvasRenderingContext2D): number {
@@ -5536,6 +5537,51 @@ export class ResourceManager {
         ctx.moveTo(-0.28, 0.06); ctx.lineTo(0.28, 0.06);
         ctx.moveTo(-0.28, 0.25); ctx.lineTo(0.28, 0.25);
         ctx.stroke();
+        break;
+      case 'search':
+        // Cel-shaded magnifying scanner lens with crosshair tick & handle
+        path(); ctx.moveTo(0.26, 0.26); ctx.lineTo(0.88, 0.88);
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.34; ctx.stroke();
+        ctx.strokeStyle = gold; ctx.lineWidth = 0.18; ctx.stroke();
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.18;
+        path(); ctx.arc(-0.14, -0.14, 0.62, 0, Math.PI * 2); fill('#BAE6FD');
+        path(); ctx.arc(-0.32, -0.32, 0.2, Math.PI * 0.9, Math.PI * 1.65);
+        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 0.14; ctx.stroke();
+        break;
+      case 'radar':
+        // Cel-shaded diagnostic radar scope
+        path(); ctx.arc(0, 0, 0.9, 0, Math.PI * 2); fill('#EDE9FE');
+        ctx.strokeStyle = '#7C3AED'; ctx.lineWidth = 0.14;
+        path(); ctx.arc(0, 0, 0.5, 0, Math.PI * 2); ctx.stroke();
+        path(); ctx.moveTo(0, 0); ctx.lineTo(0.62, -0.52);
+        ctx.strokeStyle = red; ctx.lineWidth = 0.2; ctx.stroke();
+        path(); ctx.arc(0, 0, 0.18, 0, Math.PI * 2);
+        ctx.fillStyle = '#7C3AED'; ctx.fill();
+        break;
+      case 'play':
+        // Cel-shaded video/action badge with crisp triangle
+        path(); ctx.roundRect(-0.92, -0.78, 1.84, 1.56, 0.38); fill('#F97316');
+        path(); ctx.moveTo(-0.28, -0.44); ctx.lineTo(0.52, 0); ctx.lineTo(-0.28, 0.44);
+        ctx.closePath(); ctx.fillStyle = '#FFFDF5'; ctx.fill();
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.12; ctx.stroke();
+        break;
+      case 'strap':
+        // Cel-shaded bungee ratchet strap & center lock clasp
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.42;
+        path(); ctx.moveTo(-0.86, -0.72); ctx.lineTo(0.86, 0.72);
+        ctx.moveTo(0.86, -0.72); ctx.lineTo(-0.86, 0.72); ctx.stroke();
+        ctx.strokeStyle = gold; ctx.lineWidth = 0.22;
+        path(); ctx.moveTo(-0.86, -0.72); ctx.lineTo(0.86, 0.72);
+        ctx.moveTo(0.86, -0.72); ctx.lineTo(-0.86, 0.72); ctx.stroke();
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.16;
+        path(); ctx.roundRect(-0.46, -0.34, 0.92, 0.68, 0.16); fill('#16A34A');
+        ctx.fillStyle = '#FFFDF5';
+        ctx.fillRect(-0.18, -0.1, 0.36, 0.2);
+        break;
+      case 'bulb':
+        path(); ctx.arc(0, -0.18, 0.62, Math.PI * 0.78, Math.PI * 0.22, false);
+        ctx.lineTo(0.28, 0.48); ctx.lineTo(-0.28, 0.48); ctx.closePath(); fill('#FACC15');
+        path(); ctx.roundRect(-0.26, 0.48, 0.52, 0.34, 0.1); fill('#94A3B8');
         break;
       default:
         path(); ctx.arc(0, 0, 0.28, 0, Math.PI * 2); fill(gold);

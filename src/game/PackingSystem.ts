@@ -328,27 +328,44 @@ export function computeRigPhysicsBalance(
   const rigComY = (momentY + chassisMass * 0.28) / totalMass;
   const trackHalf = Math.max(0.88, halfW * 0.82 + chassisMass * 0.14);
 
-  const strapCentrifugalMult = strapBound ? 0.56 : 1.0;
-  const strapBiasMult = strapBound ? 0.72 : 1.0;
-  const centrifugalMoment =
-    0.44 * rigComY * sloshAvg * (0.85 + 0.15 * inertiaFactor) * strapCentrifugalMult;
+  // Measure whether heavy mass is stacked high vs anchored low on the deck
+  let highHeavyExcess = 0;
+  let lowHeavyBallast = 0;
+  for (const item of towerItems) {
+    const isTrueHeavy =
+      item.parcel.type === 'fan' || (item.parcel.type !== 'fragile' && (item.parcel.weight ?? 1) >= 1.55);
+    if (isTrueHeavy) {
+      if (item.y >= 1.5) highHeavyExcess += (item.y - 0.5) * 0.16;
+      else if (item.y <= 0.1) lowHeavyBallast += 0.12;
+    }
+  }
+
+  const strapCentrifugalMult = strapBound ? 0.55 : 1.0;
+  const strapBiasMult = strapBound ? 0.68 : 1.0;
+  const baseVerticalMoment = Math.max(
+    0.12,
+    (0.23 * rigComY * Math.min(1.18, sloshAvg) * (0.88 + 0.12 * inertiaFactor) +
+      highHeavyExcess -
+      lowHeavyBallast) *
+      strapCentrifugalMult
+  );
   const staticBias =
-    (rigComX + Math.sign(comNorm) * Math.max(0, Math.abs(comNorm) - 0.18) * 0.34 * trackHalf) *
+    (rigComX * 1.15 + Math.sign(comNorm) * Math.max(0, Math.abs(comNorm) - 0.16) * 0.42 * trackHalf) *
     strapBiasMult;
 
   // Turning LEFT produces outward centrifugal force to the RIGHT (+x);
   // Turning RIGHT produces outward centrifugal force to the LEFT (-x).
-  const leftTurnLoad = Math.max(0.05, (staticBias + centrifugalMoment) / trackHalf);
-  const rightTurnLoad = Math.max(0.05, (-staticBias + centrifugalMoment) / trackHalf);
+  const leftTurnLoad = Math.max(0.05, (staticBias + baseVerticalMoment) / trackHalf);
+  const rightTurnLoad = Math.max(0.05, (-staticBias + baseVerticalMoment) / trackHalf);
   const peakTurnLoad = Math.max(leftTurnLoad, rightTurnLoad);
   const asymmetry = Math.abs(leftTurnLoad - rightTurnLoad);
 
   const handlingScore = Math.round(
     Math.max(
-      5,
+      12,
       Math.min(
         100,
-        100 - Math.max(0, peakTurnLoad - 0.26) * 96 - Math.max(0, asymmetry - 0.2) * 38
+        100 - Math.max(0, peakTurnLoad - 0.24) * 82 - Math.max(0, asymmetry - 0.16) * 45
       )
     )
   );
@@ -374,27 +391,37 @@ export function computeRigPhysicsBalance(
   let handlingWarningLevel: RigPhysicsBalance['handlingWarningLevel'] = 'none';
   let handlingLabel = strapBound ? '绑带加固·稳健好开' : '配重稳健·转向丝滑';
   let handlingAdvice = strapBound ? '防摔绑带已稳塔·可挡1次重撞' : '底盘平稳·转向轻松';
-  if (peakTurnLoad >= 0.86 || effAbsCom >= 0.65) {
+  if (peakTurnLoad >= 0.86 || effAbsCom >= 0.62) {
     handlingTier = 'uncontrollable';
     handlingWarningLevel = 'critical';
-    handlingLabel = comNorm < -0.15 ? '严重偏左·右转极易失控!' : comNorm > 0.15 ? '严重偏右·左转极易失控!' : '重心过高·过弯极易失控!';
+    handlingLabel =
+      comNorm < -0.18
+        ? '明显偏左·右转易侧倾'
+        : comNorm > 0.18
+          ? '明显偏右·左转易侧倾'
+          : '上重下轻·急转易晃';
     handlingAdvice =
-      comNorm < -0.15
-        ? '底盘大幅左倾·操控极难，请右侧配重'
-        : comNorm > 0.15
-          ? '底盘大幅右倾·操控极难，请左侧配重'
-          : '重心过高·急转易侧翻，重件请放低';
-  } else if (peakTurnLoad >= 0.66 || effAbsCom >= 0.45) {
+      comNorm < -0.18
+        ? '底盘左倾明显，建议右侧补配重'
+        : comNorm > 0.18
+          ? '底盘右倾明显，建议左侧补配重'
+          : '重件偏高，建议把重货垫到底层';
+  } else if (peakTurnLoad >= 0.62 || effAbsCom >= 0.38 || highHeavyExcess >= 0.18) {
     handlingTier = 'unstable';
     handlingWarningLevel = 'high';
-    handlingLabel = comNorm < -0.12 ? '重心偏左·右转猛甩' : comNorm > 0.12 ? '重心偏右·左转猛甩' : '重心偏高·急弯易甩';
+    handlingLabel =
+      comNorm < -0.14
+        ? '重心偏左·右转略甩'
+        : comNorm > 0.14
+          ? '重心偏右·左转略甩'
+          : '塔身偏高·急弯需控速';
     handlingAdvice =
-      comNorm < -0.12
-        ? '左悬架压沉·右转易甩尾，建议右补配重'
-        : comNorm > 0.12
-          ? '右悬架压沉·左转易甩尾，建议左补配重'
-          : '货塔偏高·急弯晃动大，注意降重心';
-  } else if (peakTurnLoad >= 0.46 || effAbsCom >= 0.26) {
+      comNorm < -0.14
+        ? '左悬架受压，建议往右侧匀一匀'
+        : comNorm > 0.14
+          ? '右悬架受压，建议往左侧匀一匀'
+          : '满载高塔过急弯前请提前减速';
+  } else if (peakTurnLoad >= 0.44 || effAbsCom >= 0.22) {
     handlingTier = 'sluggish';
     handlingWarningLevel = 'mild';
     handlingLabel = strapBound
@@ -403,14 +430,14 @@ export function computeRigPhysicsBalance(
         ? '略偏左·转向微沉'
         : comNorm > 0.1
           ? '略偏右·转向微沉'
-          : '高度偏高·注意减速';
+          : '高塔满载·平稳可控';
     handlingAdvice = strapBound
       ? '已绑防摔带·晃动大降，过弯仍请控速'
       : comNorm < -0.1
         ? '底盘轻度左倾·右转略沉'
         : comNorm > 0.1
           ? '底盘轻度右倾·左转略沉'
-          : '重心略高·过弯请提前减速';
+          : '重心居中·过急弯稍微控速即可';
   }
 
   return {
@@ -1996,11 +2023,17 @@ export class PackingSystem {
       const ax2 = ax + item.parcel.w / 2;
       const ay2 = (item.y ?? 0) + item.parcel.h;
 
-      const hasLessUrgentAhead = topDown.some(
-        (other, j) => j < idx && urgencyRankScore(other.parcel.urgency) < uScore
+      // Fragile parcels belong on the top layer to avoid crushing, so a fragile parcel above an urgent parcel
+      // is a valid protective trade-off rather than a packing mistake.
+      const hasNonFragileSlowerAhead = topDown.some(
+        (other, j) =>
+          j < idx &&
+          other.parcel.type !== 'fragile' &&
+          urgencyRankScore(other.parcel.urgency) < uScore
       );
-      const physicallyCoveredBySlower = topDown.some((other) => {
+      const physicallyCoveredByNonFragileSlower = topDown.some((other) => {
         if (other.parcel.id === item.parcel.id) return false;
+        if (other.parcel.type === 'fragile') return false;
         if (urgencyRankScore(other.parcel.urgency) >= uScore) return false;
         const bx = other.x ?? 0;
         const bx1 = bx - other.parcel.w / 2;
@@ -2011,10 +2044,10 @@ export class PackingSystem {
 
       const isExpressBuried =
         item.parcel.urgency === 'express' &&
-        (physicallyCoveredBySlower || (idx >= 1 && hasLessUrgentAhead));
+        (physicallyCoveredByNonFragileSlower || (idx >= 1 && hasNonFragileSlowerAhead));
       const isPriorityBuried =
         item.parcel.urgency === 'priority' &&
-        (physicallyCoveredBySlower || (idx >= 2 && hasLessUrgentAhead));
+        (physicallyCoveredByNonFragileSlower || (idx >= 2 && hasNonFragileSlowerAhead));
 
       if (isExpressBuried || isPriorityBuried) {
         buriedUrgentIds.push(item.parcel.id);

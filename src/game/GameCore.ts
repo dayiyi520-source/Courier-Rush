@@ -983,6 +983,7 @@ export interface PackingHUDData {
   width?: number;
   topPad?: number;
   summaryY?: number;
+  inspectMode?: boolean;
 }
 
 /**
@@ -1321,72 +1322,6 @@ export class HUDManager {
     ctx.textBaseline = 'middle';
     ResourceManager.drawText(ctx, '⏸ 暂停', pauseX + pauseW * 0.5, pauseY + pauseH * 0.5);
 
-    // Fragile & Fresh mini cargo sticker tags below Pause button
-    if (data.fragileDurability > 0 || data.freshMaxTimer > 0) {
-      let sy = topPad + vp.s(95);
-      const stickerW = vp.s(96);
-      const stickerH = vp.s(21);
-      const stickerX = vp.stageRight - vp.s(10) - stickerW;
-      if (data.fragileDurability > 0) {
-        this.drawLogisticsTicket(ctx, stickerX, sy, stickerW, stickerH, '#FFE4E6', 0);
-        ctx.fillStyle = '#BE123C';
-        ctx.font = `bold ${vp.font(10, 8.5)}px sans-serif`;
-        ctx.textAlign = 'center';
-        ResourceManager.drawText(ctx, `🎂 易碎 ${'♥'.repeat(data.fragileDurability)}`, stickerX + stickerW * 0.5, sy + stickerH * 0.52);
-        sy += vp.s(25);
-      }
-      if (data.freshTimer > 0) {
-        this.drawLogisticsTicket(ctx, stickerX, sy, stickerW, stickerH, '#E0F2FE', 0);
-        ctx.fillStyle = '#0369A1';
-        ctx.font = `bold ${vp.font(10, 8.5)}px sans-serif`;
-        ctx.textAlign = 'center';
-        ResourceManager.drawText(ctx, `🧋 保鲜 ${data.freshTimer.toFixed(0)}s`, stickerX + stickerW * 0.5, sy + stickerH * 0.52);
-        sy += vp.s(25);
-      }
-      if (data.synergyDashTimer && data.synergyDashTimer > 0) {
-        this.drawLogisticsTicket(ctx, stickerX, sy, stickerW, stickerH, '#BAE6FD', 0);
-        ctx.fillStyle = '#0284C7';
-        ctx.font = `900 ${vp.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textAlign = 'center';
-        ResourceManager.drawText(ctx, `⚡ 氮气 ${data.synergyDashTimer.toFixed(1)}s`, stickerX + stickerW * 0.5, sy + stickerH * 0.52);
-        sy += vp.s(24);
-      }
-      if (data.activePerks && data.activePerks.length > 0) {
-        const shownPerks = data.activePerks.slice(0, 3);
-        for (const perk of shownPerks) {
-          this.drawLogisticsTicket(ctx, stickerX, sy, stickerW, vp.s(19), '#FEF9C3', 0);
-          ctx.fillStyle = '#854D0E';
-          ctx.font = `bold ${vp.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-          ctx.textAlign = 'center';
-          ResourceManager.drawText(ctx, perk, stickerX + stickerW * 0.5, sy + vp.s(9.8), stickerW - vp.s(8));
-          sy += vp.s(22);
-        }
-      }
-    } else if ((data.synergyDashTimer && data.synergyDashTimer > 0) || (data.activePerks && data.activePerks.length > 0)) {
-      let sy = topPad + vp.s(95);
-      const stickerW = vp.s(96);
-      const stickerX = vp.stageRight - vp.s(10) - stickerW;
-      if (data.synergyDashTimer && data.synergyDashTimer > 0) {
-        this.drawLogisticsTicket(ctx, stickerX, sy, stickerW, vp.s(21), '#BAE6FD', 0);
-        ctx.fillStyle = '#0284C7';
-        ctx.font = `900 ${vp.font(9.5, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textAlign = 'center';
-        ResourceManager.drawText(ctx, `⚡ 氮气 ${data.synergyDashTimer.toFixed(1)}s`, stickerX + stickerW * 0.5, sy + vp.s(10.8));
-        sy += vp.s(24);
-      }
-      if (data.activePerks && data.activePerks.length > 0) {
-        const shownPerks = data.activePerks.slice(0, 3);
-        for (const perk of shownPerks) {
-          this.drawLogisticsTicket(ctx, stickerX, sy, stickerW, vp.s(19), '#FEF9C3', 0);
-          ctx.fillStyle = '#854D0E';
-          ctx.font = `bold ${vp.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-          ctx.textAlign = 'center';
-          ResourceManager.drawText(ctx, perk, stickerX + stickerW * 0.5, sy + vp.s(9.8), stickerW - vp.s(8));
-          sy += vp.s(22);
-        }
-      }
-    }
-
     ctx.restore();
   }
 
@@ -1403,22 +1338,36 @@ export class HUDManager {
     const th = vp.s(46);
     const headerH = vp.s(15);
     const noLimit = data.packingTime < 0;
-    const isUrgent = !noLimit && data.packingTime < 6;
+    const isUrgent = !data.inspectMode && !noLimit && data.packingTime < 6;
     this.drawLogisticsTicket(ctx, tx, ty, tw, th, isUrgent ? '#EF4444' : '#FF6B1A', headerH, ty + headerH);
 
     ctx.fillStyle = '#FFFDF5';
     ctx.font = `bold ${vp.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.textAlign = 'left';
-    ResourceManager.drawText(ctx, 'PACKING ORDER · 装车工单', tx + vp.s(8), ty + headerH * 0.5, tw - vp.s(16));
+    ResourceManager.drawText(
+      ctx,
+      data.inspectMode ? 'PRE-TRIP INSPECTION · 行前体检' : 'PACKING ORDER · 装车工单',
+      tx + vp.s(8),
+      ty + headerH * 0.5,
+      tw - vp.s(16)
+    );
 
     ctx.fillStyle = this.ticketInk;
     ctx.font = `bold ${vp.font(13, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, '这单真装不下了', tx + vp.s(8), ty + vp.s(31), tw - vp.s(54));
+    ResourceManager.drawText(
+      ctx,
+      data.inspectMode ? '专属验车报告' : '这单真装不下了',
+      tx + vp.s(8),
+      ty + vp.s(31),
+      data.inspectMode ? tw - vp.s(16) : tw - vp.s(54)
+    );
 
-    ctx.fillStyle = isUrgent ? '#DC2626' : '#B45309';
-    ctx.font = `900 ${vp.font(13, 10)}px sans-serif`;
-    ctx.textAlign = 'right';
-    ResourceManager.drawText(ctx, noLimit ? '∞' : `${data.packingTime.toFixed(1)}s`, tx + tw - vp.s(8), ty + vp.s(31));
+    if (!data.inspectMode) {
+      ctx.fillStyle = isUrgent ? '#DC2626' : '#B45309';
+      ctx.font = `900 ${vp.font(13, 10)}px sans-serif`;
+      ctx.textAlign = 'right';
+      ResourceManager.drawText(ctx, noLimit ? '∞' : `${data.packingTime.toFixed(1)}s`, tx + tw - vp.s(8), ty + vp.s(31));
+    }
 
     // Mid-screen waybill summary strip above waiting tray
     if (data.showSummary === false) {
@@ -4714,6 +4663,11 @@ export class GameCore {
   private packingUnbindStrapRect: { x: number; y: number; w: number; h: number } | null = null;
   private inspectCardsRemaining: number = 0;
   private packingInspectUnlocked: boolean = false;
+  private packingInspectViewActive: boolean = false;
+  private packingInspectDirty: boolean = true;
+  private packingLastInspectedCulpritTags: Record<string, string> = {};
+  private packingInspectScanTimer: number = 0;
+  private readonly packingInspectScanDuration: number = 1.25;
   private packingUnloadPreview: boolean = false;
   private packingUnloadPreviewRect: { x: number; y: number; w: number; h: number } | null = null;
   private packingPlacedRotateRects: { x: number; y: number; w: number; h: number; idx: number }[] = [];
@@ -7782,7 +7736,7 @@ export class GameCore {
     const stageBottom = (mountH > 0 ? mountY : trayPanelY) - vm.s(12);
     const baseY = stageBottom - vm.s(30);
     const stageTop = summaryY + summaryH + vm.s(8);
-    const availH = Math.max(90, baseY - stageTop - vm.s(50));
+    const availH = Math.max(90, baseY - stageTop - vm.s(56));
     const maxUnitW = Math.floor((vm.stageWidth - vm.s(72)) / Math.max(2, this.packing.towerWidth));
     // Fill the bay vertically: a small fixed cell size left a large empty card above the grid.
     const unit = Math.max(
@@ -8220,27 +8174,10 @@ export class GameCore {
       w: vm.s(179),
       h: vm.s(46),
     };
-    const hasRightStickers =
-      this.fragileDurability > 0 ||
-      this.freshTimer > 0 ||
-      this.synergyDashTimer > 0 ||
-      this.runSynergyParcelIds.size > 0 ||
-      this.runFragileShieldCharges > 0 ||
-      this.runTowerHeavyLow ||
-      this.runCantileverCount > 0 ||
-      this.runFanColdChain ||
-      this.runHeavyBulldozer ||
-      this.runTopDownOrderBonus ||
-      this.runSameStopBundleParcelIds.size > 0 ||
-      this.runCushionShieldCharges > 0 ||
-      this.runTwinBalance ||
-      (this.runUrgentTopBonus && this.getActiveLevelConfig().level > 4);
-    const targetW = hasRightStickers
-      ? Math.max(vm.s(190), vm.stageWidth - vm.s(122))
-      : Math.min(vm.stageWidth - vm.s(28), vm.s(300));
+    const targetW = Math.min(vm.stageWidth - vm.s(28), vm.s(300));
     const targetH = vm.s(27);
     const targetRect = {
-      x: hasRightStickers ? vm.stageLeft + vm.s(10) : vm.cx - targetW * 0.5,
+      x: vm.cx - targetW * 0.5,
       y: vm.topPad + vm.s(124),
       w: targetW,
       h: targetH,
@@ -9743,6 +9680,10 @@ export class GameCore {
     this.strapBindAnim = 0;
     this.packingUnbindStrapRect = null;
     this.packingInspectUnlocked = false;
+    this.packingInspectViewActive = false;
+    this.packingInspectDirty = true;
+    this.packingLastInspectedCulpritTags = {};
+    this.packingInspectScanTimer = 0;
     this.packingUnloadPreview = false;
     this.packingUnloadPreviewRect = null;
     this.packingPlacedRotateRects = [];
@@ -9766,49 +9707,394 @@ export class GameCore {
     platform.playSound('tap');
   }
 
-  /** Pre-trip unload inspection: unlocks via spare card or rewarded ad, then toggles preview for this trip. */
+  /** Marks the current packing layout as modified after an inspection, requiring a new inspect card to re-inspect and clearing the modified parcel's culprit marker. */
+  private markPackingInspectionDirty(modifiedParcelId?: string): void {
+    this.packingInspectDirty = true;
+    this.packingInspectUnlocked = false;
+    this.packingInspectViewActive = false;
+    this.packingInspectScanTimer = 0;
+    if (modifiedParcelId && this.packingLastInspectedCulpritTags[modifiedParcelId]) {
+      delete this.packingLastInspectedCulpritTags[modifiedParcelId];
+    }
+  }
+
+  /** Snapshots culprit parcel tags when the 2-pass inspection scan completes and opens the dedicated inspection view. */
+  private finalizeInspectionScanAndEnterView(): void {
+    const levelCfg = this.getActiveLevelConfig();
+    const rigPhys = this.packing.getRigPhysicsBalance(this.getVehicleChassisMass(), undefined, this.strapBound);
+    const analysis = this.packing.getTowerStrategyAnalysis();
+    const terrainCheck = this.evaluatePackingTerrain();
+    const postStopEvo =
+      levelCfg.level >= 5
+        ? this.packing.evaluatePostFirstStopEvolution(
+            this.getVehicleChassisMass(),
+            this.strapBound,
+            !!levelCfg.mechanics.lifoTower
+          )
+        : null;
+    const diag = this.getPackingInspectionDiagnosis(rigPhys, analysis, terrainCheck, postStopEvo);
+    this.packingLastInspectedCulpritTags = { ...diag.culpritTagById };
+    this.packingInspectViewActive = true;
+  }
+
+  /** Pre-trip inspection: runs 2-pass laser scan (consuming 1 card or ad if layout was modified) and opens dedicated Inspection Report View. */
   private triggerInspectAction(): void {
+    if (this.packingInspectScanTimer > 0) return;
+    if (this.packingInspectViewActive) {
+      this.packingInspectViewActive = false;
+      platform.playSound('tap');
+      return;
+    }
     const levelCfg = this.getActiveLevelConfig();
     if (levelCfg.level < 5 || levelCfg.isTutorial) {
       this.packingUnloadPreview = false;
       platform.playSound('tap');
-      this.showNotice('第 5 关起开放「行前验车」：可查首站卸货后是否塌晃');
+      this.showNotice('第 5 关起开放「行前验车」：可激光扫描装车隐患与最佳调整方案');
       return;
     }
-    const evo = this.packing.evaluatePostFirstStopEvolution(
-      this.getVehicleChassisMass(),
-      this.strapBound,
-      !!levelCfg.mechanics.lifoTower
-    );
-    if (!evo) {
+    if (this.packing.placed.length + this.packing.mounts.length === 0) {
       this.packingUnloadPreview = false;
       platform.playSound('tap');
-      this.showNotice(
-        levelCfg.mechanics.lifoTower
-          ? '装上至少 2 个包裹后再点「行前验车」'
-          : '装上至少 2 个不同站点的包裹后再点「行前验车」'
-      );
+      this.showNotice('请先装上至少 1 件包裹，再点击「行前验车」扫描诊断');
       return;
     }
-    if (!this.packingInspectUnlocked) {
-      if (this.inspectCardsRemaining > 0) {
-        this.inspectCardsRemaining--;
-        this.packingInspectUnlocked = true;
-        this.packingUnloadPreview = true;
-        this.saveProgress();
-        this.impulsePackingChassis(evo.afterRig.comX - evo.beforeRig.comX, -0.45);
-        platform.playSound('upgrade');
-        this.showNotice(`✓ 已用1张验车卡开启卸后透视（余${this.inspectCardsRemaining}张）`);
-      } else {
-        this.openInspectRewardedAd();
+    // Detail 1: If already inspected and player hasn't modified any parcel since returning, re-open report for free!
+    if (this.packingInspectUnlocked && !this.packingInspectDirty) {
+      this.packingInspectViewActive = true;
+      platform.playSound('tap');
+      return;
+    }
+    // Otherwise (first inspection or player modified parcels after returning), consume 1 inspect card or watch ad
+    if (this.inspectCardsRemaining > 0) {
+      this.inspectCardsRemaining--;
+      this.packingInspectUnlocked = true;
+      this.packingInspectDirty = false;
+      this.packingInspectViewActive = false;
+      this.packingUnloadPreview = false;
+      this.packingInspectScanTimer = this.packingInspectScanDuration;
+      this.saveProgress();
+      this.triggerBayMicroShake('place', 2.4);
+      platform.playSound('upgrade');
+      platform.vibrateShort();
+      this.showNotice(`🔍 已用1张验车卡启动2轮深度扫描（余${this.inspectCardsRemaining}张）`);
+    } else {
+      this.openInspectRewardedAd();
+    }
+  }
+
+  /** Evaluates the current cargo tower for the dedicated Inspection Report Screen: metrics, culprit tags, and 1-2 large-font suggestions. */
+  private getPackingInspectionDiagnosis(
+    rigPhys: RigPhysicsBalance,
+    analysis: TowerStrategyAnalysis,
+    terrainCheck: ReturnType<GameCore['evaluatePackingTerrain']>,
+    postStopEvo: ReturnType<GameCore['packing']['evaluatePostFirstStopEvolution']> | null
+  ): {
+    severity: 'fatal' | 'warn' | 'safe';
+    badgeText: string;
+    verdictTitle: string;
+    shortProblemTag: string;
+    topVolumeWarn: string;
+    topBalanceWarn: string;
+    fatalProblem: string;
+    suggestion: string;
+    suggestion1: string;
+    suggestion2: string;
+    recommendStrap: boolean;
+    culpritTagById: Record<string, string>;
+  } {
+    const levelCfg = this.getActiveLevelConfig();
+    const showLegacyStopWarn =
+      !levelCfg.mechanics.lifoTower && analysis.buriedStopOrderIds.length > 0 && levelCfg.level >= 5;
+    const culpritTagById: Record<string, string> = {};
+
+    // Tag problem parcels with concise 4-char labels for left-side callouts
+    for (const id of analysis.buriedUrgentIds) {
+      culpritTagById[id] = '急件靠下';
+    }
+    for (const id of analysis.crushedFragileIds) {
+      if (!culpritTagById[id]) culpritTagById[id] = '易碎受压';
+    }
+    let highHeavyItem: PlacedParcel | null = null;
+    for (const item of this.packing.placed) {
+      // Never treat fragile parcels as heavy items (fragile parcels belong on the top layer)
+      const isHeavy =
+        item.parcel.type === 'fan' ||
+        (item.parcel.type !== 'fragile' && (item.parcel.weight ?? 1) >= 1.55);
+      const itemY = item.y ?? 0;
+      const hasLighterBelow = this.packing.placed.some((other) => {
+        if (other.parcel.id === item.parcel.id) return false;
+        const otherIsHeavy =
+          other.parcel.type === 'fan' ||
+          (other.parcel.type !== 'fragile' && (other.parcel.weight ?? 1) >= 1.55);
+        return (other.y ?? 0) + 0.05 < itemY && !otherIsHeavy;
+      });
+      if (isHeavy && itemY >= 1 && hasLighterBelow) {
+        if (!highHeavyItem || itemY > (highHeavyItem.y ?? 0)) {
+          highHeavyItem = item;
+        }
+        if (
+          (rigPhys.handlingTier === 'uncontrollable' || rigPhys.handlingTier === 'unstable' || analysis.topHeavy) &&
+          !culpritTagById[item.parcel.id]
+        ) {
+          culpritTagById[item.parcel.id] = '重件偏高';
+        }
       }
-      return;
+      if (terrainCheck.heightExceeded && itemY + item.parcel.h > terrainCheck.clearanceHeight) {
+        culpritTagById[item.parcel.id] = '超出限高';
+      }
     }
-    this.packingUnloadPreview = !this.packingUnloadPreview;
-    if (this.packingUnloadPreview) {
-      this.impulsePackingChassis(evo.afterRig.comX - evo.beforeRig.comX, -0.45);
+    for (const id of analysis.outerOverhangParcelIds) {
+      if (terrainCheck.alleyWide && !culpritTagById[id]) {
+        culpritTagById[id] = '窄巷易刮';
+      }
     }
-    platform.playSound('tap');
+    if (showLegacyStopWarn) {
+      for (const id of analysis.buriedStopOrderIds) {
+        if (!culpritTagById[id]) culpritTagById[id] = '先送靠下';
+      }
+    }
+    if (postStopEvo && (postStopEvo.severity === 'danger' || postStopEvo.severity === 'warn')) {
+      for (const id of postStopEvo.unsupportedAfterIds) {
+        if (!culpritTagById[id]) culpritTagById[id] = '卸后偏载';
+      }
+    }
+
+    const topVolumeWarn =
+      rigPhys.handlingTier === 'uncontrollable'
+        ? `操控${rigPhys.handlingScore} · 易晃`
+        : rigPhys.cargoMass > 0
+          ? `操控${rigPhys.handlingScore} · ${analysis.stabilityLabel}`
+          : analysis.stabilityLabel;
+
+    let topBalanceWarn = '✓ 配重平稳 · 可安心出车';
+    if (analysis.buriedUrgentIds.length > 0 && analysis.crushedFragileCount > 0) {
+      topBalanceWarn = '易碎受压 · 急件靠下建议调整';
+    } else if (analysis.buriedUrgentIds.length > 0) {
+      const buriedRank = analysis.buriedUrgentOrderRanks[analysis.buriedUrgentIds[0]] ?? 2;
+      topBalanceWarn = `急件排第${buriedRank}送靠下 · 放顶层更稳妥`;
+    } else if (analysis.crushedFragileCount > 0) {
+      topBalanceWarn = `${analysis.crushedFragileCount}件易碎受压 · 放顶层护气囊`;
+    } else if (rigPhys.handlingTier === 'uncontrollable' || rigPhys.handlingTier === 'unstable') {
+      topBalanceWarn = rigPhys.handlingLabel;
+    } else if (terrainCheck.heightExceeded) {
+      topBalanceWarn = `塔高${terrainCheck.towerHeight}>限高${terrainCheck.clearanceHeight}格 · 用车斗/侧挂降高`;
+    } else if (terrainCheck.alleyWide) {
+      topBalanceWarn = '货塔偏宽 · 窄巷建议竖叠/车斗';
+    } else if (showLegacyStopWarn) {
+      topBalanceWarn = `${analysis.buriedStopOrderIds.length}件先送靠下 · 放上层更顺手`;
+    } else if (this.strapBound) {
+      topBalanceWarn = '🪢 已绑带稳塔 · 抗撞-7%速';
+    }
+
+    const shakyNow =
+      rigPhys.handlingTier === 'uncontrollable' ||
+      rigPhys.handlingTier === 'unstable' ||
+      analysis.topHeavy ||
+      (postStopEvo !== null && (postStopEvo.severity === 'danger' || postStopEvo.severity === 'warn'));
+    const recommendStrap = Boolean(levelCfg.mechanics.strap && !this.strapBound && shakyNow);
+    const strapTipLine = recommendStrap
+      ? '② 稳塔建议：若不调整摆位，也可点右上角「防摔绑带」一键锁紧货塔，过弯更平稳。'
+      : this.strapBound
+        ? '② 防摔绑带已生效：货塔抗晃已提升，途中经过急弯或减速带前提前点刹即可。'
+        : analysis.crushedFragileIds.length > 0
+          ? `② 护脆建议：也可把易碎品「${this.packing.placed.find((it) => it.parcel.id === analysis.crushedFragileIds[0])?.parcel.name ?? '易碎件'}」改放到最顶层免受挤压。`
+          : '② 驾驶建议：出车后留意前方路况提示，进弯和过减速带前提前松油点刹。';
+
+    // Prioritized constructive recommendations (only true out-of-gate crashes use 'fatal')
+    if (terrainCheck.heightExceeded) {
+      const s1 = `① 降低塔高：当前塔高${terrainCheck.towerHeight}格超过本关限高杆(${terrainCheck.clearanceHeight}格)，建议把顶层货件移至车斗/侧挂或横放。`;
+      return {
+        severity: 'fatal',
+        badgeText: '限高提醒',
+        verdictTitle: `塔高超出路段限高(${terrainCheck.clearanceHeight}格) · 出门易撞杆`,
+        shortProblemTag: `塔高${terrainCheck.towerHeight}格 > 限高${terrainCheck.clearanceHeight}格`,
+        topVolumeWarn,
+        topBalanceWarn,
+        fatalProblem: `提醒：塔高${terrainCheck.towerHeight}格超过路段限高(${terrainCheck.clearanceHeight}格)，易撞限高杆`,
+        suggestion: '建议：把顶层货件移至车斗/侧挂，或横放降低总高度',
+        suggestion1: s1,
+        suggestion2: strapTipLine,
+        recommendStrap,
+        culpritTagById,
+      };
+    }
+    if (terrainCheck.alleyWide) {
+      const s1 = '① 收窄车宽：本关途经窄巷，两侧外探或侧挂货件容易刮擦巷墙，建议改放车斗或在货架内竖叠。';
+      return {
+        severity: 'fatal',
+        badgeText: '窄巷提醒',
+        verdictTitle: '两侧货件偏宽 · 途经窄巷易刮擦',
+        shortProblemTag: '两侧偏宽 · 窄巷易刮',
+        topVolumeWarn,
+        topBalanceWarn,
+        fatalProblem: '提醒：两侧货件偏宽，驶入本关窄巷容易刮墙掉货',
+        suggestion: '建议：取下侧挂或外探货件，改为货架内竖叠或放入车斗',
+        suggestion1: s1,
+        suggestion2: strapTipLine,
+        recommendStrap,
+        culpritTagById,
+      };
+    }
+    if (analysis.buriedUrgentIds.length > 0) {
+      const urgId = analysis.buriedUrgentIds[0];
+      const urgItem = this.packing.placed.find((it) => it.parcel.id === urgId);
+      const urgName = urgItem?.parcel.name ?? '加急件';
+      const rank = analysis.buriedUrgentOrderRanks[urgId] ?? 2;
+      const s1 = `① 顺位建议：加急件「${urgName}」目前排第${rank}送靠下，移至货塔顶层（第①先送）可避免派送超时。`;
+      const s2 =
+        shakyNow && !this.strapBound
+          ? `② 稳塔建议：当前货塔略晃(操控${rigPhys.handlingScore}分)，也可点击右上角「绑带稳塔」锁紧重心。`
+          : strapTipLine;
+      return {
+        severity: 'warn',
+        badgeText: '配载评估',
+        verdictTitle: `加急件「${urgName}」排第${rank}送 · 放顶层更稳妥`,
+        shortProblemTag: `急件「${urgName}」靠下`,
+        topVolumeWarn,
+        topBalanceWarn,
+        fatalProblem: `建议：急件「${urgName}」排第${rank}顺位靠下，放顶层可优先送达`,
+        suggestion: `建议：将「${urgName}」移至货塔最顶层（第①先送）`,
+        suggestion1: s1,
+        suggestion2: s2,
+        recommendStrap,
+        culpritTagById,
+      };
+    }
+    if (analysis.crushedFragileIds.length > 0) {
+      const fragId = analysis.crushedFragileIds[0];
+      const fragItem = this.packing.placed.find((it) => it.parcel.id === fragId);
+      const fragName = fragItem?.parcel.name ?? '易碎品';
+      const s1 = `① 摆位建议：易碎品「${fragName}」上方压有重物，建议换到货塔最顶层，或用轻软件垫底缓冲。`;
+      return {
+        severity: 'warn',
+        badgeText: '配载评估',
+        verdictTitle: `易碎品「${fragName}」受压 · 放顶层可防颠簸耗损`,
+        shortProblemTag: `易碎「${fragName}」受压`,
+        topVolumeWarn,
+        topBalanceWarn,
+        fatalProblem: `建议：易碎「${fragName}」上方受压，颠簸路段容易损耗气囊`,
+        suggestion: `建议：把「${fragName}」换到货塔最顶层，或贴放轻软件护脆`,
+        suggestion1: s1,
+        suggestion2: strapTipLine,
+        recommendStrap,
+        culpritTagById,
+      };
+    }
+    if (rigPhys.handlingTier === 'uncontrollable' || rigPhys.handlingTier === 'unstable') {
+      const extremeRollRisk = !this.strapBound && Math.abs(rigPhys.comNorm) >= 0.58;
+      if (highHeavyItem) {
+        const hName = highHeavyItem.parcel.name;
+        const s1 = `① 重件下沉：重货「${hName}」位置偏高(操控${rigPhys.handlingScore}分)，建议将其垫到最底层居中压舱。`;
+        return {
+          severity: extremeRollRisk ? 'fatal' : 'warn',
+          badgeText: '配载评估',
+          verdictTitle: `重件「${hName}」位置偏高 · 沉底压舱过弯更稳`,
+          shortProblemTag: `重件「${hName}」偏高`,
+          topVolumeWarn,
+          topBalanceWarn,
+          fatalProblem: `建议：重件「${hName}」位置偏高(操控${rigPhys.handlingScore}分)，沉底更稳`,
+          suggestion: this.strapBound
+            ? `建议：把重件「${hName}」垫到最底层居中压舱`
+            : `建议：把「${hName}」垫到最底层，或点右上角绑紧绑带`,
+          suggestion1: s1,
+          suggestion2: strapTipLine,
+          recommendStrap,
+          culpritTagById,
+        };
+      }
+      if (Math.abs(rigPhys.comX) >= 0.22) {
+        const side = rigPhys.comX < 0 ? '偏左' : '偏右';
+        const opp = rigPhys.comX < 0 ? '右侧' : '左侧';
+        const s1 = `① 左右配平：货塔重心${side}(操控${rigPhys.handlingScore}分)，建议将偏载货件往${opp}或中轴线挪动配平。`;
+        return {
+          severity: extremeRollRisk ? 'fatal' : 'warn',
+          badgeText: '配载评估',
+          verdictTitle: extremeRollRisk
+            ? `重心明显${side} · 出门急弯极易侧倾`
+            : `左右配重略${side} · 居中摆匀手感更佳`,
+          shortProblemTag: `重心${side}`,
+          topVolumeWarn,
+          topBalanceWarn,
+          fatalProblem: `建议：重心${side}(操控${rigPhys.handlingScore}分)，往${opp}挪动配平更稳`,
+          suggestion: this.strapBound
+            ? `建议：把偏载货件往${opp}/中轴挪动配平`
+            : `建议：往${opp}补配重摆匀，或点右上角绑紧绑带`,
+          suggestion1: s1,
+          suggestion2: strapTipLine,
+          recommendStrap,
+          culpritTagById,
+        };
+      }
+      const s1 = `① 重心优化：当前货塔较高(操控${rigPhys.handlingScore}分)，重件沉底、轻件放顶或配合绑带可提升过弯稳定性。`;
+      return {
+        severity: 'warn',
+        badgeText: '配载评估',
+        verdictTitle: '高塔满载收益高 · 建议使用绑带或提前减速过弯',
+        shortProblemTag: `高塔配载 · 操控${rigPhys.handlingScore}分`,
+        topVolumeWarn,
+        topBalanceWarn,
+        fatalProblem: `提示：高塔重心偏高(操控${rigPhys.handlingScore}分)，过弯建议提前减速`,
+        suggestion: this.strapBound
+          ? '建议：将大件重货垫在底层、轻小件放顶层'
+          : '建议：重件沉底、轻件放顶，或点右上角绑紧防摔绑带',
+        suggestion1: s1,
+        suggestion2: strapTipLine,
+        recommendStrap,
+        culpritTagById,
+      };
+    }
+    if (postStopEvo && (postStopEvo.severity === 'danger' || postStopEvo.severity === 'warn')) {
+      const s1 = `① 卸后平衡提示：第1站卸下顶层货件后将出现「${postStopEvo.summary}」，将后送的重件居中垫底会更稳。`;
+      return {
+        severity: 'warn',
+        badgeText: '配载评估',
+        verdictTitle: '首站卸货后重心略偏 · 后送重件建议居中垫底',
+        shortProblemTag: `首站卸后 · ${postStopEvo.summary}`,
+        topVolumeWarn,
+        topBalanceWarn,
+        fatalProblem: `提示：首站卸货后${postStopEvo.summary}，居中垫底更稳`,
+        suggestion: '建议：将后送的重件居中垫底，或提前系上防摔绑带',
+        suggestion1: s1,
+        suggestion2: strapTipLine,
+        recommendStrap,
+        culpritTagById,
+      };
+    }
+    if (showLegacyStopWarn) {
+      const stopItem = this.packing.placed.find((it) => it.parcel.id === analysis.buriedStopOrderIds[0]);
+      const sName = stopItem?.parcel.name ?? '先送件';
+      const s1 = `① 顺位建议：先送件「${sName}」靠下，按送达先后把先送的包裹挪到上层可避免中途掏底。`;
+      return {
+        severity: 'warn',
+        badgeText: '配载评估',
+        verdictTitle: `先送件「${sName}」靠下 · 挪至上层取件更顺`,
+        shortProblemTag: `先送件「${sName}」靠下`,
+        topVolumeWarn,
+        topBalanceWarn,
+        fatalProblem: `提示：先送件「${sName}」靠下，放上层更顺手`,
+        suggestion: '建议：按送达先后把先送的包裹挪到上层',
+        suggestion1: s1,
+        suggestion2: strapTipLine,
+        recommendStrap,
+        culpritTagById,
+      };
+    }
+    return {
+      severity: 'safe',
+      badgeText: '配载优良',
+      verdictTitle: '配重均衡且顺位合理 · 可安心发车派送',
+      shortProblemTag: `操控${rigPhys.handlingScore}分 · 俱佳`,
+      topVolumeWarn,
+      topBalanceWarn,
+      fatalProblem: `✓ 配载优良：重心稳健(操控${rigPhys.handlingScore}分)，急件与易碎排布合理！`,
+      suggestion: '建议：当前装车方案很理想，可直接点击「直接出发！」',
+      suggestion1: `① 配重与顺位俱佳：底盘重心平稳(操控${rigPhys.handlingScore}分)，重件压底、急件与易碎排布合理，无需拆改。`,
+      suggestion2: this.strapBound
+        ? '② 防摔绑带已就绪：全车处于最佳状态，可直接点击右下方「直接出发！」开始派送。'
+        : '② 出车提示：当前货塔十分稳固，可直接点击右下方「直接出发！」安心发车。',
+      recommendStrap: false,
+      culpritTagById,
+    };
   }
 
   /** True when the stacked cargo in Packing is visibly shaking/unstable and needs a bungee strap. */
@@ -9920,16 +10206,14 @@ export class GameCore {
   private grantInspectAdReward(): void {
     this.inspectCardsRemaining += 1;
     this.packingInspectUnlocked = true;
+    this.packingInspectDirty = false;
+    this.packingInspectViewActive = false;
+    this.packingUnloadPreview = false;
+    this.packingInspectScanTimer = this.packingInspectScanDuration;
     this.saveProgress();
     platform.playSound('upgrade');
-    platform.playSound('seal');
     platform.vibrateShort();
-    const evo = this.packing.evaluatePostFirstStopEvolution(this.getVehicleChassisMass(), this.strapBound);
-    if (evo && this.state === 'PACKING') {
-      this.packingUnloadPreview = true;
-      this.impulsePackingChassis(evo.afterRig.comX - evo.beforeRig.comX, -0.45);
-    }
-    this.showNotice(`✓ 已开启本趟行前验车！（另赠1张备用卡，共${this.inspectCardsRemaining}张）`);
+    this.showNotice(`🔍 已开启本趟2轮深度扫描！（另赠1张备用卡，共${this.inspectCardsRemaining}张）`);
   }
 
   private grantStrapAdReward(source: 'packing' | 'driving'): void {
@@ -12726,6 +13010,15 @@ export class GameCore {
       this.packingPopups[i].y -= dt * 26;
       if (this.packingPopups[i].timer <= 0) {
         this.packingPopups.splice(i, 1);
+      }
+    }
+    if (this.packingInspectScanTimer > 0) {
+      const prevScan = this.packingInspectScanTimer;
+      this.packingInspectScanTimer = Math.max(0, this.packingInspectScanTimer - dt);
+      if (prevScan > 0 && this.packingInspectScanTimer === 0) {
+        this.finalizeInspectionScanAndEnterView();
+        platform.playSound('seal');
+        platform.vibrateShort();
       }
     }
 
@@ -18587,10 +18880,12 @@ export class GameCore {
   private removePlacedParcelFromRack(idx: number): boolean {
     const item = this.packing.placed[idx];
     if (!item) return false;
+    const remId = item.parcel.id;
     const remX = item.x ?? 0;
     const remMass = getParcelMassProfile(item.parcel).mass;
     this.packing.removeTower(idx);
     this.packingUnloadPreview = false;
+    this.markPackingInspectionDirty(remId);
     this.impulsePackingChassis(-remX * 0.75, -remMass * 0.65);
     this.triggerBayMicroShake('place', 2.8);
     platform.playSound('remove');
@@ -18599,6 +18894,10 @@ export class GameCore {
 
   private handlePackingStart(x: number, y: number): void {
     this.packingPointerHandled = false;
+    // Block direct rack/tray dragging while in dedicated Inspection View or during laser scan
+    if (this.packingInspectViewActive || this.packingInspectScanTimer > 0) {
+      return;
+    }
     const vm = this.getViewportMetrics();
 
     // 1. Floating inline "↻ 旋转" pills for rotatable rack parcels (checked before parcel bodies)
@@ -18663,7 +18962,7 @@ export class GameCore {
       return;
     }
     const pk = this.getPackingLayout();
-    // Top-left back button
+    // Top-left back button (in Inspection View -> returns to Packing; in Packing -> returns to Lobby)
     if (
       isClick &&
       x >= pk.backRect.x - pk.s(2) &&
@@ -18671,6 +18970,11 @@ export class GameCore {
       y >= pk.backRect.y - pk.s(2) &&
       y <= pk.backRect.y + pk.backRect.h + pk.s(4)
     ) {
+      if (this.packingInspectViewActive) {
+        this.packingInspectViewActive = false;
+        platform.playSound('tap');
+        return;
+      }
       this.state = 'LOBBY';
       platform.playSound('tap');
       return;
@@ -18691,7 +18995,7 @@ export class GameCore {
       }
     }
 
-    // Top-right strap button ("绑带"): locked on Lv.1-3, first unlocked at Lv.4
+    // Top-right strap button ("绑带"): locked on Lv.1-3, always visible & clickable from Lv.4+
     if (
       isClick &&
       x >= pk.strapRect.x - pk.s(2) &&
@@ -18700,25 +19004,16 @@ export class GameCore {
       y <= pk.strapRect.y + pk.strapRect.h + pk.s(2)
     ) {
       const lvCfg = this.getActiveLevelConfig();
-      const clickRig = this.packing.getRigPhysicsBalance(this.getVehicleChassisMass(), undefined, this.strapBound);
-      const clickAnalysis = this.packing.getTowerStrategyAnalysis();
-      const shaky = this.isPackingShakyForStrap(clickRig, clickAnalysis);
       if (!lvCfg.mechanics.strap) {
         this.showNotice('前 3 关暂未开放绑带，第 4 关首次解锁「防摔绑带」');
         platform.playSound('tap');
         return;
       }
-      const canClickTopStrap =
-        this.strapBound ||
-        this.strapsRemaining > 0 ||
-        shaky;
-      if (canClickTopStrap) {
-        this.toggleStrap();
-        return;
-      }
+      this.toggleStrap();
+      return;
     }
 
-    // Bottom-left persistent "行前验车" IAA / toggle CTA
+    // Bottom-left persistent "行前验车" / "◀ 返回调整" CTA
     if (
       isClick &&
       x >= pk.inspectRect.x - pk.s(2) &&
@@ -18730,7 +19025,7 @@ export class GameCore {
       return;
     }
 
-    // Bottom Depart CTA ("出发派送！")
+    // Bottom Depart CTA ("出发派送！" / "直接出发！")
     if (
       isClick &&
       x >= pk.departRect.x - pk.s(2) &&
@@ -18738,7 +19033,13 @@ export class GameCore {
       y >= pk.departRect.y - pk.s(4) &&
       y <= pk.departRect.y + pk.departRect.h + pk.s(4)
     ) {
+      this.packingInspectViewActive = false;
       this.startDriving();
+      return;
+    }
+
+    // While in dedicated Inspection View or scanning, ignore parcel tray / mount slot / rack edits
+    if (this.packingInspectViewActive || this.packingInspectScanTimer > 0) {
       return;
     }
 
@@ -18763,6 +19064,7 @@ export class GameCore {
         const remMass = getParcelMassProfile(existing.parcel).mass;
         this.packing.unmount(slot.id);
         this.packingUnloadPreview = false;
+        this.markPackingInspectionDirty(existing.parcel.id);
         this.impulsePackingChassis(-mountLateralArm(slot.id, slot.kind), -remMass * 0.65);
         this.triggerBayMicroShake('place', 2.8);
         platform.playSound('tap');
@@ -18780,56 +19082,22 @@ export class GameCore {
         return;
       }
       const prevStrat = this.packing.getTowerStrategyAnalysis();
-      const prevRig = this.packing.getRigPhysicsBalance(this.getVehicleChassisMass(), undefined, this.strapBound);
       if (this.packing.mountParcel(trayIdx, slot.id, slot.kind)) {
         this.packingUnloadPreview = false;
+        this.markPackingInspectionDirty(parcel.id);
         const placedMass = getParcelMassProfile(parcel).mass;
         this.impulsePackingChassis(mountLateralArm(slot.id, slot.kind), placedMass);
         this.triggerBayMicroShake('place', 3.4);
         platform.playSound('tape');
         const nextStrat = this.packing.getTowerStrategyAnalysis();
-        const nextRig = this.packing.getRigPhysicsBalance(this.getVehicleChassisMass(), undefined, this.strapBound);
         const popX = r.x + r.w * 0.5;
         const popY = r.y - pk.s(14);
-        if (nextRig.handlingTier === 'uncontrollable') {
-          platform.vibrateShort();
-          this.spawnPackingPopup(
-            `⚠ 底盘倾斜${Math.abs(nextRig.chassisTiltDeg).toFixed(1)}°！操控极难请对侧配重`,
-            popX,
-            popY,
-            '#DC2626',
-            2.0
-          );
-        } else if (
-          nextRig.handlingTier === 'unstable' &&
-          prevRig.handlingTier !== 'unstable' &&
-          prevRig.handlingTier !== 'uncontrollable'
-        ) {
-          platform.vibrateShort();
-          this.spawnPackingPopup(
-            `⚠ 配重不均·底盘${nextRig.chassisTiltDeg < 0 ? '左' : '右'}倾，转向难度上升`,
-            popX,
-            popY,
-            '#EA580C',
-            1.85
-          );
-        } else if (
-          Math.abs(prevRig.chassisTiltRad) >= 0.04 &&
-          Math.abs(nextRig.chassisTiltRad) < Math.abs(prevRig.chassisTiltRad) - 0.022
-        ) {
-          this.spawnPackingPopup('✓ 配重回正！底盘稳多了', popX, popY, '#15803D', 1.65);
-        } else if (nextStrat.twinBalance && !prevStrat.twinBalance) {
+        if (nextStrat.twinBalance && !prevStrat.twinBalance) {
           this.spawnPackingPopup('⚖ 对称配平激活！过弯稳度大涨', popX, popY, '#15803D', 1.75);
         } else if (nextStrat.fanColdChain && !prevStrat.fanColdChain) {
           this.spawnPackingPopup('❄️ 风冷保鲜激活！生鲜保鲜×2', popX, popY, '#0284C7', 1.75);
         } else if (nextStrat.heavyBulldozer && !prevStrat.heavyBulldozer) {
           this.spawnPackingPopup('🚜 车斗压舱！重装压路激活', popX, popY, '#D97706', 1.75);
-        } else if (
-          (slot.kind === 'side_left' || slot.kind === 'side_right') &&
-          this.getActiveLevelConfig().terrain?.kinds.includes('narrow_alley')
-        ) {
-          platform.vibrateShort();
-          this.spawnPackingPopup('本关有窄巷！侧挂会刮墙', popX, popY, '#DC2626', 1.9);
         } else if (
           slot.kind === 'bed' &&
           this.getActiveLevelConfig().terrain
@@ -18859,6 +19127,7 @@ export class GameCore {
           const rawX = (x - centerX) / unit;
           if (this.packing.movePlacedParcel(pIdx, rawX)) {
             this.packingUnloadPreview = false;
+            this.markPackingInspectionDirty(item.parcel.id);
             const movedItem = this.packing.placed[this.packing.selectedPlacedIndex ?? pIdx];
             if (movedItem) {
               this.parcelPlaceAnims.set(movedItem.parcel.id, 0.16);
@@ -18916,6 +19185,7 @@ export class GameCore {
     const prevTerrain = this.evaluatePackingTerrain();
     if (this.packing.rotatePlacedParcel(placedIdx)) {
       this.packingUnloadPreview = false;
+      this.markPackingInspectionDirty(target.parcel.id);
       const rotated = this.packing.placed[this.packing.selectedPlacedIndex ?? placedIdx];
       platform.playSound('rotate');
       if (rotated) {
@@ -22649,7 +22919,7 @@ export class GameCore {
     ResourceManager.drawText(
       ctx,
       isInspect
-        ? '行前透视仪 · 看视频解锁卸货验车'
+        ? '行前激光验车 · 看视频解锁隐患诊断'
         : isRescue
           ? isRevive
             ? '紧急复活 · 看视频续时+15s重开对门'
@@ -22677,8 +22947,8 @@ export class GameCore {
       ctx,
       isInspect
         ? ready
-          ? '✓ 奖励已就绪 · 解锁本趟验车 + 备用卡×1'
-          : '开启①站卸货演变透视（另赠1张备用卡）'
+          ? '✓ 奖励已就绪 · 激光验车诊断 + 备用卡×1'
+          : '扫描重心失控、急件压底与易碎受压（另赠1张备用卡）'
         : isRescue
           ? ready
             ? isRevive
@@ -22701,8 +22971,8 @@ export class GameCore {
       ctx,
       isInspect
         ? ready
-          ? '点击立即查看①站卸后重心塌晃，可反复微调'
-          : `提前预演①站卸完会不会塌晃侧翻 · 剩余 ${secs}s`
+          ? '点击立即激光扫描货塔，定位最致命问题与建议方案'
+          : `精准揪出当前最致命的翻车/超时隐患 · 剩余 ${secs}s`
         : isRescue
           ? ready
             ? isRevive
@@ -22763,7 +23033,7 @@ export class GameCore {
     ResourceManager.drawText(
       ctx,
       isInspect
-        ? '看一次视频即可透视①站卸后塌晃，另赠1张备用验车卡'
+        ? '看一次视频即可解锁本趟激光验车诊断，另赠1张备用验车卡'
         : isRescue
           ? '本趟限救急1次 · 看完立即满血修货稳车并加时'
           : '每日免费赠送 2 条绑带 · 用完后随时看广告补充',
@@ -26008,6 +26278,7 @@ export class GameCore {
     }
     if (result.fits) {
       this.packingUnloadPreview = false;
+      this.markPackingInspectionDirty(parcel.id);
       platform.playSound('pack');
       if (autoRotatedPlaced) {
         platform.playSound('rotate');
@@ -26030,10 +26301,10 @@ export class GameCore {
       const afterRig = this.packing.getRigPhysicsBalance(this.getVehicleChassisMass(), undefined, this.strapBound);
       const terrainCheck = this.evaluatePackingTerrain();
       const suggestStrap = this.isPackingShakyForStrap(afterRig, afterAnalysis);
-      if (afterAnalysis.crushedFragileCount > prevAnalysis.crushedFragileCount) {
+      if (this.packingInspectUnlocked && afterAnalysis.crushedFragileCount > prevAnalysis.crushedFragileCount) {
         platform.vibrateShort();
         this.spawnPackingPopup('⚠ 压到易碎件！建议放顶层', px, py, '#DC2626', 1.8);
-      } else if (afterRig.handlingTier === 'uncontrollable') {
+      } else if (this.packingInspectUnlocked && afterRig.handlingTier === 'uncontrollable') {
         platform.vibrateShort();
         this.spawnPackingPopup(
           suggestStrap ? '⚠ 货塔易晃易翻！可用防摔绑带稳塔' : `⚠ ${afterRig.handlingAdvice}`,
@@ -26042,7 +26313,7 @@ export class GameCore {
           '#DC2626',
           2.0
         );
-      } else if (afterRig.handlingTier === 'unstable') {
+      } else if (this.packingInspectUnlocked && afterRig.handlingTier === 'unstable') {
         platform.vibrateShort();
         this.spawnPackingPopup(
           suggestStrap ? '⚠ 货塔偏晃！点防摔绑带可稳重心' : `⚠ ${afterRig.handlingAdvice}`,
@@ -26051,7 +26322,7 @@ export class GameCore {
           '#EA580C',
           1.9
         );
-      } else if (terrainCheck.heightExceeded) {
+      } else if (this.packingInspectUnlocked && terrainCheck.heightExceeded) {
         platform.vibrateShort();
         this.spawnPackingPopup(
           `🚧 超过路段限高${terrainCheck.clearanceHeight}格！用车斗/侧挂降高`,
@@ -26060,16 +26331,16 @@ export class GameCore {
           '#DC2626',
           1.9
         );
-      } else if (terrainCheck.alleyWide && (parcel.w >= 3 || result.supportQuality === 'cantilever')) {
+      } else if (this.packingInspectUnlocked && terrainCheck.alleyWide && (parcel.w >= 3 || result.supportQuality === 'cantilever')) {
         platform.vibrateShort();
         this.spawnPackingPopup('🧱 偏宽！窄巷会刮墙，建议竖放', px, py, '#D97706', 1.85);
-      } else if (afterAnalysis.buriedUrgentIds.length > prevAnalysis.buriedUrgentIds.length) {
+      } else if (this.packingInspectUnlocked && afterAnalysis.buriedUrgentIds.length > prevAnalysis.buriedUrgentIds.length) {
         platform.vibrateShort();
         this.spawnPackingPopup('⏰ 急件被压底层！放顶层防超时', px, py, '#DC2626', 1.85);
-      } else if (!this.getActiveLevelConfig().mechanics.lifoTower && afterAnalysis.buriedStopOrderIds.length > prevAnalysis.buriedStopOrderIds.length) {
+      } else if (this.packingInspectUnlocked && !this.getActiveLevelConfig().mechanics.lifoTower && afterAnalysis.buriedStopOrderIds.length > prevAnalysis.buriedStopOrderIds.length) {
         this.spawnPackingPopup('📦 早站被压底！送货掏底会晃塔', px, py, '#D97706', 1.75);
-      } else if (this.getActiveLevelConfig().level >= 3 && afterAnalysis.topHeavy && !prevAnalysis.topHeavy) {
-        this.spawnPackingPopup('⚠️ 头重脚轻！重件放底更稳', px, py, '#D97706', 1.7);
+      } else if (this.packingInspectUnlocked && this.getActiveLevelConfig().level >= 3 && afterAnalysis.topHeavy && !prevAnalysis.topHeavy) {
+        this.spawnPackingPopup('⚠ 头重脚轻！重件放底更稳', px, py, '#D97706', 1.7);
       } else if (afterAnalysis.sameStopBundlePairs > prevAnalysis.sameStopBundlePairs) {
         this.spawnPackingPopup('🔗 同站联单！打包防晃·小费加赏', px, py, '#7C3AED', 1.8);
       } else if (afterAnalysis.cushionShieldCharges > prevAnalysis.cushionShieldCharges) {
@@ -26541,37 +26812,52 @@ export class GameCore {
             !!levelCfg.mechanics.lifoTower
           )
         : null;
-    if (this.packingUnloadPreview && (!postStopEvo || !this.packingInspectUnlocked)) {
+    if (this.packingUnloadPreview) {
       this.packingUnloadPreview = false;
     }
-    const unloadPreviewActive = this.packingUnloadPreview && this.packingInspectUnlocked && !!postStopEvo;
-    const anyPreviewActive = unloadPreviewActive;
-    const displayRig = unloadPreviewActive ? postStopEvo!.afterRig : rigPhys;
-    const showStrapGuide = this.isPackingShakyForStrap(rigPhys, analysis);
+    const unloadPreviewActive = false;
+    const anyPreviewActive = false;
+    const displayRig = rigPhys;
+    const inspectScanActive = this.packingInspectUnlocked && this.packingInspectScanTimer > 0;
+    const inspectViewActive =
+      this.packingInspectViewActive && this.packingInspectUnlocked && this.packingInspectScanTimer <= 0;
+    const inspectReportReady = inspectViewActive;
+    const terrainCheck = this.evaluatePackingTerrain();
+    const inspectDiag =
+      this.packingInspectUnlocked || Object.keys(this.packingLastInspectedCulpritTags).length > 0
+        ? this.getPackingInspectionDiagnosis(rigPhys, analysis, terrainCheck, postStopEvo)
+        : null;
+    const rawStrapGuide = this.isPackingShakyForStrap(rigPhys, analysis);
+    // Only show the animated strap guide on the Lv.4 strap tutorial in normal packing view (never in Inspection View)
+    const showStrapGuide = rawStrapGuide && levelCfg.level === 4 && !inspectViewActive;
 
     ResourceManager.drawBackButton(ctx, pk.backRect.x, pk.backRect.y, pk.backRect.w);
     const strapLockedEarly = !levelCfg.mechanics.strap;
-    const showStrapButton =
-      strapLockedEarly ||
-      (levelCfg.mechanics.strap && (this.strapBound || this.strapsRemaining > 0 || showStrapGuide));
+    const showStrapButton = true;
     if (showStrapButton) {
       const strapLabel = strapLockedEarly
         ? '🔒 4关绑带'
         : this.strapBound
-          ? `绑带稳塔×${this.strapsRemaining}`
-          : showStrapGuide
-            ? this.strapsRemaining > 0
-              ? `绑带稳塔×${this.strapsRemaining}`
-              : '▶ 领绑带稳塔'
-            : `防摔绑带×${this.strapsRemaining}`;
+          ? this.strapsRemaining > 0
+            ? `🪢 已绑稳塔×${this.strapsRemaining}`
+            : '🪢 已绑稳塔'
+          : this.strapsRemaining > 0
+            ? `🪢 绑带稳塔×${this.strapsRemaining}`
+            : '▶ 领绑带稳塔';
       const sr = pk.strapRect;
       if (showStrapGuide && !strapLockedEarly) {
         const glow = platform.getReducedMotion() ? 0.75 : 0.45 + 0.55 * Math.sin(this.visualTime * 6.5);
         ctx.save();
         ctx.strokeStyle = `rgba(250, 204, 21, ${0.45 + 0.5 * glow})`;
-        ctx.lineWidth = pk.lw(3.2);
+        ctx.lineWidth = pk.lw(2.6);
         ctx.beginPath();
-        ctx.roundRect(sr.x - pk.s(2.5), sr.y - pk.s(2.5), sr.w + pk.s(5), sr.h + pk.s(5), pk.s(15));
+        ctx.roundRect(
+          sr.x - pk.s(2.5),
+          sr.y - pk.s(2.5),
+          sr.w + pk.s(5),
+          sr.h + pk.s(5),
+          (sr.h + pk.s(5)) * 0.5
+        );
         ctx.stroke();
         ctx.restore();
       }
@@ -26582,13 +26868,13 @@ export class GameCore {
         sr.w,
         sr.h,
         strapLabel,
-        strapLockedEarly ? 'gray' : this.strapBound ? 'green' : showStrapGuide ? 'gold' : 'cream',
+        strapLockedEarly ? 'gray' : this.strapBound ? 'green' : 'gold',
         pk.font(10.2, 8.2),
         false
       );
     }
 
-    // Top ticket + timer only; the tower has its own summary strip.
+    // Top ticket + timer (displays "专属验车报告" with matching ticket frame when in Inspection View)
     this.hudManager.renderPackingHUD(ctx, {
       packingTime: this.challengeMode ? this.packingTime : -1,
       freeCells: Math.max(0, limit - towerH),
@@ -26600,20 +26886,29 @@ export class GameCore {
       showSummary: false,
       width: w,
       topPad,
+      inspectMode: inspectViewActive,
     });
 
     // Tutorial hint is deferred until after the bay so it stays on top.
-    const packingTip = this.getTutorialHint();
+    const packingTip = inspectViewActive ? null : this.getTutorialHint();
 
-    // Tower summary strip with strategy & stability feedback
-    const balColor =
-      analysis.stabilityTier === 'danger'
+    // Tower summary strip:
+    // - In normal packing: clean neutral summary (no red warnings)
+    // - In dedicated inspection view: 3 large-font Core Inspection Metric Cards (操控稳定度 / 左右过弯离心 / 顺位与路况)
+    const balColor = !inspectReportReady
+      ? this.strapBound
+        ? '#15803D'
+        : '#B07A45'
+      : analysis.stabilityTier === 'danger'
         ? '#DC2626'
         : analysis.stabilityTier === 'caution'
           ? '#D97706'
           : '#15803D';
-    const effectiveBalColor =
-      rigPhys.handlingTier === 'uncontrollable'
+    const effectiveBalColor = !inspectReportReady
+      ? this.strapBound
+        ? '#15803D'
+        : '#B07A45'
+      : rigPhys.handlingTier === 'uncontrollable'
         ? '#DC2626'
         : rigPhys.handlingTier === 'unstable'
           ? '#EA580C'
@@ -26621,78 +26916,7 @@ export class GameCore {
             ? '#15803D'
             : balColor;
     const smr = pk.summaryRect;
-    spriteManager.drawCelPanel(ctx, smr.x, smr.y, smr.w, smr.h, pk.s(12), '#FFFDF5', '#EADBC0', pk.lw(2.2));
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = INK;
-    ctx.font = `bold ${pk.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const mountCount = stats.mountCount ?? 0;
-    const mountTxt = mountCount > 0 ? `+挂${mountCount}` : '';
-    const towerTxt = `容积 ${stats.usedVolumeUnits ?? 0}/${stats.rackVolumeUnits ?? 0}格${mountTxt} · `;
-    const row1Y = smr.y + pk.s(11);
-    ResourceManager.drawText(ctx, towerTxt, smr.x + pk.s(10), row1Y);
-    const tw = ctx.measureText(towerTxt).width;
-    ctx.fillStyle = effectiveBalColor;
-    ctx.font = `bold ${pk.font(10, 8.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const statusReadout = levelCfg.isTutorial
-      ? rigPhys.handlingTier === 'uncontrollable'
-        ? '货塔偏晃!'
-        : analysis.stabilityLabel
-      : rigPhys.handlingTier === 'uncontrollable'
-        ? `操控${rigPhys.handlingScore} · 易失控!`
-        : rigPhys.cargoMass > 0
-          ? `操控${rigPhys.handlingScore} · ${analysis.stabilityLabel}`
-          : analysis.stabilityLabel;
-    ResourceManager.drawText(
-      ctx,
-      statusReadout,
-      smr.x + pk.s(10) + tw,
-      row1Y,
-      smr.w * 0.44
-    );
-    ctx.fillStyle = '#15803D';
-    ctx.textAlign = 'right';
-    ctx.font = `bold ${pk.font(11, 9.5)}px sans-serif`;
-    ResourceManager.drawText(ctx, `预估 ¥${stats.totalEstimate}`, smr.x + smr.w - pk.s(10), row1Y);
 
-    // Summary Balance Instrument ("平衡仪")
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#7C4A21';
-    ctx.font = `bold ${pk.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const meterLabel = '平衡仪';
-    const meterLabelX = smr.x + pk.s(10);
-    const barY = smr.y + pk.s(21);
-    const barH = pk.s(7);
-    ResourceManager.drawText(ctx, meterLabel, meterLabelX, barY + barH * 0.5);
-    const meterLabelW = ctx.measureText(meterLabel).width + pk.s(5);
-    const barX = meterLabelX + meterLabelW;
-    const barW = Math.min(pk.s(98), smr.w * 0.28);
-    ctx.fillStyle = 'rgba(74, 44, 24, 0.14)';
-    ctx.beginPath();
-    ctx.roundRect(barX, barY, barW, barH, barH * 0.5);
-    ctx.fill();
-    // Safe center green zone (|comNorm| <= 0.34)
-    ctx.fillStyle = 'rgba(22, 163, 74, 0.24)';
-    ctx.fillRect(barX + barW * 0.33, barY, barW * 0.34, barH);
-    ctx.fillStyle = balColor;
-    ctx.beginPath();
-    ctx.roundRect(barX + barW / 2 - 1, barY, 2, barH, 1);
-    ctx.fill();
-    const markerX = barX + barW / 2 + Math.max(-1, Math.min(1, comNorm)) * (barW / 2 - pk.s(5));
-    ctx.fillStyle = balColor;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = pk.lw(1.3);
-    ctx.beginPath();
-    ctx.arc(markerX, barY + barH * 0.5, pk.s(4.5), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Right side of balance bar: buried urgent alert / fragile alert / live self-planned route perks
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    ctx.font = `bold ${pk.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const terrainCheck = this.evaluatePackingTerrain();
     const lifoPreview = [...this.packing.placed].sort((a, b2) => {
       const ta = (a.y ?? 0) + a.parcel.h;
       const tb = (b2.y ?? 0) + b2.parcel.h;
@@ -26726,363 +26950,463 @@ export class GameCore {
         ? lifoPreview.slice(0, 2).findIndex((it) => isHeavyParcel(it.parcel))
         : -1;
     const hasEarlyHeavyUnload = earlyHeavyIdx >= 0;
-    const showLegacyStopWarn = !levelCfg.mechanics.lifoTower && analysis.buriedStopOrderIds.length > 0 && levelCfg.level >= 5;
 
-    if (analysis.buriedUrgentIds.length > 0 && analysis.crushedFragileCount > 0) {
-      ctx.fillStyle = '#DC2626';
-      ResourceManager.drawText(
-        ctx,
-        `⚠️ 易碎被压 · ⏰ 急件压底易超时!`,
-        smr.x + smr.w - pk.s(10),
-        barY + barH * 0.5,
-        smr.w - barW - pk.s(26)
-      );
-    } else if (analysis.buriedUrgentIds.length > 0) {
-      const buriedRank = analysis.buriedUrgentOrderRanks[analysis.buriedUrgentIds[0]] ?? 2;
-      ctx.fillStyle = '#DC2626';
-      ResourceManager.drawText(
-        ctx,
-        `⏰ 急件排第${buriedRank}单压底！放顶层防超时`,
-        smr.x + smr.w - pk.s(10),
-        barY + barH * 0.5,
-        smr.w - barW - pk.s(26)
-      );
-    } else if (analysis.crushedFragileCount > 0) {
-      ctx.fillStyle = '#DC2626';
-      ResourceManager.drawText(
-        ctx,
-        `⚠️ ${analysis.crushedFragileCount}件易碎被压！放顶层护气囊`,
-        smr.x + smr.w - pk.s(10),
-        barY + barH * 0.5,
-        smr.w - barW - pk.s(26)
-      );
-    } else if (rigPhys.handlingTier === 'uncontrollable') {
-      ctx.fillStyle = '#DC2626';
-      ResourceManager.drawText(
-        ctx,
-        `⚠ ${rigPhys.handlingLabel}`,
-        smr.x + smr.w - pk.s(10),
-        barY + barH * 0.5,
-        smr.w - barW - pk.s(26)
-      );
-    } else if (rigPhys.handlingTier === 'unstable') {
-      ctx.fillStyle = '#EA580C';
-      ResourceManager.drawText(
-        ctx,
-        `⚠ ${rigPhys.handlingLabel}`,
-        smr.x + smr.w - pk.s(10),
-        barY + barH * 0.5,
-        smr.w - barW - pk.s(26)
-      );
-    } else if (terrainCheck.heightExceeded) {
-      ctx.fillStyle = '#DC2626';
-      ResourceManager.drawText(
-        ctx,
-        `🚧 塔高${terrainCheck.towerHeight}>限高${terrainCheck.clearanceHeight}格！用车斗/侧挂降高`,
-        smr.x + smr.w - pk.s(10),
-        barY + barH * 0.5,
-        smr.w - barW - pk.s(26)
-      );
-    } else if (terrainCheck.alleyWide) {
-      const wideWhy =
-        terrainCheck.alleyReason === 'side'
-          ? '侧挂'
-          : terrainCheck.alleyReason === 'long'
-            ? '横长件'
-            : terrainCheck.alleyReason === 'overhang'
-              ? '外探半格'
-              : '悬挑';
-      ctx.fillStyle = '#DC2626';
-      ResourceManager.drawText(
-        ctx,
-        `🧱 ${wideWhy}偏宽！窄巷会刮墙，改竖叠/车斗`,
-        smr.x + smr.w - pk.s(10),
-        barY + barH * 0.5,
-        smr.w - barW - pk.s(26)
-      );
-    } else if (showLegacyStopWarn) {
-      ctx.fillStyle = '#D97706';
-      ResourceManager.drawText(
-        ctx,
-        `📦 ${analysis.buriedStopOrderIds.length}件早站压底！放顶层顺手揭顶`,
-        smr.x + smr.w - pk.s(10),
-        barY + barH * 0.5,
-        smr.w - barW - pk.s(26)
-      );
-    } else if (this.strapBound) {
-      ctx.fillStyle = '#15803D';
-      ResourceManager.drawText(
-        ctx,
-        '🪢 已绑带稳塔 · 抗撞-7%速',
-        smr.x + smr.w - pk.s(10),
-        barY + barH * 0.5,
-        smr.w - barW - pk.s(26)
-      );
-    } else if (this.packing.placed.length + this.packing.mounts.length > 0) {
-      ctx.fillStyle = '#15803D';
-      ResourceManager.drawText(
-        ctx,
-        '✓ 配重平稳 · 可安心出车',
-        smr.x + smr.w - pk.s(10),
-        barY + barH * 0.5,
-        smr.w - barW - pk.s(26)
-      );
-    } else {
-      ctx.fillStyle = '#92400E';
-      ResourceManager.drawText(
-        ctx,
-        '点击下方货件装车 · 塔顶件先送',
-        smr.x + smr.w - pk.s(10),
-        barY + barH * 0.5,
-        smr.w - barW - pk.s(26)
-      );
-    }
+    if (inspectViewActive && inspectDiag) {
+      // ---------- DEDICATED INSPECTION VIEW TOP: 3 Core Metrics Dashboard (Warm & Breathable Palette) ----------
+      spriteManager.drawCelPanel(ctx, smr.x, smr.y, smr.w, smr.h, pk.s(12), '#FFFDF5', '#D9B98C', pk.lw(2.2));
+      const padX = pk.s(6);
+      const gap = pk.s(5);
+      const cardW = (smr.w - padX * 2 - gap * 2) / 3;
+      const cardY = smr.y + pk.s(4.5);
+      const cardH = smr.h - pk.s(9);
 
-    // Row 3 of Summary Ticket: Read-only LIFO Delivery Order Preview Strip (自订出车路线实时映射)
-    {
-      const seqX = smr.x + pk.s(8);
-      const seqY = smr.y + pk.s(32);
-      const seqW = smr.w - pk.s(16);
-      const seqH = pk.s(16.5);
-      const hasBuriedUrgent = analysis.buriedUrgentIds.length > 0;
-      const hasBuriedStop = showLegacyStopWarn;
-      const warnPulse = platform.getReducedMotion() ? 0.9 : 0.65 + 0.35 * Math.sin(this.visualTime * 7);
+      const liveDeg = Math.round(((this.packingChassisTilt * 180) / Math.PI) * 10) / 10;
+      const absDeg = Math.abs(liveDeg);
+      const tiltTxt =
+        absDeg < 0.6 ? '底盘水平 0°' : `${liveDeg < 0 ? '左倾' : '右倾'} ${absDeg.toFixed(1)}°`;
 
-      const showRouteCombo = synergyStage >= 1 && previewConsecutiveCombos > 0;
+      // Metric 1: 操控稳定度
+      const m1State: 'danger' | 'warn' | 'safe' =
+        rigPhys.handlingTier === 'uncontrollable'
+          ? 'danger'
+          : rigPhys.handlingTier === 'unstable'
+            ? 'warn'
+            : 'safe';
+      const m1Val = `操控 ${rigPhys.handlingScore}分`;
+      const m1Sub =
+        m1State === 'danger'
+          ? `重心偏高 · ${tiltTxt}`
+          : m1State === 'warn'
+            ? `高塔微晃 · ${tiltTxt}`
+            : this.strapBound
+              ? '绑带锁稳 · 极佳'
+              : `重心稳固 · ${tiltTxt}`;
+
+      // Metric 2: 左右过弯离心
+      const maxTurn = Math.max(rigPhys.leftTurnLoad, rigPhys.rightTurnLoad);
+      const m2State: 'danger' | 'warn' | 'safe' =
+        maxTurn >= 0.88 ? 'danger' : maxTurn >= 0.56 ? 'warn' : 'safe';
+      const lTag = rigPhys.leftTurnLoad >= 0.88 ? '偏大' : rigPhys.leftTurnLoad >= 0.56 ? '微晃' : '平稳';
+      const rTag = rigPhys.rightTurnLoad >= 0.88 ? '偏大' : rigPhys.rightTurnLoad >= 0.56 ? '微晃' : '平稳';
+      const m2Val = `左:${lTag} · 右:${rTag}`;
+      const m2Sub =
+        m2State === 'danger'
+          ? rigPhys.leftTurnLoad >= rigPhys.rightTurnLoad
+            ? '左转急弯需提前减速'
+            : '右转急弯需提前减速'
+          : m2State === 'warn'
+            ? '过弯建议适度收油'
+            : '左右配平过弯稳';
+
+      // Metric 3: 顺位与路况
+      const hasOrderHazard =
+        analysis.buriedUrgentIds.length > 0 ||
+        analysis.crushedFragileIds.length > 0 ||
+        terrainCheck.heightExceeded ||
+        terrainCheck.alleyWide;
+      const hasPostStopHazard =
+        Boolean(postStopEvo) &&
+        (postStopEvo?.severity === 'danger' || postStopEvo?.severity === 'warn');
+      const m3State: 'danger' | 'warn' | 'safe' =
+        terrainCheck.heightExceeded || terrainCheck.alleyWide
+          ? 'danger'
+          : analysis.buriedUrgentIds.length > 0 ||
+              analysis.crushedFragileIds.length > 0 ||
+              hasPostStopHazard
+            ? 'warn'
+            : 'safe';
+      const m3Val = terrainCheck.heightExceeded
+        ? `超限高 ${terrainCheck.towerHeight}/${terrainCheck.clearanceHeight}格`
+        : terrainCheck.alleyWide
+          ? '车宽偏大易刮巷'
+          : analysis.buriedUrgentIds.length > 0
+            ? `急件靠下×${analysis.buriedUrgentIds.length}`
+            : analysis.crushedFragileIds.length > 0
+              ? `易碎受压×${analysis.crushedFragileIds.length}`
+              : hasPostStopHazard
+                ? '首站卸后略偏'
+                : '顺位路况优良';
+      const m3Sub = hasOrderHazard
+        ? '见下方左侧虚线标注'
+        : hasPostStopHazard
+          ? '首单卸后重心略移'
+          : `容积 ${stats.usedVolumeUnits ?? 0}/${stats.rackVolumeUnits ?? 0}格 · 合理`;
+
+      const metrics: {
+        title: string;
+        val: string;
+        sub: string;
+        state: 'danger' | 'warn' | 'safe';
+      }[] = [
+        { title: '① 操控稳定度', val: m1Val, sub: m1Sub, state: m1State },
+        { title: '② 左右过弯离心', val: m2Val, sub: m2Sub, state: m2State },
+        { title: '③ 顺位与路况', val: m3Val, sub: m3Sub, state: m3State },
+      ];
+
       ctx.save();
-      ctx.fillStyle = hasBuriedUrgent
-        ? `rgba(254, 226, 226, ${0.85 + 0.15 * warnPulse})`
-        : hasBuriedStop
-          ? 'rgba(254, 243, 199, 0.92)'
-          : showRouteCombo
-            ? 'rgba(243, 232, 255, 0.92)'
-            : 'rgba(239, 246, 255, 0.92)';
-      ctx.strokeStyle = hasBuriedUrgent
-        ? '#DC2626'
-        : hasBuriedStop
-          ? '#D97706'
-          : showRouteCombo
-            ? '#A855F7'
-            : '#93C5FD';
-      ctx.lineWidth = pk.lw(hasBuriedUrgent ? 1.5 : 1.1);
-      ctx.beginPath();
-      ctx.roundRect(seqX, seqY, seqW, seqH, pk.s(5));
-      ctx.fill();
-      ctx.stroke();
+      metrics.forEach((m, idx) => {
+        const cxCard = smr.x + padX + idx * (cardW + gap);
+        const bg =
+          m.state === 'danger'
+            ? '#FFF7ED'
+            : m.state === 'warn'
+              ? '#FFFDF5'
+              : '#F0FDF4';
+        const border =
+          m.state === 'danger'
+            ? '#EA580C'
+            : m.state === 'warn'
+              ? '#D9B98C'
+              : '#86EFAC';
+        const headerBg =
+          m.state === 'danger'
+            ? '#C2410C'
+            : m.state === 'warn'
+              ? '#9A5B25'
+              : '#15803D';
+        const valCol =
+          m.state === 'danger'
+            ? '#C2410C'
+            : m.state === 'warn'
+              ? '#92400E'
+              : '#166534';
 
+        ctx.fillStyle = bg;
+        ctx.strokeStyle = border;
+        ctx.lineWidth = pk.lw(1.5);
+        ctx.beginPath();
+        ctx.roundRect(cxCard, cardY, cardW, cardH, pk.s(8));
+        ctx.fill();
+        ctx.stroke();
+
+        const bandH = pk.s(14.5);
+        ctx.fillStyle = headerBg;
+        ctx.beginPath();
+        ctx.roundRect(cxCard + pk.s(1), cardY + pk.s(1), cardW - pk.s(2), bandH, [pk.s(7), pk.s(7), 0, 0]);
+        ctx.fill();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `900 ${pk.font(8.2, 7.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(ctx, m.title, cxCard + cardW * 0.5, cardY + pk.s(1) + bandH * 0.52, cardW - pk.s(6));
+
+        const midY = cardY + bandH + (cardH - bandH) * 0.36;
+        ctx.fillStyle = valCol;
+        ctx.font = `900 ${pk.font(10.8, 9.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, m.val, cxCard + cardW * 0.5, midY, cardW - pk.s(6));
+
+        const subY = cardY + bandH + (cardH - bandH) * 0.76;
+        ctx.fillStyle = m.state === 'danger' ? '#9A3412' : m.state === 'warn' ? '#7C4A21' : '#15803D';
+        ctx.font = `bold ${pk.font(7.8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ResourceManager.drawText(ctx, m.sub, cxCard + cardW * 0.5, subY, cardW - pk.s(6));
+      });
+      ctx.restore();
+    } else {
+      // ---------- NORMAL CLEAN PACKING SUMMARY STRIP (Zero Red Warnings) ----------
+      spriteManager.drawCelPanel(ctx, smr.x, smr.y, smr.w, smr.h, pk.s(12), '#FFFDF5', '#EADBC0', pk.lw(2.2));
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.font = `bold ${pk.font(8.1, 7.1)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      if (lifoPreview.length === 0) {
-        ctx.fillStyle = '#1E40AF';
-        ResourceManager.drawText(
-          ctx,
-          synergyStage >= 1
-            ? '🚚 自订出车路线：后装先送（塔顶第1顺位先送，同收件人相邻触发连送）'
-            : '🚚 出车路线：后装先送（叠在最上面的包裹第 1 站先送）',
-          seqX + pk.s(6),
-          seqY + seqH * 0.52,
-          seqW - pk.s(12)
-        );
-      } else {
-        const glyphs = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧'];
-        const chain = lifoPreview
-          .slice(0, 4)
-          .map((it, idx) => {
-            const p = it.parcel;
-            const g = glyphs[idx] ?? `${idx + 1}.`;
-            const isBuried = analysis.buriedUrgentIds.includes(p.id);
-            const urgIcon = p.urgency === 'express' ? '⚡' : p.urgency === 'priority' ? '★' : p.type === 'fresh' ? '❄️' : '';
-            const isComboNode = synergyStage >= 1 && previewComboIdx.has(idx);
-            const routeTag = isBuried
-              ? '[压底!]'
-              : idx === earlyHeavyIdx
-                ? isComboNode
-                  ? '🔗(先卸)'
-                  : '(先卸减负)'
-                : isComboNode
-                  ? '🔗'
-                  : '';
-            return `${g}${urgIcon}${p.name}${routeTag}`;
-          })
-          .join(' → ');
-        const moreSuffix = lifoPreview.length > 4 ? ` …共${lifoPreview.length}件` : '';
-        const prefix = hasBuriedUrgent
-          ? '⚠️ 急件压底：'
-          : hasBuriedStop
-            ? '📦 早站压底：'
-            : '🚚 出车路线：';
-        ctx.fillStyle = hasBuriedUrgent
-          ? '#B91C1C'
-          : hasBuriedStop
-            ? '#B45309'
-            : showRouteCombo
-              ? '#6B21A8'
-              : '#1E3A8A';
-        ResourceManager.drawText(
-          ctx,
-          `${prefix}${chain}${moreSuffix}`,
-          seqX + pk.s(6),
-          seqY + seqH * 0.52,
-          seqW - pk.s(12)
-        );
-      }
-      ctx.restore();
-    }
+      ctx.fillStyle = INK;
+      ctx.font = `bold ${pk.font(10.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const mountCount = stats.mountCount ?? 0;
+      const mountTxt = mountCount > 0 ? `+挂${mountCount}` : '';
+      const towerTxt = `容积 ${stats.usedVolumeUnits ?? 0}/${stats.rackVolumeUnits ?? 0}格${mountTxt}`;
+      const row1Y = smr.y + pk.s(11);
+      ResourceManager.drawText(ctx, towerTxt, smr.x + pk.s(10), row1Y);
+      ctx.fillStyle = '#15803D';
+      ctx.textAlign = 'right';
+      ctx.font = `bold ${pk.font(11, 9.5)}px sans-serif`;
+      ResourceManager.drawText(ctx, `预估 ¥${stats.totalEstimate}`, smr.x + smr.w - pk.s(10), row1Y);
 
-    // Row 4 of Summary Ticket: Always-visible Active Synergy Summary Strip (only unlocked from Lv.9+ to keep Lv.1-8 clean)
-    if (synergyStage >= 1) {
-      const synX = smr.x + pk.s(8);
-      const synY = smr.y + pk.s(51.5);
-      const synW = smr.w - pk.s(16);
-      const synH = pk.s(16.5);
-      const activeTags: { text: string; bg: string; fg: string }[] = [];
-      if (analysis.sameStopBundlePairs > 0) {
-        activeTags.push({
-          text: `🔗同站联单×${analysis.sameStopBundlePairs}`,
-          bg: '#7C3AED',
-          fg: '#FFFFFF',
-        });
-      } else if (previewConsecutiveCombos > 0) {
-        activeTags.push({
-          text: `🔗顺路连送×${previewConsecutiveCombos}`,
-          bg: '#6D28D9',
-          fg: '#FFFFFF',
-        });
-      }
-      if (analysis.fanColdChain) {
-        activeTags.push({ text: '❄️风冷保鲜', bg: '#0284C7', fg: '#FFFFFF' });
-      }
-      if (analysis.cushionFragile) {
-        activeTags.push({
-          text: `🛡缓冲护脆×${analysis.cushionShieldCharges}`,
-          bg: '#0D9488',
-          fg: '#FFFFFF',
-        });
-      }
-      if (analysis.twinBalance) {
-        activeTags.push({ text: '⚖对称配平', bg: '#15803D', fg: '#FFFFFF' });
-      }
-      if (analysis.heavyBulldozer) {
-        activeTags.push({ text: '🚜重装压路', bg: '#B45309', fg: '#FFFFFF' });
-      }
-      if (analysis.synergyPairs > 0) {
-        activeTags.push({
-          text: `⚡同色氮气×${analysis.synergyPairs}`,
-          bg: '#D97706',
-          fg: '#FFFFFF',
-        });
-      }
-      if (analysis.protectedFragileCount > 0 && !analysis.cushionFragile) {
-        activeTags.push({ text: '🛡顶层护脆', bg: '#0F766E', fg: '#FFFFFF' });
-      }
-      if (analysis.urgentTopBonus && levelCfg.level > 4) {
-        activeTags.push({ text: '🚀急件+3s', bg: '#DC2626', fg: '#FFFFFF' });
-      }
-      if (hasEarlyHeavyUnload) {
-        activeTags.push({ text: '🪶先卸重货', bg: '#0369A1', fg: '#FFFFFF' });
-      }
-      if (analysis.cantileverCount > 0) {
-        activeTags.push({ text: '外探×1.5', bg: '#EA580C', fg: '#FFFFFF' });
-      }
-      if (analysis.heavyLowBonus && activeTags.length < 4) {
-        activeTags.push({ text: '重锚稳盘', bg: '#475569', fg: '#FFFFFF' });
-      }
-
-      ctx.save();
-      const hasBundle = analysis.sameStopBundlePairs > 0 || previewConsecutiveCombos > 0;
-      ctx.fillStyle =
-        activeTags.length > 0
-          ? hasBundle
-            ? 'rgba(245, 243, 255, 0.94)'
-            : 'rgba(236, 253, 245, 0.94)'
-          : 'rgba(255, 251, 235, 0.9)';
-      ctx.strokeStyle =
-        activeTags.length > 0
-          ? hasBundle
-            ? '#A855F7'
-            : '#34D399'
-          : '#E8D5B7';
-      ctx.lineWidth = pk.lw(activeTags.length > 0 ? 1.2 : 1.0);
+      // Summary Balance Instrument ("平衡仪")
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#7C4A21';
+      ctx.font = `bold ${pk.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const meterLabel = '平衡仪';
+      const meterLabelX = smr.x + pk.s(10);
+      const barY = smr.y + pk.s(21);
+      const barH = pk.s(7);
+      ResourceManager.drawText(ctx, meterLabel, meterLabelX, barY + barH * 0.5);
+      const meterLabelW = ctx.measureText(meterLabel).width + pk.s(5);
+      const barX = meterLabelX + meterLabelW;
+      const barW = Math.min(pk.s(98), smr.w * 0.28);
+      ctx.fillStyle = 'rgba(74, 44, 24, 0.14)';
       ctx.beginPath();
-      ctx.roundRect(synX, synY, synW, synH, pk.s(5));
+      ctx.roundRect(barX, barY, barW, barH, barH * 0.5);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(22, 163, 74, 0.24)';
+      ctx.fillRect(barX + barW * 0.33, barY, barW * 0.34, barH);
+      ctx.fillStyle = balColor;
+      ctx.beginPath();
+      ctx.roundRect(barX + barW / 2 - 1, barY, 2, barH, 1);
+      ctx.fill();
+      const markerX = barX + barW / 2 + Math.max(-1, Math.min(1, comNorm)) * (barW / 2 - pk.s(5));
+      ctx.fillStyle = balColor;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = pk.lw(1.3);
+      ctx.beginPath();
+      ctx.arc(markerX, barY + barH * 0.5, pk.s(4.5), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
+      // Right side of balance bar: clean status during normal packing
+      ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      if (activeTags.length === 0) {
-        ctx.textAlign = 'left';
-        ctx.fillStyle = '#92400E';
-        ctx.font = `bold ${pk.font(7.8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        const stageHint =
-          synergyStage === 1
-            ? '✨ 货品联动：同收件人贴靠=联单+¥ · 同色贴靠=氮气'
-            : synergyStage === 2
-              ? '✨ 货品联动：同站贴靠=联单 · 电扇贴生鲜=风冷 · 软垫垫易碎=缓冲'
-              : '✨ 货品联动：同站联单 · 风冷保鲜 · 缓冲护脆 · 对称配平 · 重装压路';
+      ctx.font = `bold ${pk.font(9, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      if (inspectScanActive) {
+        const scanPct = Math.min(
+          100,
+          Math.max(1, Math.round((1 - this.packingInspectScanTimer / this.packingInspectScanDuration) * 100))
+        );
+        const roundNo = scanPct < 50 ? 1 : 2;
+        ctx.fillStyle = '#6D28D9';
         ResourceManager.drawText(
           ctx,
-          stageHint,
-          synX + pk.s(6),
-          synY + synH * 0.52,
-          synW - pk.s(12)
+          `📡 第${roundNo}/2轮激光扫描中 (${scanPct}%)...`,
+          smr.x + smr.w - pk.s(10),
+          barY + barH * 0.5,
+          smr.w - barW - pk.s(26)
         );
-      } else {
-        const lbl = '联动生效';
-        ctx.textAlign = 'left';
-        ctx.fillStyle = hasBundle ? '#6B21A8' : '#065F46';
-        ctx.font = `900 ${pk.font(7.8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, lbl, synX + pk.s(6), synY + synH * 0.52);
-        let curX = synX + pk.s(6) + ctx.measureText(lbl).width + pk.s(5);
-        const maxRight = synX + synW - pk.s(4);
-        const pillH = synH - pk.s(4);
-        const pillY = synY + pk.s(2);
-        const pillFontPx = pk.font(7.4, 6.5);
-        const pillGap = pk.s(4);
-        ctx.font = `bold ${pillFontPx}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        const measured = activeTags.map((tag) => {
-          const stripped = tag.text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/gu, '');
-          const hasIcon = stripped.length < tag.text.length;
-          const textW = ctx.measureText(stripped).width + (hasIcon ? pillFontPx * 1.05 : 0);
-          return { ...tag, pillW: textW + pk.s(9) };
-        });
+      } else if (this.strapBound) {
+        ctx.fillStyle = '#15803D';
+        ResourceManager.drawText(
+          ctx,
+          '🪢 已绑带稳塔 · 抗撞-7%速',
+          smr.x + smr.w - pk.s(10),
+          barY + barH * 0.5,
+          smr.w - barW - pk.s(26)
+        );
+      } else if (this.packing.placed.length + this.packing.mounts.length === 0) {
+        ctx.fillStyle = '#92400E';
+        ResourceManager.drawText(
+          ctx,
+          '点击下方货件装车 · 塔顶件先送',
+          smr.x + smr.w - pk.s(10),
+          barY + barH * 0.5,
+          smr.w - barW - pk.s(26)
+        );
+      }
 
-        let shownCount = 0;
-        for (let i = 0; i < measured.length; i++) {
-          const tag = measured[i];
-          const remainingAfter = measured.length - 1 - i;
-          const moreBadgeReserve =
-            remainingAfter > 0
-              ? ctx.measureText(`+${remainingAfter}`).width + pk.s(8) + pillGap
-              : 0;
-          if (curX + tag.pillW + moreBadgeReserve > maxRight) break;
-          ctx.fillStyle = tag.bg;
-          ctx.beginPath();
-          ctx.roundRect(curX, pillY, tag.pillW, pillH, pk.s(4));
-          ctx.fill();
-          ctx.fillStyle = tag.fg;
-          ctx.textAlign = 'center';
-          ResourceManager.drawText(ctx, tag.text, curX + tag.pillW * 0.5, pillY + pillH * 0.53, tag.pillW - pk.s(3));
-          curX += tag.pillW + pillGap;
-          shownCount++;
+      // Row 3 of Summary Ticket: Read-only LIFO Delivery Order Preview Strip (clean blue/purple, no red warnings)
+      {
+        const seqX = smr.x + pk.s(8);
+        const seqY = smr.y + pk.s(32);
+        const seqW = smr.w - pk.s(16);
+        const seqH = pk.s(16.5);
+        const showRouteCombo = synergyStage >= 1 && previewConsecutiveCombos > 0;
+        ctx.save();
+        ctx.fillStyle = showRouteCombo ? 'rgba(243, 232, 255, 0.92)' : 'rgba(239, 246, 255, 0.92)';
+        ctx.strokeStyle = showRouteCombo ? '#A855F7' : '#93C5FD';
+        ctx.lineWidth = pk.lw(1.1);
+        ctx.beginPath();
+        ctx.roundRect(seqX, seqY, seqW, seqH, pk.s(5));
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.font = `bold ${pk.font(8.1, 7.1)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        if (lifoPreview.length === 0) {
+          ctx.fillStyle = '#1E40AF';
+          ResourceManager.drawText(
+            ctx,
+            synergyStage >= 1
+              ? '🚚 自订出车路线：后装先送（塔顶第1顺位先送，同收件人相邻触发连送）'
+              : '🚚 出车路线：后装先送（叠在最上面的包裹第 1 站先送）',
+            seqX + pk.s(6),
+            seqY + seqH * 0.52,
+            seqW - pk.s(12)
+          );
+        } else {
+          const glyphs = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧'];
+          const chain = lifoPreview
+            .slice(0, 4)
+            .map((it, idx) => {
+              const p = it.parcel;
+              const g = glyphs[idx] ?? `${idx + 1}.`;
+              const urgIcon =
+                p.urgency === 'express' ? '⚡' : p.urgency === 'priority' ? '★' : p.type === 'fresh' ? '❄️' : '';
+              const isComboNode = synergyStage >= 1 && previewComboIdx.has(idx);
+              const routeTag =
+                idx === earlyHeavyIdx
+                  ? isComboNode
+                    ? '🔗(先卸)'
+                    : '(先卸减负)'
+                  : isComboNode
+                    ? '🔗'
+                    : '';
+              return `${g}${urgIcon}${p.name}${routeTag}`;
+            })
+            .join(' → ');
+          const moreSuffix = lifoPreview.length > 4 ? ` …共${lifoPreview.length}件` : '';
+          ctx.fillStyle = showRouteCombo ? '#6B21A8' : '#1E3A8A';
+          ResourceManager.drawText(
+            ctx,
+            `🚚 出车路线：${chain}${moreSuffix}`,
+            seqX + pk.s(6),
+            seqY + seqH * 0.52,
+            seqW - pk.s(12)
+          );
+        }
+        ctx.restore();
+      }
+
+      // Row 4 of Summary Ticket: Always-visible Active Synergy Summary Strip (only unlocked from Lv.9+)
+      if (synergyStage >= 1) {
+        const synX = smr.x + pk.s(8);
+        const synY = smr.y + pk.s(51.5);
+        const synW = smr.w - pk.s(16);
+        const synH = pk.s(16.5);
+        const activeTags: { text: string; bg: string; fg: string }[] = [];
+        if (analysis.sameStopBundlePairs > 0) {
+          activeTags.push({
+            text: `🔗同站联单×${analysis.sameStopBundlePairs}`,
+            bg: '#7C3AED',
+            fg: '#FFFFFF',
+          });
+        } else if (previewConsecutiveCombos > 0) {
+          activeTags.push({
+            text: `🔗顺路连送×${previewConsecutiveCombos}`,
+            bg: '#6D28D9',
+            fg: '#FFFFFF',
+          });
+        }
+        if (analysis.fanColdChain) {
+          activeTags.push({ text: '❄️风冷保鲜', bg: '#0284C7', fg: '#FFFFFF' });
+        }
+        if (analysis.cushionFragile) {
+          activeTags.push({
+            text: `🛡缓冲护脆×${analysis.cushionShieldCharges}`,
+            bg: '#0D9488',
+            fg: '#FFFFFF',
+          });
+        }
+        if (analysis.twinBalance) {
+          activeTags.push({ text: '⚖对称配平', bg: '#15803D', fg: '#FFFFFF' });
+        }
+        if (analysis.heavyBulldozer) {
+          activeTags.push({ text: '🚜重装压路', bg: '#B45309', fg: '#FFFFFF' });
+        }
+        if (analysis.synergyPairs > 0) {
+          activeTags.push({
+            text: `⚡同色氮气×${analysis.synergyPairs}`,
+            bg: '#D97706',
+            fg: '#FFFFFF',
+          });
+        }
+        if (analysis.protectedFragileCount > 0 && !analysis.cushionFragile) {
+          activeTags.push({ text: '🛡顶层护脆', bg: '#0F766E', fg: '#FFFFFF' });
+        }
+        if (analysis.urgentTopBonus && levelCfg.level > 4) {
+          activeTags.push({ text: '🚀急件+3s', bg: '#DC2626', fg: '#FFFFFF' });
+        }
+        if (hasEarlyHeavyUnload) {
+          activeTags.push({ text: '🪶先卸重货', bg: '#0369A1', fg: '#FFFFFF' });
+        }
+        if (analysis.cantileverCount > 0) {
+          activeTags.push({ text: '外探×1.5', bg: '#EA580C', fg: '#FFFFFF' });
+        }
+        if (analysis.heavyLowBonus && activeTags.length < 4) {
+          activeTags.push({ text: '重锚稳盘', bg: '#475569', fg: '#FFFFFF' });
         }
 
-        const hiddenCount = measured.length - shownCount;
-        if (hiddenCount > 0) {
-          const moreTxt = `+${hiddenCount}`;
-          const moreW = Math.min(maxRight - curX, ctx.measureText(moreTxt).width + pk.s(8));
-          if (moreW >= pk.s(14)) {
-            ctx.fillStyle = hasBundle ? '#5B21B6' : '#047857';
+        ctx.save();
+        const hasBundle = analysis.sameStopBundlePairs > 0 || previewConsecutiveCombos > 0;
+        ctx.fillStyle =
+          activeTags.length > 0
+            ? hasBundle
+              ? 'rgba(245, 243, 255, 0.94)'
+              : 'rgba(236, 253, 245, 0.94)'
+            : 'rgba(255, 251, 235, 0.9)';
+        ctx.strokeStyle =
+          activeTags.length > 0
+            ? hasBundle
+              ? '#A855F7'
+              : '#34D399'
+            : '#E8D5B7';
+        ctx.lineWidth = pk.lw(activeTags.length > 0 ? 1.2 : 1.0);
+        ctx.beginPath();
+        ctx.roundRect(synX, synY, synW, synH, pk.s(5));
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textBaseline = 'middle';
+        if (activeTags.length === 0) {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#92400E';
+          ctx.font = `bold ${pk.font(7.8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          const stageHint =
+            synergyStage === 1
+              ? '✨ 货品联动：同收件人贴靠=联单+¥ · 同色贴靠=氮气'
+              : synergyStage === 2
+                ? '✨ 货品联动：同站贴靠=联单 · 电扇贴生鲜=风冷 · 软垫垫易碎=缓冲'
+                : '✨ 货品联动：同站联单 · 风冷保鲜 · 缓冲护脆 · 对称配平 · 重装压路';
+          ResourceManager.drawText(
+            ctx,
+            stageHint,
+            synX + pk.s(6),
+            synY + synH * 0.52,
+            synW - pk.s(12)
+          );
+        } else {
+          const lbl = '联动生效';
+          ctx.textAlign = 'left';
+          ctx.fillStyle = hasBundle ? '#6B21A8' : '#065F46';
+          ctx.font = `900 ${pk.font(7.8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ResourceManager.drawText(ctx, lbl, synX + pk.s(6), synY + synH * 0.52);
+          let curX = synX + pk.s(6) + ctx.measureText(lbl).width + pk.s(5);
+          const maxRight = synX + synW - pk.s(4);
+          const pillH = synH - pk.s(4);
+          const pillY = synY + pk.s(2);
+          const pillFontPx = pk.font(7.4, 6.5);
+          const pillGap = pk.s(4);
+          ctx.font = `bold ${pillFontPx}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          const measured = activeTags.map((tag) => {
+            const stripped = tag.text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/gu, '');
+            const hasIcon = stripped.length < tag.text.length;
+            const textW = ctx.measureText(stripped).width + (hasIcon ? pillFontPx * 1.05 : 0);
+            return { ...tag, pillW: textW + pk.s(9) };
+          });
+
+          let shownCount = 0;
+          for (let i = 0; i < measured.length; i++) {
+            const tag = measured[i];
+            const remainingAfter = measured.length - 1 - i;
+            const moreBadgeReserve =
+              remainingAfter > 0
+                ? ctx.measureText(`+${remainingAfter}`).width + pk.s(8) + pillGap
+                : 0;
+            if (curX + tag.pillW + moreBadgeReserve > maxRight) break;
+            ctx.fillStyle = tag.bg;
             ctx.beginPath();
-            ctx.roundRect(curX, pillY, moreW, pillH, pk.s(4));
+            ctx.roundRect(curX, pillY, tag.pillW, pillH, pk.s(4));
             ctx.fill();
-            ctx.fillStyle = '#FFFFFF';
+            ctx.fillStyle = tag.fg;
             ctx.textAlign = 'center';
-            ResourceManager.drawText(ctx, moreTxt, curX + moreW * 0.5, pillY + pillH * 0.53, moreW - pk.s(2));
+            ResourceManager.drawText(ctx, tag.text, curX + tag.pillW * 0.5, pillY + pillH * 0.53, tag.pillW - pk.s(3));
+            curX += tag.pillW + pillGap;
+            shownCount++;
+          }
+
+          const hiddenCount = measured.length - shownCount;
+          if (hiddenCount > 0) {
+            const moreTxt = `+${hiddenCount}`;
+            const moreW = Math.min(maxRight - curX, ctx.measureText(moreTxt).width + pk.s(8));
+            if (moreW >= pk.s(14)) {
+              ctx.fillStyle = hasBundle ? '#5B21B6' : '#047857';
+              ctx.beginPath();
+              ctx.roundRect(curX, pillY, moreW, pillH, pk.s(4));
+              ctx.fill();
+              ctx.fillStyle = '#FFFFFF';
+              ctx.textAlign = 'center';
+              ResourceManager.drawText(ctx, moreTxt, curX + moreW * 0.5, pillY + pillH * 0.53, moreW - pk.s(2));
+            }
           }
         }
+        ctx.restore();
       }
-      ctx.restore();
     }
 
     // ---------- LOADING BAY (0.2s micro-shake entrance & tactile click feedback) ----------
@@ -27119,33 +27443,21 @@ export class GameCore {
     if (bayScale !== 1) ctx.scale(bayScale, bayScale);
     ctx.translate(-bayPivotX, -bayPivotY);
 
-    // Dedicated card that separates the cargo stage from the moving street backdrop.
-    const handlingPulse = platform.getReducedMotion() ? 0.85 : 0.6 + 0.4 * Math.sin(this.visualTime * 6.5);
-    const bayBorderCol =
-      rigPhys.handlingTier === 'uncontrollable'
-        ? `rgba(220, 38, 38, ${0.55 + 0.45 * handlingPulse})`
-        : rigPhys.handlingTier === 'unstable'
-          ? '#EA580C'
-          : '#D9B98C';
+    // Dedicated card that separates the cargo stage from the moving street backdrop (warm cream & tan border, never harsh red).
+    const bayBorderCol = '#D9B98C';
     ctx.save();
     ctx.fillStyle = 'rgba(40, 22, 10, 0.20)';
     ctx.beginPath();
     ctx.roundRect(bayX + pk.s(2), bayY + pk.s(4), bayW, bayH, bayR);
     ctx.fill();
-    ctx.fillStyle =
-      rigPhys.handlingTier === 'uncontrollable'
-        ? 'rgba(255, 245, 245, 0.97)'
-        : 'rgba(255, 249, 235, 0.96)';
+    ctx.fillStyle = 'rgba(255, 249, 235, 0.96)';
     ctx.strokeStyle = bayBorderCol;
-    ctx.lineWidth = pk.lw(rigPhys.handlingTier === 'uncontrollable' ? 3 : 2.4);
+    ctx.lineWidth = pk.lw(2.4);
     ctx.beginPath();
     ctx.roundRect(bayX, bayY, bayW, bayH, bayR);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle =
-      rigPhys.handlingTier === 'uncontrollable'
-        ? 'rgba(220, 38, 38, 0.22)'
-        : 'rgba(146, 64, 14, 0.14)';
+    ctx.strokeStyle = 'rgba(146, 64, 14, 0.14)';
     ctx.lineWidth = pk.lw(1.2);
     ctx.setLineDash([pk.s(5), pk.s(5)]);
     ctx.beginPath();
@@ -27166,18 +27478,24 @@ export class GameCore {
     ctx.textAlign = 'left';
     ctx.fillStyle = '#7C4A21';
     ctx.font = `900 ${pk.font(12, 10)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ResourceManager.drawText(ctx, '装载台', bayX + pk.s(12), bayY + pk.s(13));
+    ResourceManager.drawText(ctx, inspectViewActive ? '货塔透视' : '装载台', bayX + pk.s(12), bayY + pk.s(13));
     ctx.fillStyle = '#B07A45';
     ctx.font = `bold ${pk.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const inspectCulpritTotal = inspectDiag ? Object.keys(inspectDiag.culpritTagById).length : 0;
     ResourceManager.drawText(
       ctx,
-      `${this.packing.towerWidth}宽×${limit}高 · 半格对齐`,
-      bayX + pk.s(56),
+      inspectViewActive
+        ? inspectCulpritTotal > 0
+          ? `左侧虚线标注 ${inspectCulpritTotal} 处建议 · 点左下返回调整`
+          : '各层配重与顺位均合理 · 可直接出发'
+        : `${this.packing.towerWidth}宽×${limit}高 · 半格对齐`,
+      bayX + pk.s(inspectViewActive ? 68 : 56),
       bayY + pk.s(13),
-      bayW - pk.s(178)
+      bayW - pk.s(170)
     );
     ctx.textAlign = 'right';
-    ctx.fillStyle = terrainCheck.heightExceeded || terrainCheck.alleyWide ? '#DC2626' : '#B91C1C';
+    ctx.fillStyle =
+      inspectReportReady && (terrainCheck.heightExceeded || terrainCheck.alleyWide) ? '#C2410C' : '#8C6239';
     ctx.font = `900 ${pk.font(9.2, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     const bayRightTag =
       terrainCheck.hasHeightBar && terrainCheck.hasNarrowAlley
@@ -27191,8 +27509,13 @@ export class GameCore {
 
     // Pre-compute hovered parcel projection so warning bar and wing gauges preview live physics
     const gridX0 = centerX - platformW / 2;
-    const cellTrayIdx =
-      this.dragTrayIdx !== null ? this.dragTrayIdx : this.isDraggingParcel ? null : this.packing.selectedTrayIndex;
+    const cellTrayIdx = inspectViewActive
+      ? null
+      : this.dragTrayIdx !== null
+        ? this.dragTrayIdx
+        : this.isDraggingParcel
+          ? null
+          : this.packing.selectedTrayIndex;
     const rawCellParcel = cellTrayIdx !== null ? this.packing.tray[cellTrayIdx] : null;
     const resolvedPreview = rawCellParcel ? this.resolveTrayPlacementPreview(rawCellParcel, centerX) : null;
     const cellParcel = resolvedPreview ? resolvedPreview.evalParcel : null;
@@ -27212,131 +27535,55 @@ export class GameCore {
       );
     }
 
-    // Live Chassis Tilt & Handling Difficulty Warning Strip (dedicated row below bay header, zero overlap)
-    // Also surfaces post-first-stop dynamic unload risks & preview state!
-    {
-      const warnBarX = bayX + pk.s(10);
-      const warnBarY = bayY + pk.s(23);
-      const warnBarW = bayW - pk.s(20);
-      const warnBarH = pk.s(19);
+    // Live Chassis Tilt Sub-Banner (shown ONLY in normal packing mode; omitted in Inspection View to keep breathing room)
+    const warnBarX = bayX + pk.s(10);
+    const warnBarY = bayY + pk.s(23);
+    const warnBarW = bayW - pk.s(20);
+    const warnBarH = pk.s(20);
+    if (!inspectViewActive) {
       const liveDeg = Math.round(((this.packingChassisTilt * 180) / Math.PI) * 10) / 10;
       const absDeg = Math.abs(liveDeg);
-      const stopGlyph = postStopEvo ? this.formatStopBadge(postStopEvo.firstStopOrder) : '①';
-      const tiltDirTxt = unloadPreviewActive
-        ? `${stopGlyph}卸后 ${absDeg < 0.6 ? '水平' : (liveDeg < 0 ? '左' : '右') + absDeg.toFixed(1) + '°'}`
-        : levelCfg.isTutorial
-          ? absDeg < 0.6
-            ? '底盘平稳'
-            : liveDeg < 0
-              ? '略左倾'
-              : '略右倾'
-          : absDeg < 0.6
-            ? '底盘水平 0°'
-            : `${liveDeg < 0 ? '左倾' : '右倾'} ${absDeg.toFixed(1)}°`;
-      const warnLevel = displayRig.handlingWarningLevel;
-      const hiddenUnloadRisk =
-        this.packingInspectUnlocked &&
-        !anyPreviewActive &&
-        !showStrapGuide &&
-        !!postStopEvo &&
-        (postStopEvo.severity === 'danger' || postStopEvo.severity === 'warn') &&
-        (warnLevel === 'none' || warnLevel === 'mild');
+      const tiltDirTxt = levelCfg.isTutorial
+        ? absDeg < 0.6
+          ? '底盘平稳'
+          : liveDeg < 0
+            ? '略左倾'
+            : '略右倾'
+        : absDeg < 0.6
+          ? '底盘水平 0°'
+          : `${liveDeg < 0 ? '左倾' : '右倾'} ${absDeg.toFixed(1)}°`;
 
-      const bgCol = unloadPreviewActive
-        ? postStopEvo!.severity === 'danger'
-          ? `rgba(220, 38, 38, ${0.15 + 0.08 * handlingPulse})`
-          : postStopEvo!.severity === 'warn'
-            ? 'rgba(234, 88, 12, 0.14)'
-            : 'rgba(109, 40, 217, 0.12)'
-        : hiddenUnloadRisk
-          ? postStopEvo!.severity === 'danger'
-            ? 'rgba(220, 38, 38, 0.13)'
-            : 'rgba(234, 88, 12, 0.12)'
-          : warnLevel === 'critical'
-            ? `rgba(220, 38, 38, ${0.14 + 0.08 * handlingPulse})`
-            : warnLevel === 'high'
-              ? 'rgba(234, 88, 12, 0.13)'
-              : this.strapBound && rigPhys.cargoMass > 0
-                ? 'rgba(22, 163, 74, 0.12)'
-                : warnLevel === 'mild'
-                  ? 'rgba(217, 119, 6, 0.11)'
-                  : rigPhys.cargoMass > 0
-                    ? 'rgba(22, 163, 74, 0.11)'
-                    : 'rgba(146, 64, 14, 0.07)';
-      const borderCol = unloadPreviewActive
-        ? postStopEvo!.severity === 'danger'
-          ? '#DC2626'
-          : postStopEvo!.severity === 'warn'
-            ? '#EA580C'
-            : '#7C3AED'
-        : hiddenUnloadRisk
-          ? postStopEvo!.severity === 'danger'
-            ? '#DC2626'
-            : '#EA580C'
-          : warnLevel === 'critical'
-            ? '#DC2626'
-            : warnLevel === 'high'
-              ? '#EA580C'
-              : this.strapBound && rigPhys.cargoMass > 0
-                ? '#16A34A'
-                : warnLevel === 'mild'
-                  ? '#D97706'
-                  : rigPhys.cargoMass > 0
-                    ? '#16A34A'
-                    : 'rgba(146, 64, 14, 0.24)';
-      const pillBg = unloadPreviewActive
-        ? postStopEvo!.severity === 'danger'
-          ? '#DC2626'
-          : postStopEvo!.severity === 'warn'
-            ? '#EA580C'
-            : '#6D28D9'
-        : hiddenUnloadRisk
-          ? postStopEvo!.severity === 'danger'
-            ? '#DC2626'
-            : '#EA580C'
-          : warnLevel === 'critical'
-            ? '#DC2626'
-            : warnLevel === 'high'
-              ? '#EA580C'
-              : this.strapBound && rigPhys.cargoMass > 0
-                ? '#15803D'
-                : warnLevel === 'mild'
-                  ? '#D97706'
-                  : rigPhys.cargoMass > 0
-                    ? '#15803D'
-                    : '#8C6239';
-      const txtCol = unloadPreviewActive
-        ? postStopEvo!.severity === 'danger'
-          ? '#B91C1C'
-          : postStopEvo!.severity === 'warn'
-            ? '#C2410C'
-            : '#5B21B6'
-        : hiddenUnloadRisk
-          ? postStopEvo!.severity === 'danger'
-            ? '#B91C1C'
-            : '#C2410C'
-          : warnLevel === 'critical'
-            ? '#B91C1C'
-            : warnLevel === 'high'
-              ? '#C2410C'
-              : this.strapBound && rigPhys.cargoMass > 0
-                ? '#166534'
-                : warnLevel === 'mild'
-                  ? '#92400E'
-                  : rigPhys.cargoMass > 0
-                    ? '#166534'
-                    : '#7C4A21';
+      const bgCol = inspectScanActive
+        ? 'rgba(109, 40, 217, 0.12)'
+        : this.strapBound && rigPhys.cargoMass > 0
+          ? 'rgba(22, 163, 74, 0.11)'
+          : 'rgba(146, 64, 14, 0.07)';
+      const borderCol = inspectScanActive
+        ? '#7C3AED'
+        : this.strapBound && rigPhys.cargoMass > 0
+          ? '#16A34A'
+          : 'rgba(146, 64, 14, 0.24)';
+      const pillBg = inspectScanActive
+        ? '#6D28D9'
+        : this.strapBound && rigPhys.cargoMass > 0
+          ? '#15803D'
+          : '#8C6239';
+      const txtCol = inspectScanActive
+        ? '#5B21B6'
+        : this.strapBound && rigPhys.cargoMass > 0
+          ? '#166534'
+          : '#7C4A21';
 
       ctx.save();
       ctx.fillStyle = bgCol;
       ctx.strokeStyle = borderCol;
-      ctx.lineWidth = pk.lw(warnLevel === 'critical' || anyPreviewActive ? 1.6 : 1.1);
+      ctx.lineWidth = pk.lw(inspectScanActive ? 1.5 : 1.1);
       ctx.beginPath();
       ctx.roundRect(warnBarX, warnBarY, warnBarW, warnBarH, pk.s(6));
       ctx.fill();
       ctx.stroke();
 
-      const pillW = pk.s(anyPreviewActive ? 68 : 60);
+      const pillW = pk.s(60);
       ctx.fillStyle = pillBg;
       ctx.beginPath();
       ctx.roundRect(warnBarX + pk.s(2.5), warnBarY + pk.s(2.5), pillW, warnBarH - pk.s(5), pk.s(4));
@@ -27345,10 +27592,16 @@ export class GameCore {
       ctx.font = `900 ${pk.font(7.5, 6.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, tiltDirTxt, warnBarX + pk.s(2.5) + pillW * 0.5, warnBarY + warnBarH * 0.52, pillW - pk.s(4));
+      ResourceManager.drawText(
+        ctx,
+        inspectScanActive ? '📡 扫描中' : tiltDirTxt,
+        warnBarX + pk.s(2.5) + pillW * 0.5,
+        warnBarY + warnBarH * 0.52,
+        pillW - pk.s(4)
+      );
 
       let rightPad = pk.s(14);
-      if (this.strapBound && rigPhys.cargoMass > 0.001 && !anyPreviewActive) {
+      if (this.strapBound && rigPhys.cargoMass > 0.001 && !inspectScanActive) {
         const unbindW = pk.s(50);
         const unbindH = warnBarH - pk.s(4);
         const unbindX = warnBarX + warnBarW - unbindW - pk.s(2.5);
@@ -27369,57 +27622,24 @@ export class GameCore {
         rightPad = unbindW + pk.s(14);
       }
 
-      const leanTurnWarn =
-        rigPhys.leftTurnLoad > rigPhys.rightTurnLoad + 0.08
-          ? '右切稳·左转易甩，请右配重或上绑带'
-          : rigPhys.rightTurnLoad > rigPhys.leftTurnLoad + 0.08
-            ? '左切稳·右转易甩，请左配重或上绑带'
-            : '塔心过高·过弯急刹易翻，重件放低';
-      const mildTurnWarn =
-        rigPhys.leftTurnLoad > rigPhys.rightTurnLoad + 0.06
-          ? '左转略沉·右并道稳'
-          : rigPhys.rightTurnLoad > rigPhys.leftTurnLoad + 0.06
-            ? '右转略沉·左并道稳'
-            : '略偏高·过弯先点刹';
-      const warnMsg = levelCfg.isTutorial
-        ? rigPhys.cargoMass <= 0.001
-          ? '把下方货品拖上货架，重货垫底更稳当'
-          : this.strapBound
-            ? '✓ 已绑防摔绑带 · 稳妥出发'
-            : showStrapGuide || warnLevel === 'critical' || warnLevel === 'high'
-              ? levelCfg.mechanics.strap
+      const warnMsg = inspectScanActive
+        ? '正在进行上下2轮激光扫描，即将生成专属验车报告...'
+        : levelCfg.isTutorial
+          ? rigPhys.cargoMass <= 0.001
+            ? '把下方货品拖上货架，重货垫底更稳当'
+            : this.strapBound
+              ? '✓ 已绑防摔绑带 · 稳妥出发'
+              : showStrapGuide
                 ? '⚠ 货塔略晃 · 左右摆匀，或点右上角绑紧绑带'
-                : '⚠ 有点偏 · 把重件放底层、左右摆匀更稳'
-              : analysis.crushedFragileCount > 0
-                ? '⚠️ 易碎品被压在下面 · 放上层更安全'
-                : warnLevel === 'mild'
-                  ? '略偏一点 · 左右微调会更稳'
-                  : '✓ 配重稳健 · 可以出发'
-        : unloadPreviewActive
-          ? `🔮 卸后预演 · ${postStopEvo!.summary}`
+                : '调整包裹摆位，塔顶货件第 1 站先送'
           : rigPhys.cargoMass <= 0.001
-            ? '放货至货架/车斗，实时演算底盘重心与路况风险'
-            : showStrapGuide
-              ? warnLevel === 'critical'
-                ? `⚠ ${leanTurnWarn}`
-                : `⚠ 货塔偏晃 · ${leanTurnWarn}`
-              : hiddenUnloadRisk
-                ? `🔮 验车结论 · ${postStopEvo!.summary}`
-                : this.strapBound && (warnLevel === 'none' || warnLevel === 'mild')
-                  ? `✓ 已绑防摔绑带 · 晃动大降，操控${rigPhys.handlingScore}`
-                  : warnLevel === 'critical'
-                    ? `⚠ 高危预警 · ${leanTurnWarn}`
-                    : warnLevel === 'high'
-                      ? `⚠ 操控变难 · ${leanTurnWarn}`
-                      : terrainCheck.heightExceeded
-                        ? `🚧 超限高 · 遇杆需点刹减伤，或先卸顶件降高`
-                        : terrainCheck.alleyWide
-                          ? `🧱 车宽超巷 · 遇窄巷需减速或早卸横/外探件`
-                          : analysis.crushedFragileCount > 0
-                            ? `⚠️ 易碎被压 · 过减速带前务必点刹护耐久`
-                            : warnLevel === 'mild'
-                              ? `▲ ${mildTurnWarn} · 操控${rigPhys.handlingScore}`
-                              : `✓ 配重稳健 · 操控${rigPhys.handlingScore} · 左右切道顺滑`;
+            ? '放货至货架/车斗，塔顶货件第1顺位优先派送'
+            : this.strapBound
+              ? '🪢 已绑防摔绑带 · 点左下「行前验车」可生成诊断报告'
+              : levelCfg.level >= 5
+                ? '点左下「行前验车」进行双轮激光扫描，查看专属验收报告'
+                : '放货至货架/车斗，重货压底、塔顶包裹第1顺位先送';
+
       ctx.fillStyle = txtCol;
       ctx.font = `bold ${pk.font(8.1, 7.1)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'left';
@@ -27435,11 +27655,12 @@ export class GameCore {
     }
 
     const wingCardW = Math.min(pk.s(76), Math.max(pk.s(62), (bayW - platformW) * 0.45));
-    const wingBelowGaugeY = bayY + pk.s(77);
+    const gY = warnBarY + warnBarH + pk.s(4);
+    const wingBelowGaugeY = inspectViewActive ? gY : gY + pk.s(31);
 
     // Live spring-damped chassis tilt angle & vertical suspension sag
     const tiltShiver =
-      rigPhys.handlingTier === 'uncontrollable' && !platform.getReducedMotion()
+      inspectReportReady && rigPhys.handlingTier === 'uncontrollable' && !platform.getReducedMotion()
         ? Math.sin(this.visualTime * 26) * 0.0045
         : 0;
     const chassisTilt = this.packingChassisTilt + tiltShiver;
@@ -27472,7 +27693,7 @@ export class GameCore {
 
     // 1) Narrow-Alley lateral envelope guide lines (窄巷宽限线) when route has narrow_alley
     if (terrainCheck.hasNarrowAlley) {
-      const alleyWarn = terrainCheck.alleyWide;
+      const alleyWarn = inspectReportReady && terrainCheck.alleyWide;
       const wallL = gridX0 - pk.s(5);
       const wallR = gridX0 + platformW + pk.s(5);
       ctx.save();
@@ -27516,7 +27737,7 @@ export class GameCore {
     // 2) Height-Bar clearance line (路段限高线) & left-wing road tag when route has height_bar
     if (terrainCheck.hasHeightBar && terrainCheck.clearanceHeight < limit) {
       const clearY = baseY - terrainCheck.clearanceHeight * unit;
-      const exceeded = terrainCheck.heightExceeded;
+      const exceeded = inspectReportReady && terrainCheck.heightExceeded;
       const pulse = platform.getReducedMotion() ? 0.85 : 0.65 + 0.35 * Math.sin(this.visualTime * 7);
       ctx.save();
       ctx.fillStyle = exceeded ? `rgba(220, 38, 38, ${0.12 * pulse})` : 'rgba(245, 158, 11, 0.075)';
@@ -27533,7 +27754,7 @@ export class GameCore {
 
       const tagTxt = exceeded
         ? `超限 ${terrainCheck.towerHeight}/${terrainCheck.clearanceHeight}`
-        : `限高${terrainCheck.clearanceHeight}格 ✓`;
+        : `限高${terrainCheck.clearanceHeight}格`;
       const tagW = wingCardW;
       const tagH = pk.s(16);
       const tagX = bayX + pk.s(10);
@@ -27558,9 +27779,10 @@ export class GameCore {
     {
       const coneBotHalf = platformW * 0.44;
       const coneTopHalf = platformW * 0.16;
-      const isDanger = rigPhys.handlingTier === 'uncontrollable' || rigPhys.handlingTier === 'unstable';
+      const isDanger =
+        inspectReportReady && (rigPhys.handlingTier === 'uncontrollable' || rigPhys.handlingTier === 'unstable');
       ctx.save();
-      ctx.fillStyle = isDanger ? 'rgba(239, 68, 68, 0.06)' : 'rgba(22, 163, 74, 0.075)';
+      ctx.fillStyle = isDanger ? 'rgba(239, 68, 68, 0.06)' : 'rgba(22, 163, 74, 0.06)';
       ctx.beginPath();
       ctx.moveTo(centerX - coneBotHalf, baseY);
       ctx.lineTo(centerX - coneTopHalf, towerTopY);
@@ -27571,13 +27793,19 @@ export class GameCore {
 
       ctx.setLineDash([pk.s(4), pk.s(4)]);
       ctx.lineWidth = pk.lw(1.4);
-      ctx.strokeStyle = rigPhys.rightTurnLoad >= 0.72 ? 'rgba(220, 38, 38, 0.72)' : 'rgba(22, 163, 74, 0.34)';
+      ctx.strokeStyle =
+        inspectReportReady && rigPhys.rightTurnLoad >= 0.72
+          ? 'rgba(220, 38, 38, 0.72)'
+          : 'rgba(22, 163, 74, 0.30)';
       ctx.beginPath();
       ctx.moveTo(centerX - coneBotHalf, baseY);
       ctx.lineTo(centerX - coneTopHalf, towerTopY);
       ctx.stroke();
 
-      ctx.strokeStyle = rigPhys.leftTurnLoad >= 0.72 ? 'rgba(220, 38, 38, 0.72)' : 'rgba(22, 163, 74, 0.34)';
+      ctx.strokeStyle =
+        inspectReportReady && rigPhys.leftTurnLoad >= 0.72
+          ? 'rgba(220, 38, 38, 0.72)'
+          : 'rgba(22, 163, 74, 0.30)';
       ctx.beginPath();
       ctx.moveTo(centerX + coneBotHalf, baseY);
       ctx.lineTo(centerX + coneTopHalf, towerTopY);
@@ -27638,8 +27866,13 @@ export class GameCore {
       const topPt = toTiltedRigPoint(strutLocalX, baseY - pk.s(1));
       const botX = strutLocalX;
       const botY = baseY + pk.s(6);
-      const springCol =
-        compression >= 0.88 ? '#DC2626' : compression >= 0.52 ? '#D97706' : '#64748B';
+      const springCol = !inspectReportReady
+        ? '#64748B'
+        : compression >= 0.88
+          ? '#DC2626'
+          : compression >= 0.52
+            ? '#D97706'
+            : '#64748B';
 
       // Inner hydraulic damper piston rod
       ctx.strokeStyle = '#334155';
@@ -27658,7 +27891,7 @@ export class GameCore {
       const nx = -dy / len;
       const ny = dx / len;
       ctx.strokeStyle = springCol;
-      ctx.lineWidth = pk.lw(compression >= 0.88 ? 2.1 : 1.7);
+      ctx.lineWidth = pk.lw(inspectReportReady && compression >= 0.88 ? 2.1 : 1.7);
       ctx.beginPath();
       ctx.moveTo(botX, botY);
       for (let i = 1; i <= coils * 2 - 1; i++) {
@@ -27669,9 +27902,10 @@ export class GameCore {
       ctx.lineTo(topPt.x, topPt.y);
       ctx.stroke();
 
-      // Red overload stress highlight when strut is bottomed out
-      if (compression >= 0.88) {
-        ctx.strokeStyle = `rgba(220, 38, 38, ${0.45 + 0.45 * handlingPulse})`;
+      // Warm amber stress highlight when strut is bottomed out (only after inspection)
+      if (inspectReportReady && compression >= 0.88) {
+        const strutPulse = platform.getReducedMotion() ? 0.85 : 0.6 + 0.4 * Math.sin(this.visualTime * 6.5);
+        ctx.strokeStyle = `rgba(217, 119, 6, ${0.45 + 0.45 * strutPulse})`;
         ctx.lineWidth = pk.lw(1.5);
         ctx.beginPath();
         ctx.arc(topPt.x, (topPt.y + botY) * 0.5, pk.s(7.5), 0, Math.PI * 2);
@@ -28116,12 +28350,11 @@ export class GameCore {
     }
 
     // Placed parcels, bottom -> top (with 0.2s squash & settle animation on placement)
+    // Keep parcel art clean and legible; inspection callouts are drawn on the left side margin with dashed leader lines.
     this.packing.placed.forEach((item, idx) => {
       if (this.isDraggingParcel && this.dragPlacedIdx === idx) return;
       const isGhostRemoved =
         unloadPreviewActive && postStopEvo!.removedParcelIds.includes(item.parcel.id);
-      const isDropRiskAfter =
-        unloadPreviewActive && postStopEvo!.unsupportedAfterIds.includes(item.parcel.id);
       const previewItem =
         unloadPreviewActive && !isGhostRemoved && postStopEvo!.settledYById[item.parcel.id] !== undefined
           ? { ...item, y: postStopEvo!.settledYById[item.parcel.id] }
@@ -28143,25 +28376,34 @@ export class GameCore {
         ctx.scale(1 + squash, 1 - squash * 0.9);
         ctx.translate(-pcx, -pcy);
       }
-      const isBuriedUrgent = analysis.buriedUrgentIds.includes(item.parcel.id);
-      const isBuriedStop = !levelCfg.mechanics.lifoTower && analysis.buriedStopOrderIds.includes(item.parcel.id);
+      const isBuriedUrgent = inspectReportReady && analysis.buriedUrgentIds.includes(item.parcel.id);
+      const isBuriedStop =
+        inspectReportReady && !levelCfg.mechanics.lifoTower && analysis.buriedStopOrderIds.includes(item.parcel.id);
       const isColdChainItem = analysis.fanColdChainParcelIds.includes(item.parcel.id);
       const isCushionedFragile = analysis.cushionFragileParcelIds.includes(item.parcel.id);
       const isCushionPadItem = analysis.cushionPadParcelIds.includes(item.parcel.id);
       const isOuterOverhangItem = analysis.outerOverhangParcelIds.includes(item.parcel.id);
       const isCantileverItem = analysis.cantileverParcelIds.includes(item.parcel.id);
+      const liveCulpritTag = inspectDiag ? inspectDiag.culpritTagById[item.parcel.id] : undefined;
+      const culpritTag = inspectReportReady ? liveCulpritTag : undefined;
+      const retainedCulpritTag =
+        !inspectReportReady && !inspectScanActive
+          ? this.packingLastInspectedCulpritTags[item.parcel.id]
+          : undefined;
+      const showCrushedFragile = inspectReportReady && isCrushedFragile;
+      const isInspectCulprit = Boolean(culpritTag || isBuriedUrgent || showCrushedFragile);
       const hasBottomTag =
-        isBuriedUrgent ||
-        item.parcel.type === 'fragile' ||
-        isColdChainItem ||
-        isCushionPadItem ||
-        (isBuriedStop && levelCfg.level >= 5) ||
-        isOuterOverhangItem ||
-        isCantileverItem;
+        !inspectViewActive &&
+        ((item.parcel.type === 'fragile' && isCushionedFragile) ||
+          isColdChainItem ||
+          isCushionPadItem ||
+          (isBuriedStop && levelCfg.level >= 5) ||
+          isOuterOverhangItem ||
+          isCantileverItem);
       const towerMood =
         hasBottomTag && r.w < pk.s(82)
           ? undefined
-          : this.getPackingParcelMood(item.parcel, analysis.crushedFragileIds);
+          : this.getPackingParcelMood(item.parcel, inspectReportReady ? analysis.crushedFragileIds : []);
       ResourceManager.drawParcelArt(
         ctx,
         r.x,
@@ -28169,62 +28411,12 @@ export class GameCore {
         r.w,
         r.h,
         item.parcel,
-        this.packing.selectedPlacedIndex === idx,
+        !inspectViewActive && this.packing.selectedPlacedIndex === idx,
         false,
         towerMood
       );
-      if (isGhostRemoved) {
-        ctx.globalAlpha = 0.94;
-        ctx.strokeStyle = '#7C3AED';
-        ctx.lineWidth = pk.lw(2.1);
-        ctx.setLineDash([pk.s(4), pk.s(3)]);
-        ctx.beginPath();
-        ctx.roundRect(r.x, r.y, r.w, r.h, pk.s(6));
-        ctx.stroke();
-        ctx.setLineDash([]);
-        const gW = Math.min(r.w - pk.s(4), pk.s(40));
-        const gH = pk.s(14);
-        ctx.fillStyle = 'rgba(109, 40, 217, 0.92)';
-        ctx.beginPath();
-        ctx.roundRect(r.x + (r.w - gW) * 0.5, r.y + (r.h - gH) * 0.5, gW, gH, pk.s(5));
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold ${pk.font(7.4, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ResourceManager.drawText(
-          ctx,
-          `${this.formatStopBadge(postStopEvo!.firstStopOrder)}已卸`,
-          r.x + r.w * 0.5,
-          r.y + r.h * 0.52,
-          gW - pk.s(4)
-        );
-        ctx.restore();
-        return;
-      }
-      if (isDropRiskAfter) {
-        const dropPulse = platform.getReducedMotion() ? 0.9 : 0.65 + 0.35 * Math.sin(this.visualTime * 8);
-        ctx.save();
-        ctx.strokeStyle = `rgba(220, 38, 38, ${dropPulse})`;
-        ctx.lineWidth = pk.lw(2.6);
-        ctx.beginPath();
-        ctx.roundRect(r.x, r.y, r.w, r.h, pk.s(6));
-        ctx.stroke();
-        const dW = Math.min(r.w - pk.s(4), pk.s(40));
-        const dH = pk.s(13);
-        ctx.fillStyle = 'rgba(220, 38, 38, 0.94)';
-        ctx.beginPath();
-        ctx.roundRect(r.x + (r.w - dW) * 0.5, r.y + pk.s(2), dW, dH, pk.s(4));
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold ${pk.font(7.2, 6.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, '⚠塌晃', r.x + r.w * 0.5, r.y + pk.s(2) + dH * 0.52, dW - pk.s(4));
-        ctx.restore();
-      }
-      // Individual parcel physical Center-of-Mass point marker (sized by mass, shifted by internal CoM offset)
-      {
+      // Individual parcel physical Center-of-Mass point marker (hidden in Inspection View so parcel icons stay crystal clear)
+      if (!inspectViewActive) {
         const mProf = getParcelMassProfile(item.parcel);
         const dotX = centerX + ((previewItem.x ?? 0) + mProf.dx) * unit;
         const dotY = baseY - ((previewItem.y ?? 0) + item.parcel.h * 0.5 + mProf.dy) * unit;
@@ -28264,48 +28456,21 @@ export class GameCore {
         ctx.textBaseline = 'middle';
         ResourceManager.drawText(ctx, this.formatStopBadge(item.parcel.stopOrder), sbX, sbY + pk.s(0.4));
       }
-      if (isBuriedUrgent) {
-        const pulseAlpha = platform.getReducedMotion() ? 0.9 : 0.65 + 0.35 * Math.sin(this.visualTime * 8);
+      // Subtle warm amber outline on flagged parcels ONLY inside Dedicated Inspection View (never in normal packing view)
+      if (isInspectCulprit) {
         ctx.save();
-        ctx.strokeStyle = `rgba(220, 38, 38, ${pulseAlpha})`;
-        ctx.lineWidth = pk.lw(2.6);
+        ctx.strokeStyle = '#D97706';
+        ctx.lineWidth = pk.lw(2.4);
         ctx.beginPath();
         ctx.roundRect(r.x, r.y, r.w, r.h, pk.s(6));
         ctx.stroke();
-        const badgeW = pk.s(42);
-        const badgeH = pk.s(13);
-        const bx = r.x + r.w * 0.5 - badgeW * 0.5;
-        const by = r.y + r.h - badgeH - pk.s(2);
-        ctx.fillStyle = 'rgba(220, 38, 38, 0.94)';
-        ctx.beginPath();
-        ctx.roundRect(bx, by, badgeW, badgeH, pk.s(4));
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold ${pk.font(7.2, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, '⏰压底危', bx + badgeW * 0.5, by + badgeH * 0.52);
         ctx.restore();
-      } else if (item.parcel.type === 'fragile') {
-        const badgeTxt = isCrushedFragile ? '⚠被压' : isCushionedFragile ? '🛡缓冲' : '护顶';
-        const badgeW = pk.s(isCushionedFragile && !isCrushedFragile ? 40 : 38);
+      } else if (!inspectViewActive && item.parcel.type === 'fragile' && isCushionedFragile) {
+        const badgeW = pk.s(40);
         const badgeH = pk.s(13);
         const bx = r.x + r.w * 0.5 - badgeW * 0.5;
         const by = r.y + r.h - badgeH - pk.s(2);
-        if (isCrushedFragile) {
-          ctx.save();
-          ctx.strokeStyle = '#DC2626';
-          ctx.lineWidth = pk.lw(2.2);
-          ctx.beginPath();
-          ctx.roundRect(r.x, r.y, r.w, r.h, pk.s(6));
-          ctx.stroke();
-          ctx.restore();
-        }
-        ctx.fillStyle = isCrushedFragile
-          ? 'rgba(220, 38, 38, 0.92)'
-          : isCushionedFragile
-            ? 'rgba(13, 148, 136, 0.94)'
-            : 'rgba(22, 163, 74, 0.9)';
+        ctx.fillStyle = 'rgba(13, 148, 136, 0.94)';
         ctx.beginPath();
         ctx.roundRect(bx, by, badgeW, badgeH, pk.s(4));
         ctx.fill();
@@ -28313,8 +28478,8 @@ export class GameCore {
         ctx.font = `bold ${pk.font(7.5, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, badgeTxt, bx + badgeW * 0.5, by + badgeH * 0.52);
-      } else if (isColdChainItem) {
+        ResourceManager.drawText(ctx, '🛡缓冲', bx + badgeW * 0.5, by + badgeH * 0.52);
+      } else if (!inspectViewActive && isColdChainItem) {
         const badgeW = pk.s(38);
         const badgeH = pk.s(12);
         const bx = r.x + r.w * 0.5 - badgeW * 0.5;
@@ -28328,7 +28493,7 @@ export class GameCore {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ResourceManager.drawText(ctx, '❄️风冷', bx + badgeW * 0.5, by + badgeH * 0.52);
-      } else if (isCushionPadItem) {
+      } else if (!inspectViewActive && isCushionPadItem) {
         const badgeW = pk.s(34);
         const badgeH = pk.s(12);
         const bx = r.x + r.w * 0.5 - badgeW * 0.5;
@@ -28342,21 +28507,7 @@ export class GameCore {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ResourceManager.drawText(ctx, '🛡垫', bx + badgeW * 0.5, by + badgeH * 0.52);
-      } else if (isBuriedStop && levelCfg.level >= 5) {
-        const badgeW = pk.s(38);
-        const badgeH = pk.s(12);
-        const bx = r.x + r.w * 0.5 - badgeW * 0.5;
-        const by = r.y + r.h - badgeH - pk.s(2);
-        ctx.fillStyle = 'rgba(217, 119, 6, 0.92)';
-        ctx.beginPath();
-        ctx.roundRect(bx, by, badgeW, badgeH, pk.s(4));
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold ${pk.font(7.2, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, '掏底', bx + badgeW * 0.5, by + badgeH * 0.52);
-      } else if (isOuterOverhangItem || isCantileverItem) {
+      } else if (!inspectViewActive && (isOuterOverhangItem || isCantileverItem)) {
         const badgeW = pk.s(isOuterOverhangItem ? 42 : 36);
         const badgeH = pk.s(12);
         const bx = r.x + r.w * 0.5 - badgeW * 0.5;
@@ -28380,7 +28531,7 @@ export class GameCore {
     });
 
     // Physical spatial same-color synergy energy links between adjacent parcels
-    if (analysis.synergyConnections.length > 0) {
+    if (analysis.synergyConnections.length > 0 && !inspectViewActive) {
       const flashBoost = this.packing.lastSynergyFlash > 0 ? 0.35 : 0;
       const pulse = platform.getReducedMotion() ? 0.75 : 0.7 + 0.3 * Math.sin(this.visualTime * 5);
       ctx.save();
@@ -28441,7 +28592,7 @@ export class GameCore {
       color: string;
       label: string;
     }[] = [];
-    if (analysis.sameStopBundleLinks.length > 0 || analysis.cushionLinks.length > 0) {
+    if (!inspectViewActive && (analysis.sameStopBundleLinks.length > 0 || analysis.cushionLinks.length > 0)) {
       const collectBuildLinks = (
         links: { cx1: number; cy1: number; cx2: number; cy2: number }[],
         color: string,
@@ -28478,7 +28629,7 @@ export class GameCore {
       collectBuildLinks(analysis.cushionLinks, '#0D9488', '🛡缓冲');
     }
 
-    // LIFO pilot: number each parcel by its delivery order (top of the tower first), with explicit "①先送 / 第N送" pill badges.
+    // LIFO pilot: number each parcel by its delivery order (top of the tower first), with clean "①先送 / 第N送" pill badges.
     if (levelCfg.mechanics.lifoTower && this.packing.placed.length > 0) {
       const ordered = [...this.packing.placed].sort((a, b) => {
         const ta = (a.y ?? 0) + a.parcel.h;
@@ -28489,14 +28640,13 @@ export class GameCore {
       });
       ordered.forEach((item, i) => {
         const r = this.getTowerParcelRect(item);
-        const isBuriedUrg = analysis.buriedUrgentIds.includes(item.parcel.id);
-        const badgeLabel = i === 0 ? '①先送' : isBuriedUrg ? `⚠第${i + 1}送` : `第${i + 1}送`;
-        const pillW = pk.s(i === 0 ? 31 : isBuriedUrg ? 37 : 29);
+        const badgeLabel = i === 0 ? '①先送' : `第${i + 1}送`;
+        const pillW = pk.s(i === 0 ? 31 : 29);
         const pillH = pk.s(13.5);
         const bx = r.x + pk.s(2);
         const by = r.y + pk.s(2);
         ctx.save();
-        ctx.fillStyle = isBuriedUrg ? '#DC2626' : i === 0 ? '#15803D' : '#1D4ED8';
+        ctx.fillStyle = i === 0 ? '#15803D' : '#1D4ED8';
         ctx.strokeStyle = '#FFFDF5';
         ctx.lineWidth = pk.lw(1.3);
         ctx.beginPath();
@@ -28656,7 +28806,13 @@ export class GameCore {
     // - Floating "↻ 旋转" pill for rotatable (w !== h) rack parcels:
     //   • Vertical parcels (h > w): positioned cleanly on the outer side edge (never covering top badges)
     //   • Horizontal parcels (w > h): positioned cleanly above the parcel (never covering top badges)
-    if (this.packing.placed.length > 0 && !unloadPreviewActive && !(this.isDraggingParcel && this.dragPlacedIdx !== null)) {
+    if (
+      this.packing.placed.length > 0 &&
+      !unloadPreviewActive &&
+      !inspectViewActive &&
+      !inspectScanActive &&
+      !(this.isDraggingParcel && this.dragPlacedIdx !== null)
+    ) {
       const ctrlIdx =
         this.packing.selectedPlacedIndex !== null &&
         this.packing.selectedPlacedIndex >= 0 &&
@@ -28813,7 +28969,8 @@ export class GameCore {
       const liveTiltDeg = Math.round(((this.packingChassisTilt * 180) / Math.PI) * 10) / 10;
       ctx.save();
       ctx.fillStyle = '#FFFDF5';
-      ctx.strokeStyle = rigPhys.handlingTier === 'uncontrollable' ? '#DC2626' : '#B07A45';
+      ctx.strokeStyle =
+        inspectReportReady && rigPhys.handlingTier === 'uncontrollable' ? '#DC2626' : '#B07A45';
       ctx.lineWidth = pk.lw(1.6);
       ctx.beginPath();
       ctx.roundRect(gaugeX, gaugeY, gaugeW, gaugeH, gaugeH * 0.5);
@@ -28849,7 +29006,7 @@ export class GameCore {
       ctx.textAlign = 'right';
       ResourceManager.drawText(ctx, '重心', gaugeX - pk.s(4), gaugeY + gaugeH * 0.5);
       ctx.textAlign = 'left';
-      ctx.fillStyle = effectiveBalColor;
+      ctx.fillStyle = inspectReportReady ? effectiveBalColor : '#8C6239';
       const pctTxt =
         Math.abs(liveTiltDeg) < 0.6 && Math.abs(comNorm) < 0.08
           ? '水平稳'
@@ -28861,17 +29018,22 @@ export class GameCore {
     // ---------- VISUAL PHYSICS GUIDE OVERLAY: World-Vertical CoM Plumb Line + Centrifugal Turning Vectors ----------
     if (displayRig.cargoMass > 0 || projectedRig) {
       const loadColor = (v: number): string =>
-        v >= 0.84 ? '#DC2626' : v >= 0.54 ? '#D97706' : '#16A34A';
-      const tierColor =
-        displayRig.handlingTier === 'uncontrollable'
+        !inspectReportReady
+          ? '#0284C7'
+          : v >= 0.84
+            ? '#DC2626'
+            : v >= 0.54
+              ? '#D97706'
+              : '#16A34A';
+      const tierColor = !inspectReportReady
+        ? '#0284C7'
+        : displayRig.handlingTier === 'uncontrollable'
           ? '#DC2626'
           : displayRig.handlingTier === 'unstable'
             ? '#EA580C'
             : displayRig.handlingTier === 'sluggish'
               ? '#D97706'
-              : unloadPreviewActive
-                ? '#7C3AED'
-                : '#16A34A';
+              : '#16A34A';
 
       ctx.save();
       if (displayRig.cargoMass > 0) {
@@ -28909,54 +29071,18 @@ export class GameCore {
         ctx.closePath();
         ctx.fill();
 
-        // Lateral centrifugal force arrows radiating from CoM crosshair (Left turn -> +X, Right turn -> -X)
-        const drawCentrifugalArrow = (dirX: -1 | 1, load: number) => {
-          const len = Math.min(platformW * 0.62, pk.s(14) + load * unit * 0.95);
-          const endX = comSX + dirX * len;
-          const col = loadColor(load);
-          ctx.strokeStyle = '#FFFDF5';
-          ctx.lineWidth = pk.lw(4.4);
-          ctx.beginPath();
-          ctx.moveTo(comSX + dirX * pk.s(8), comSY);
-          ctx.lineTo(endX, comSY);
-          ctx.stroke();
-
-          ctx.strokeStyle = col;
-          ctx.lineWidth = pk.lw(2.4);
-          ctx.beginPath();
-          ctx.moveTo(comSX + dirX * pk.s(8), comSY);
-          ctx.lineTo(endX, comSY);
-          ctx.stroke();
-
-          ctx.fillStyle = col;
-          ctx.beginPath();
-          ctx.moveTo(endX + dirX * pk.s(5.5), comSY);
-          ctx.lineTo(endX - dirX * pk.s(1.5), comSY - pk.s(4));
-          ctx.lineTo(endX - dirX * pk.s(1.5), comSY + pk.s(4));
-          ctx.closePath();
-          ctx.fill();
-        };
-        drawCentrifugalArrow(1, displayRig.leftTurnLoad);
-        drawCentrifugalArrow(-1, displayRig.rightTurnLoad);
-
-        // Composite CoM Crosshair Reticle
-        const cr = pk.s(7.5);
+        // Compact Composite CoM Crosshair Reticle (omitted horizontal arrows across parcel faces to keep cargo tower clean)
+        const cr = pk.s(6.2);
         ctx.fillStyle = 'rgba(255, 253, 245, 0.94)';
         ctx.strokeStyle = tierColor;
-        ctx.lineWidth = pk.lw(2.2);
+        ctx.lineWidth = pk.lw(2.0);
         ctx.beginPath();
         ctx.arc(comSX, comSY, cr, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(comSX - cr - pk.s(2), comSY);
-        ctx.lineTo(comSX + cr + pk.s(2), comSY);
-        ctx.moveTo(comSX, comSY - cr - pk.s(2));
-        ctx.lineTo(comSX, comSY + cr + pk.s(2));
-        ctx.stroke();
         ctx.fillStyle = tierColor;
         ctx.beginPath();
-        ctx.arc(comSX, comSY, pk.s(2.4), 0, Math.PI * 2);
+        ctx.arc(comSX, comSY, pk.s(2.2), 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -28967,8 +29093,9 @@ export class GameCore {
         const pPt = toTiltedRigPoint(projLocalX, projLocalY);
         const pSX = pPt.x;
         const pSY = pPt.y;
-        const pCol =
-          projectedRig.handlingTier === 'uncontrollable'
+        const pCol = !inspectReportReady
+          ? '#0284C7'
+          : projectedRig.handlingTier === 'uncontrollable'
             ? '#DC2626'
             : projectedRig.handlingTier === 'unstable'
               ? '#EA580C'
@@ -28995,26 +29122,19 @@ export class GameCore {
         ctx.setLineDash([]);
       }
 
-      // Left / Right Centrifugal Cornering Balance Cards in upper bay wings (below handling warning bar)
-      const activeGaugeRig = anyPreviewActive ? displayRig : projectedRig ?? rigPhys;
-      const showGaugeTick = (anyPreviewActive || !!projectedRig) && rigPhys.cargoMass > 0;
+      // Left / Right Centrifugal Cornering Balance Cards in upper bay wings
+      // (Hidden in Dedicated Inspection View because top 3-column metrics card already presents large-font centrifugal status;
+      //  kept neutral and clean during normal packing with zero red "失控" text)
+      const activeGaugeRig = projectedRig ?? rigPhys;
       const gW = Math.min(pk.s(76), Math.max(pk.s(62), (bayW - platformW) * 0.45));
       const gH = pk.s(27);
-      const gY = bayY + pk.s(46);
-      const drawTurnGauge = (gx: number, title: string, curVal: number, projVal: number) => {
+      const drawTurnGauge = (gx: number, title: string, _curVal: number, projVal: number) => {
         const dispVal = Math.min(1.15, projVal);
-        const col = loadColor(projVal);
-        const tag = projVal >= 0.84 ? '失控' : projVal >= 0.54 ? '偏甩' : '稳';
-        ctx.fillStyle = unloadPreviewActive
-          ? 'rgba(245, 243, 255, 0.95)'
-          : 'rgba(255, 253, 245, 0.92)';
-        ctx.strokeStyle =
-          projVal >= 0.84
-            ? '#DC2626'
-            : unloadPreviewActive
-              ? '#7C3AED'
-              : '#D9B98C';
-        ctx.lineWidth = pk.lw(projVal >= 0.84 || anyPreviewActive ? 1.8 : 1.3);
+        const col = inspectScanActive ? '#7C3AED' : '#8C6239';
+        const tag = inspectScanActive ? '扫描中' : `${Math.round(Math.min(99, dispVal * 72))}%`;
+        ctx.fillStyle = inspectScanActive ? 'rgba(245, 243, 255, 0.95)' : 'rgba(255, 253, 245, 0.92)';
+        ctx.strokeStyle = inspectScanActive ? '#7C3AED' : '#D9B98C';
+        ctx.lineWidth = pk.lw(inspectScanActive ? 1.8 : 1.3);
         ctx.beginPath();
         ctx.roundRect(gx, gY, gW, gH, pk.s(7));
         ctx.fill();
@@ -29022,7 +29142,7 @@ export class GameCore {
 
         ctx.textBaseline = 'middle';
         ctx.textAlign = 'left';
-        ctx.fillStyle = unloadPreviewActive ? '#5B21B6' : '#7C4A21';
+        ctx.fillStyle = inspectScanActive ? '#5B21B6' : '#7C4A21';
         ctx.font = `bold ${pk.font(7.4, 6.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ResourceManager.drawText(ctx, title, gx + pk.s(5), gY + pk.s(8.5), gW - pk.s(24));
         ctx.textAlign = 'right';
@@ -29038,20 +29158,122 @@ export class GameCore {
         ctx.beginPath();
         ctx.roundRect(bX, bY, bW, bH, bH * 0.5);
         ctx.fill();
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.roundRect(bX, bY, bW * Math.max(0.06, Math.min(1, dispVal / 1.1)), bH, bH * 0.5);
-        ctx.fill();
-        if (showGaugeTick) {
-          const curTickX = bX + bW * Math.max(0.05, Math.min(1, curVal / 1.1));
-          ctx.fillStyle = INK;
-          ctx.fillRect(curTickX - 0.8, bY - pk.s(1), 1.6, bH + pk.s(2));
+        if (inspectScanActive) {
+          const scanFrac = Math.max(
+            0.08,
+            Math.min(1, 1 - this.packingInspectScanTimer / this.packingInspectScanDuration)
+          );
+          ctx.fillStyle = '#7C3AED';
+          ctx.beginPath();
+          ctx.roundRect(bX, bY, bW * scanFrac, bH, bH * 0.5);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = 'rgba(140, 98, 57, 0.42)';
+          ctx.beginPath();
+          ctx.roundRect(bX, bY, bW * Math.max(0.12, Math.min(0.85, dispVal * 0.72)), bH, bH * 0.5);
+          ctx.fill();
         }
       };
-      if (!levelCfg.isTutorial) {
-        drawTurnGauge(bayX + pk.s(10), '左转离心', rigPhys.leftTurnLoad, activeGaugeRig.leftTurnLoad);
-        drawTurnGauge(bayX + bayW - gW - pk.s(10), '右转离心', rigPhys.rightTurnLoad, activeGaugeRig.rightTurnLoad);
+      if (!levelCfg.isTutorial && !inspectViewActive) {
+        drawTurnGauge(bayX + pk.s(10), '左转负荷', rigPhys.leftTurnLoad, activeGaugeRig.leftTurnLoad);
+        drawTurnGauge(bayX + bayW - gW - pk.s(10), '右转负荷', rigPhys.rightTurnLoad, activeGaugeRig.rightTurnLoad);
       }
+      ctx.restore();
+    }
+
+    // ---------- PRE-TRIP INSPECTION 2-PASS LASER SCAN OVERLAY (1.25s up-and-down 2-round radar sweep) ----------
+    if (inspectScanActive) {
+      const scanProgress = Math.max(
+        0,
+        Math.min(1, 1 - this.packingInspectScanTimer / this.packingInspectScanDuration)
+      );
+      // 2 full up-and-down passes across the cargo tower (0->0.5 is Round 1 top->bottom->top, 0.5->1.0 is Round 2 top->bottom->top)
+      const sweepPhase = 0.5 - 0.5 * Math.cos(scanProgress * Math.PI * 4);
+      const isMovingDown = Math.sin(scanProgress * Math.PI * 4) >= 0;
+      const roundIdx = scanProgress < 0.5 ? 1 : 2;
+      const scanTop = towerTopY - pk.s(4);
+      const scanBot = baseY + pk.s(6);
+      const beamY = scanTop + (scanBot - scanTop) * sweepPhase;
+      const beamL = gridX0 - pk.s(28);
+      const beamR = gridX0 + platformW + pk.s(28);
+
+      ctx.save();
+      // Subtle cyan-violet radar grid tint over the tower region
+      ctx.fillStyle = roundIdx === 1 ? 'rgba(14, 165, 233, 0.09)' : 'rgba(139, 92, 246, 0.11)';
+      ctx.beginPath();
+      ctx.roundRect(beamL, scanTop, beamR - beamL, scanBot - scanTop, pk.s(8));
+      ctx.fill();
+
+      // Flash culprit parcels when the laser beam sweeps across them
+      if (inspectDiag) {
+        for (const item of this.packing.placed) {
+          const cTag = inspectDiag.culpritTagById[item.parcel.id];
+          if (!cTag) continue;
+          const r = this.getTowerParcelRect(item);
+          const pTopPt = toSteadyRigPoint(r.x, r.y);
+          const pBotPt = toSteadyRigPoint(r.x + r.w, r.y + r.h);
+          if (beamY >= pTopPt.y - pk.s(14) && beamY <= pBotPt.y + pk.s(14)) {
+            ctx.strokeStyle = 'rgba(239, 68, 68, 0.92)';
+            ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+            ctx.lineWidth = pk.lw(2.8);
+            ctx.beginPath();
+            ctx.roundRect(pTopPt.x, pTopPt.y, r.w, r.h, pk.s(6));
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+      }
+
+      // Trailing laser curtain gradient
+      const trailH = pk.s(28);
+      const trailDir = isMovingDown ? -1 : 1;
+      const primaryLaserCol = roundIdx === 1 ? '#06B6D4' : '#8B5CF6';
+      const grad = ctx.createLinearGradient(0, beamY, 0, beamY + trailDir * trailH);
+      grad.addColorStop(0, roundIdx === 1 ? 'rgba(6, 182, 212, 0.45)' : 'rgba(139, 92, 246, 0.48)');
+      grad.addColorStop(1, 'rgba(6, 182, 212, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(
+        beamL,
+        trailDir < 0 ? beamY - trailH : beamY,
+        beamR - beamL,
+        trailH
+      );
+
+      // Bright horizontal laser line with crisp white core
+      ctx.strokeStyle = primaryLaserCol;
+      ctx.lineWidth = pk.lw(3.6);
+      ctx.beginPath();
+      ctx.moveTo(beamL, beamY);
+      ctx.lineTo(beamR, beamY);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = pk.lw(1.5);
+      ctx.beginPath();
+      ctx.moveTo(beamL + pk.s(4), beamY);
+      ctx.lineTo(beamR - pk.s(4), beamY);
+      ctx.stroke();
+
+      // Floating round + percentage readout pill on the laser beam
+      const pct = Math.min(99, Math.max(5, Math.round(scanProgress * 100)));
+      const tagW = pk.s(132);
+      const tagH = pk.s(19);
+      const tagX = centerX - tagW * 0.5;
+      const tagY = Math.max(scanTop + pk.s(4), Math.min(scanBot - tagH - pk.s(4), beamY - tagH * 0.5));
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+      ctx.strokeStyle = roundIdx === 1 ? '#22D3EE' : '#C084FC';
+      ctx.lineWidth = pk.lw(1.5);
+      ctx.beginPath();
+      ctx.roundRect(tagX, tagY, tagW, tagH, pk.s(9.5));
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ECFEFF';
+      ctx.font = `900 ${pk.font(8.5, 7.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const scanStageLabel =
+        roundIdx === 1 ? `📡 第1/2轮·重心扫描 ${pct}%` : `📡 第2/2轮·隐患定位 ${pct}%`;
+      ResourceManager.drawText(ctx, scanStageLabel, centerX, tagY + tagH * 0.53, tagW - pk.s(8));
       ctx.restore();
     }
 
@@ -29142,6 +29364,98 @@ export class GameCore {
         ResourceManager.drawText(ctx, b.label, bx, by + pk.s(0.4), pillW - pk.s(4));
       }
       ctx.restore();
+    }
+
+    // ---------- LEFT-SIDE INSPECTION CALLOUT TAGS WITH DASHED LEADER LINES (ONLY IN INSPECTION VIEW) ----------
+    if (inspectReportReady && inspectDiag) {
+      const activeCulpritMap = inspectDiag.culpritTagById;
+      const calloutItems = this.packing.placed
+        .filter((it) => Boolean(activeCulpritMap[it.parcel.id]))
+        .map((it) => {
+          const r = this.getTowerParcelRect(it);
+          const anchorPt = toSteadyRigPoint(r.x + pk.s(2), r.y + r.h * 0.52);
+          return {
+            item: it,
+            tag: activeCulpritMap[it.parcel.id],
+            anchorX: anchorPt.x,
+            anchorY: anchorPt.y,
+          };
+        })
+        .sort((a, b) => a.anchorY - b.anchorY);
+
+      if (calloutItems.length > 0) {
+        const pillW = Math.min(pk.s(64), Math.max(pk.s(50), gridX0 - bayX - pk.s(18)));
+        const pillH = pk.s(18.5);
+        const pillX = bayX + pk.s(11);
+        const minTopY = inspectViewActive ? bayY + pk.s(30) : gY + pk.s(33);
+        const maxBotY = baseY - pillH - pk.s(4);
+
+        const pillYs: number[] = [];
+        for (let ci = 0; ci < calloutItems.length; ci++) {
+          let py = Math.max(minTopY, Math.min(maxBotY, calloutItems[ci].anchorY - pillH * 0.5));
+          if (ci > 0 && py < pillYs[ci - 1] + pillH + pk.s(4)) {
+            py = Math.min(maxBotY, pillYs[ci - 1] + pillH + pk.s(4));
+          }
+          pillYs.push(py);
+        }
+        for (let ci = pillYs.length - 2; ci >= 0; ci--) {
+          if (pillYs[ci] + pillH + pk.s(4) > pillYs[ci + 1]) {
+            pillYs[ci] = Math.max(minTopY, pillYs[ci + 1] - pillH - pk.s(4));
+          }
+        }
+
+        ctx.save();
+        calloutItems.forEach((c, ci) => {
+          const py = pillYs[ci];
+          const midY = py + pillH * 0.5;
+          const lineStartX = pillX + pillW;
+          const lineEndX = Math.max(lineStartX + pk.s(6), c.anchorX);
+          const isCrashTag = c.tag === '超出限高' || c.tag === '窄巷易刮';
+          const accentCol = isCrashTag ? '#C2410C' : '#D97706';
+
+          // Dashed leader line connecting left callout pill to target parcel
+          ctx.strokeStyle = '#FFFDF5';
+          ctx.lineWidth = pk.lw(3.4);
+          ctx.setLineDash([pk.s(4), pk.s(3)]);
+          ctx.beginPath();
+          ctx.moveTo(lineStartX, midY);
+          ctx.lineTo(lineEndX, c.anchorY);
+          ctx.stroke();
+
+          ctx.strokeStyle = accentCol;
+          ctx.lineWidth = pk.lw(1.8);
+          ctx.beginPath();
+          ctx.moveTo(lineStartX, midY);
+          ctx.lineTo(lineEndX, c.anchorY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Target dot on the parcel edge
+          ctx.fillStyle = accentCol;
+          ctx.strokeStyle = '#FFFDF5';
+          ctx.lineWidth = pk.lw(1.2);
+          ctx.beginPath();
+          ctx.arc(lineEndX, c.anchorY, pk.s(3.2), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Left-margin callout pill
+          ctx.fillStyle = isCrashTag ? '#FFF7ED' : '#FFFBEB';
+          ctx.strokeStyle = accentCol;
+          ctx.lineWidth = pk.lw(1.7);
+          ctx.beginPath();
+          ctx.roundRect(pillX, py, pillW, pillH, pk.s(6));
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = isCrashTag ? '#9A3412' : '#92400E';
+          ctx.font = `900 ${pk.font(8.6, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ResourceManager.drawText(ctx, c.tag, pillX + pillW * 0.5, midY + pk.s(0.3), pillW - pk.s(6));
+        });
+        ctx.restore();
+      }
     }
 
 
@@ -29415,260 +29729,388 @@ export class GameCore {
     // End 0.2s micro-shake transform for the Loading Bay
     ctx.restore();
 
-    // ---------- MOUNT SLOTS ----------
-    const mountSel =
-      this.packingTrayTouched && this.packing.selectedTrayIndex !== null
-        ? this.packing.tray[this.packing.selectedTrayIndex] ?? null
-        : null;
-    for (const slot of pk.mountRects) {
-      const mounted = this.packing.getMount(slot.id);
-      const def = MOUNT_SLOT_DEFS[slot.kind];
-      const r = slot.rect;
-      const eligible = !!mountSel && !mounted && parcelCanMount(mountSel.type, slot.kind);
-      const blockedSlot = !!mountSel && !mounted && !parcelCanMount(mountSel.type, slot.kind);
-      const isSideSlot = slot.kind === 'side_left' || slot.kind === 'side_right';
-      const isSideAlleyHazard = isSideSlot && terrainCheck.hasNarrowAlley;
-      const isTerrainHelperSlot =
-        (slot.kind === 'bed' && terrainCheck.hasTerrain) ||
-        (isSideSlot && terrainCheck.hasHeightBar && !terrainCheck.hasNarrowAlley);
+    // ---------- BOTTOM SECTION: DEDICATED INSPECTION VERDICT & SUGGESTIONS vs. MOUNT SLOTS + PARCEL TRAY ----------
+    if (inspectViewActive && inspectDiag) {
+      const tr = pk.trayPanelRect;
+      const topSlotY =
+        pk.mountRects.length > 0 ? pk.mountRects[0].rect.y : Math.max(pk.stageBottom + pk.s(6), tr.y - pk.s(22));
+      const repX = tr.x;
+      const repY = topSlotY;
+      const repW = tr.w;
+      const repH = Math.max(tr.h + pk.s(14), tr.y + tr.h - topSlotY);
+      const sevCol =
+        inspectDiag.severity === 'fatal'
+          ? '#C2410C'
+          : inspectDiag.severity === 'warn'
+            ? '#B45309'
+            : '#15803D';
+      const borderCol =
+        inspectDiag.severity === 'fatal'
+          ? '#EA580C'
+          : inspectDiag.severity === 'warn'
+            ? '#D9B98C'
+            : '#86EFAC';
+      const panelBg = inspectDiag.severity === 'safe' ? '#F0FDF4' : '#FFFDF5';
+
       ctx.save();
-      spriteManager.drawCelPanel(
+      spriteManager.drawCelPanel(ctx, repX, repY, repW, repH, pk.s(14), panelBg, borderCol, pk.lw(2.4));
+
+      // Top Advisory Header Band inside the Bottom Report Panel (warm amber or green, never harsh red "验收未通过")
+      const headH = pk.s(25);
+      ctx.fillStyle = sevCol;
+      ctx.beginPath();
+      ctx.roundRect(repX + pk.s(2), repY + pk.s(2), repW - pk.s(4), headH, [pk.s(12), pk.s(12), 0, 0]);
+      ctx.fill();
+
+      const badgePillW = pk.s(72);
+      const badgePillH = headH - pk.s(6);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.beginPath();
+      ctx.roundRect(repX + pk.s(8), repY + pk.s(5), badgePillW, badgePillH, pk.s(6));
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `900 ${pk.font(9.0, 7.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(
         ctx,
-        r.x,
-        r.y,
-        r.w,
-        r.h,
-        pk.s(10),
-        isSideAlleyHazard && mounted
-          ? '#FEE2E2'
-          : mounted
-            ? '#FEF3C7'
-            : isSideAlleyHazard
-              ? '#FFF5F5'
-              : '#FFFDF5',
-        isSideAlleyHazard
-          ? '#DC2626'
-          : mounted
-            ? '#D97706'
-            : isTerrainHelperSlot
-              ? '#16A34A'
-              : '#EADBC0',
-        pk.lw(2)
+        inspectDiag.severity === 'safe' ? '✨ 配载优良' : `📋 ${inspectDiag.badgeText}`,
+        repX + pk.s(8) + badgePillW * 0.5,
+        repY + pk.s(2) + headH * 0.52,
+        badgePillW - pk.s(6)
       );
-      const isBedSlot = slot.kind === 'bed';
-      let bedIdx = -1;
-      if (isBedSlot && slot.id.startsWith('bed_')) {
-        const parsed = parseInt(slot.id.slice(4), 10);
-        if (!Number.isNaN(parsed) && parsed >= 1) bedIdx = parsed - 1;
-      }
-      const isLeftBedSlot = isBedSlot && bedIdx >= 0 && bedIdx % 2 === 0;
-      const isRightBedSlot = isBedSlot && bedIdx >= 0 && bedIdx % 2 === 1;
-      const slotDisplayLabel = isBedSlot
-        ? `${isLeftBedSlot ? '左' : '右'}车斗${packVeh.bedCapacity > 2 ? bedIdx + 1 : ''}`
-        : def.label;
-      const isCounterweightSlot =
-        !mounted &&
-        ((rigPhys.chassisTiltRad < -0.032 && (isRightBedSlot || slot.kind === 'side_right')) ||
-          (rigPhys.chassisTiltRad > 0.032 && (isLeftBedSlot || slot.kind === 'side_left')));
-      if (mounted) {
-        ResourceManager.drawParcelArt(
-          ctx,
-          r.x + pk.s(5),
-          r.y + pk.s(5),
-          pk.s(24),
-          pk.s(24),
-          mounted.parcel,
-          false,
-          false,
-          isSideAlleyHazard ? 'scared' : 'happy'
-        );
-        ctx.fillStyle = isSideAlleyHazard ? '#B91C1C' : '#92400E';
-        ctx.font = `bold ${pk.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, slotDisplayLabel, r.x + pk.s(32), r.y + r.h * 0.36, r.w - pk.s(36));
-        ctx.fillStyle = isSideAlleyHazard ? '#DC2626' : '#B45309';
-        ctx.font = `bold ${pk.font(6.8, 6.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(
-          ctx,
-          isSideAlleyHazard ? '窄巷刮墙!' : '点此取下',
-          r.x + pk.s(32),
-          r.y + r.h * 0.68,
-          r.w - pk.s(36)
-        );
-      } else {
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `900 ${pk.font(10.8, 9.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(
+        ctx,
+        inspectDiag.verdictTitle,
+        repX + pk.s(14) + badgePillW,
+        repY + pk.s(2) + headH * 0.52,
+        repW - badgePillW - pk.s(22)
+      );
+
+      // Helper to draw a large-font suggestion row (supports 1 or 2 clean lines without tiny shrinking)
+      const bodyTopY = repY + headH + pk.s(6);
+      const bodyAvailH = repH - headH - pk.s(10);
+      const rowGap = pk.s(5);
+      const rowH = (bodyAvailH - rowGap) * 0.5;
+      const rowX = repX + pk.s(8);
+      const rowW = repW - pk.s(16);
+
+      const drawSuggestionRow = (
+        rowIndex: 0 | 1,
+        badgeLabel: string,
+        text: string,
+        highlightStrap: boolean
+      ) => {
+        const ry = bodyTopY + rowIndex * (rowH + rowGap);
+        const rBg = highlightStrap ? '#FEF3C7' : '#FFFFFF';
+        const rBorder = highlightStrap
+          ? '#F59E0B'
+          : inspectDiag.severity === 'safe'
+            ? '#86EFAC'
+            : '#E5CFA8';
+        const pillCol = highlightStrap
+          ? '#D97706'
+          : rowIndex === 0
+            ? inspectDiag.severity === 'safe'
+              ? '#15803D'
+              : '#B45309'
+            : '#0284C7';
+
+        ctx.fillStyle = rBg;
+        ctx.strokeStyle = rBorder;
+        ctx.lineWidth = pk.lw(highlightStrap ? 1.7 : 1.3);
+        ctx.beginPath();
+        ctx.roundRect(rowX, ry, rowW, rowH, pk.s(8));
+        ctx.fill();
+        ctx.stroke();
+
+        const tagW = pk.s(46);
+        const tagH = Math.min(pk.s(20), rowH - pk.s(6));
+        const tagX = rowX + pk.s(6);
+        const tagY = ry + (rowH - tagH) * 0.5;
+        ctx.fillStyle = pillCol;
+        ctx.beginPath();
+        ctx.roundRect(tagX, tagY, tagW, tagH, pk.s(5));
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = `900 ${pk.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = isSideAlleyHazard ? '#B91C1C' : '#8C6239';
-        ctx.font = `${pk.font(13, 10)}px sans-serif`;
-        ResourceManager.drawText(ctx, def.icon, r.x + r.w * 0.5, r.y + r.h * 0.28);
-        ctx.font = `bold ${pk.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        ResourceManager.drawText(ctx, slotDisplayLabel, r.x + r.w * 0.5, r.y + r.h * 0.56, r.w - pk.s(8));
-        ctx.fillStyle = isSideAlleyHazard
-          ? '#DC2626'
-          : isCounterweightSlot || isTerrainHelperSlot
-            ? '#15803D'
-            : '#B07A45';
-        ctx.font = `bold ${pk.font(6.8, 6.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-        const slotHintTxt = isSideAlleyHazard
-          ? '窄巷慎用'
-          : isCounterweightSlot
+        ResourceManager.drawText(ctx, badgeLabel, tagX + tagW * 0.5, tagY + tagH * 0.53, tagW - pk.s(4));
+
+        const txtX = tagX + tagW + pk.s(8);
+        const txtMaxW = rowW - tagW - pk.s(20);
+        ctx.fillStyle = highlightStrap ? '#92400E' : INK;
+        ctx.font = `bold ${pk.font(10.4, 9.0)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+
+        if (ctx.measureText(text).width <= txtMaxW || rowH < pk.s(26)) {
+          ResourceManager.drawText(ctx, text, txtX, ry + rowH * 0.52, txtMaxW);
+        } else {
+          // Wrap cleanly into 2 lines so font stays large and legible
+          let splitIdx = Math.floor(text.length * 0.52);
+          for (let ci = 1; ci < text.length; ci++) {
+            if (ctx.measureText(text.slice(0, ci)).width > txtMaxW) {
+              splitIdx = Math.max(1, ci - 1);
+              break;
+            }
+          }
+          const line1 = text.slice(0, splitIdx);
+          const line2 = text.slice(splitIdx);
+          ctx.font = `bold ${pk.font(9.6, 8.4)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ResourceManager.drawText(ctx, line1, txtX, ry + rowH * 0.33, txtMaxW);
+          ResourceManager.drawText(ctx, line2, txtX, ry + rowH * 0.72, txtMaxW);
+        }
+      };
+
+      drawSuggestionRow(0, '建议①', inspectDiag.suggestion1, false);
+      drawSuggestionRow(
+        1,
+        inspectDiag.recommendStrap && !this.strapBound ? '🪢绑带' : '建议②',
+        inspectDiag.suggestion2,
+        inspectDiag.recommendStrap && !this.strapBound
+      );
+      ctx.restore();
+    } else {
+      // ---------- MOUNT SLOTS (Normal Packing Mode) ----------
+      const mountSel =
+        this.packingTrayTouched && this.packing.selectedTrayIndex !== null
+          ? this.packing.tray[this.packing.selectedTrayIndex] ?? null
+          : null;
+      for (const slot of pk.mountRects) {
+        const mounted = this.packing.getMount(slot.id);
+        const def = MOUNT_SLOT_DEFS[slot.kind];
+        const r = slot.rect;
+        const eligible = !!mountSel && !mounted && parcelCanMount(mountSel.type, slot.kind);
+        const blockedSlot = !!mountSel && !mounted && !parcelCanMount(mountSel.type, slot.kind);
+        const isSideSlot = slot.kind === 'side_left' || slot.kind === 'side_right';
+        const isTerrainHelperSlot =
+          (slot.kind === 'bed' && terrainCheck.hasTerrain) ||
+          (isSideSlot && terrainCheck.hasHeightBar && !terrainCheck.hasNarrowAlley);
+        ctx.save();
+        spriteManager.drawCelPanel(
+          ctx,
+          r.x,
+          r.y,
+          r.w,
+          r.h,
+          pk.s(10),
+          mounted ? '#FEF3C7' : '#FFFDF5',
+          mounted ? '#D97706' : isTerrainHelperSlot ? '#16A34A' : '#EADBC0',
+          pk.lw(2)
+        );
+        const isBedSlot = slot.kind === 'bed';
+        let bedIdx = -1;
+        if (isBedSlot && slot.id.startsWith('bed_')) {
+          const parsed = parseInt(slot.id.slice(4), 10);
+          if (!Number.isNaN(parsed) && parsed >= 1) bedIdx = parsed - 1;
+        }
+        const isLeftBedSlot = isBedSlot && bedIdx >= 0 && bedIdx % 2 === 0;
+        const isRightBedSlot = isBedSlot && bedIdx >= 0 && bedIdx % 2 === 1;
+        const slotDisplayLabel = isBedSlot
+          ? `${isLeftBedSlot ? '左' : '右'}车斗${packVeh.bedCapacity > 2 ? bedIdx + 1 : ''}`
+          : def.label;
+        const isCounterweightSlot =
+          !mounted &&
+          ((rigPhys.chassisTiltRad < -0.032 && (isRightBedSlot || slot.kind === 'side_right')) ||
+            (rigPhys.chassisTiltRad > 0.032 && (isLeftBedSlot || slot.kind === 'side_left')));
+        if (mounted) {
+          ResourceManager.drawParcelArt(
+            ctx,
+            r.x + pk.s(5),
+            r.y + pk.s(5),
+            pk.s(24),
+            pk.s(24),
+            mounted.parcel,
+            false,
+            false,
+            'happy'
+          );
+          ctx.fillStyle = '#92400E';
+          ctx.font = `bold ${pk.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ResourceManager.drawText(ctx, slotDisplayLabel, r.x + pk.s(32), r.y + r.h * 0.36, r.w - pk.s(36));
+          ctx.fillStyle = '#B45309';
+          ctx.font = `bold ${pk.font(6.8, 6.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ResourceManager.drawText(
+            ctx,
+            '点此取下',
+            r.x + pk.s(32),
+            r.y + r.h * 0.68,
+            r.w - pk.s(36)
+          );
+        } else {
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#8C6239';
+          ctx.font = `${pk.font(13, 10)}px sans-serif`;
+          ResourceManager.drawText(ctx, def.icon, r.x + r.w * 0.5, r.y + r.h * 0.28);
+          ctx.font = `bold ${pk.font(8, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ResourceManager.drawText(ctx, slotDisplayLabel, r.x + r.w * 0.5, r.y + r.h * 0.56, r.w - pk.s(8));
+          ctx.fillStyle = isCounterweightSlot || isTerrainHelperSlot ? '#15803D' : '#B07A45';
+          ctx.font = `bold ${pk.font(6.8, 6.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          const slotHintTxt = isCounterweightSlot
             ? '✓配平底盘'
             : slot.kind === 'bed' && terrainCheck.hasTerrain
               ? '✓过杆穿巷稳'
               : isSideSlot && terrainCheck.hasHeightBar
                 ? '✓降高过限高'
                 : def.hint;
-        ResourceManager.drawText(ctx, slotHintTxt, r.x + r.w * 0.5, r.y + r.h * 0.80, r.w - pk.s(8));
-      }
+          ResourceManager.drawText(ctx, slotHintTxt, r.x + r.w * 0.5, r.y + r.h * 0.80, r.w - pk.s(8));
+        }
 
-      // Selection-aware affordance: eligible slots pulse green, blocked ones dim out.
-      if (eligible) {
-        const pulse = platform.getReducedMotion()
-          ? 0.6
-          : 0.55 + 0.35 * Math.sin(this.visualTime * 6);
-        ctx.strokeStyle = `rgba(22, 163, 74, ${pulse})`;
-        ctx.lineWidth = pk.lw(2.6);
-        ctx.beginPath();
-        ctx.roundRect(r.x - pk.s(2), r.y - pk.s(2), r.w + pk.s(4), r.h + pk.s(4), pk.s(12));
-        ctx.stroke();
-        ctx.fillStyle = '#16A34A';
-        ctx.beginPath();
-        ctx.arc(r.x + r.w - pk.s(10), r.y + pk.s(10), pk.s(8), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = `900 ${pk.font(11, 9)}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, '+', r.x + r.w - pk.s(10), r.y + pk.s(10));
-      } else if (blockedSlot) {
-        ctx.fillStyle = 'rgba(120, 113, 108, 0.28)';
-        ctx.beginPath();
-        ctx.roundRect(r.x, r.y, r.w, r.h, pk.s(10));
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(120, 113, 108, 0.8)';
-        ctx.lineWidth = pk.lw(2);
-        ctx.beginPath();
-        ctx.moveTo(r.x + pk.s(10), r.y + pk.s(10));
-        ctx.lineTo(r.x + pk.s(20), r.y + pk.s(20));
-        ctx.moveTo(r.x + pk.s(20), r.y + pk.s(10));
-        ctx.lineTo(r.x + pk.s(10), r.y + pk.s(20));
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // ---------- TRAY ----------
-    const tr = pk.trayPanelRect;
-    ResourceManager.drawCreamPanel(ctx, tr.x, tr.y, tr.w, tr.h, pk.s(14));
-    if (this.packing.tray.length === 0) {
-      ctx.fillStyle = stats.isFull ? '#15803D' : '#8C6239';
-      ctx.font = `bold ${pk.font(11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ResourceManager.drawText(
-        ctx,
-        stats.isFull ? '装不下了！点击下方出发' : '剩下的件留在驿站，可以出发了',
-        cx,
-        tr.y + tr.h * 0.48,
-        tr.w - pk.s(20)
-      );
-    } else {
-      const maxTray = Math.min(14, this.packing.tray.length);
-      for (let i = 0; i < maxTray; i++) {
-        const p = this.packing.tray[i];
-        const r = this.getTowerTrayRect(i);
-        if (this.isDraggingParcel && this.dragTrayIdx === i) {
-          ctx.fillStyle = 'rgba(74, 44, 24, 0.16)';
+        if (eligible) {
+          const pulse = platform.getReducedMotion()
+            ? 0.6
+            : 0.55 + 0.35 * Math.sin(this.visualTime * 6);
+          ctx.strokeStyle = `rgba(22, 163, 74, ${pulse})`;
+          ctx.lineWidth = pk.lw(2.6);
           ctx.beginPath();
-          ctx.roundRect(r.x, r.y, r.w, r.h, pk.s(6));
-          ctx.fill();
-          continue;
-        }
-        const canFitCurrentAny = this.packing.getValidTowerOffsets(p).length > 0;
-        const canFitCurrentDirect = this.packing.getValidTowerOffsets(p, false).length > 0;
-        const canMountAny = pk.mountRects.some(
-          (s) => !this.packing.getMount(s.id) && parcelCanMount(p.type, s.kind)
-        );
-        const rotProbe = p.w !== p.h ? { ...p, w: p.h, h: p.w } : null;
-        const canFitRotatedDirect =
-          !canFitCurrentDirect &&
-          rotProbe !== null &&
-          this.packing.getValidTowerOffsets(rotProbe, false).length > 0;
-        const canFitRotatedAny =
-          !canFitCurrentAny &&
-          rotProbe !== null &&
-          this.packing.getValidTowerOffsets(rotProbe).length > 0;
-        const canFitRotated = canFitRotatedDirect || canFitRotatedAny;
-        const trayUnfit = !canFitCurrentAny && !canMountAny && !canFitRotatedAny;
-        ctx.save();
-        if (trayUnfit) ctx.globalAlpha = 0.58;
-        ResourceManager.drawParcelArt(
-          ctx,
-          r.x,
-          r.y,
-          r.w,
-          r.h,
-          p,
-          this.packing.selectedTrayIndex === i,
-          false,
-          this.getPackingParcelMood(p)
-        );
-        if (p.urgency && p.urgency !== 'normal') {
-          ctx.fillStyle = p.urgency === 'express' ? '#DC2626' : '#D97706';
-          ctx.beginPath();
-          ctx.roundRect(r.x + 1, r.y + 1, pk.s(13), pk.s(10), pk.s(3));
-          ctx.fill();
-          ctx.fillStyle = '#FFFFFF';
-          ctx.font = `bold ${pk.font(7.5, 7)}px sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ResourceManager.drawText(ctx, p.urgency === 'express' ? '⚡' : '★', r.x + pk.s(7.5), r.y + pk.s(6));
-        }
-        if (levelCfg.level >= 5 && !levelCfg.mechanics.lifoTower && p.orderRole !== 'bonus' && p.stopOrder) {
-          const sr = pk.s(6.2);
-          const sx = r.x + r.w - sr - pk.s(1);
-          const sy = r.y + sr + pk.s(1);
-          ctx.fillStyle = (p.stopOrder ?? 99) <= 2 ? '#0284C7' : '#78553A';
-          ctx.beginPath();
-          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#FFFFFF';
-          ctx.font = `bold ${pk.font(7, 6.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ResourceManager.drawText(ctx, this.formatStopBadge(p.stopOrder), sx, sy + pk.s(0.3));
-        }
-        // Unified weight-class badge at bottom-left (重/偏/高/液/轻), matching Pickup cards 1:1
-        {
-          const mp = getParcelMassProfile(p);
-          const wr = pk.s(5.6);
-          const wx = r.x + wr + pk.s(1);
-          const wy = r.y + r.h - wr - pk.s(1);
-          ctx.fillStyle = mp.dotColor;
-          ctx.strokeStyle = '#FFFDF5';
-          ctx.lineWidth = pk.lw(1);
-          ctx.beginPath();
-          ctx.arc(wx, wy, wr, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.roundRect(r.x - pk.s(2), r.y - pk.s(2), r.w + pk.s(4), r.h + pk.s(4), pk.s(12));
           ctx.stroke();
+          ctx.fillStyle = '#16A34A';
+          ctx.beginPath();
+          ctx.arc(r.x + r.w - pk.s(10), r.y + pk.s(10), pk.s(8), 0, Math.PI * 2);
+          ctx.fill();
           ctx.fillStyle = '#FFFFFF';
-          ctx.font = `bold ${pk.font(6.6, 5.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+          ctx.font = `900 ${pk.font(11, 9)}px sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ResourceManager.drawText(ctx, mp.weightLabel, wx, wy + pk.s(0.4));
+          ResourceManager.drawText(ctx, '+', r.x + r.w - pk.s(10), r.y + pk.s(10));
+        } else if (blockedSlot) {
+          ctx.fillStyle = 'rgba(120, 113, 108, 0.28)';
+          ctx.beginPath();
+          ctx.roundRect(r.x, r.y, r.w, r.h, pk.s(10));
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(120, 113, 108, 0.8)';
+          ctx.lineWidth = pk.lw(2);
+          ctx.beginPath();
+          ctx.moveTo(r.x + pk.s(10), r.y + pk.s(10));
+          ctx.lineTo(r.x + pk.s(20), r.y + pk.s(20));
+          ctx.moveTo(r.x + pk.s(20), r.y + pk.s(10));
+          ctx.lineTo(r.x + pk.s(10), r.y + pk.s(20));
+          ctx.stroke();
         }
         ctx.restore();
-        const sizeLabel = canFitRotated
-          ? `${p.w}×${p.h} ↻`
-          : trayUnfit
-            ? `${p.w}×${p.h} 满`
-            : `${p.w}×${p.h}`;
-        ctx.fillStyle = canFitRotated ? '#D97706' : trayUnfit ? '#DC2626' : INK;
-        ctx.font = `bold ${pk.font(maxTray > 6 ? 7.5 : 8.5, 7)}px sans-serif`;
+      }
+
+      // ---------- TRAY (Normal Packing Mode) ----------
+      const tr = pk.trayPanelRect;
+      ResourceManager.drawCreamPanel(ctx, tr.x, tr.y, tr.w, tr.h, pk.s(14));
+      if (this.packing.tray.length === 0) {
+        ctx.fillStyle = stats.isFull ? '#15803D' : '#8C6239';
+        ctx.font = `bold ${pk.font(11.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
         ctx.textAlign = 'center';
-        ctx.textBaseline = 'alphabetic';
-        ResourceManager.drawText(ctx, sizeLabel, r.x + r.w / 2, r.y + r.h + pk.s(10));
+        ctx.textBaseline = 'middle';
+        ResourceManager.drawText(
+          ctx,
+          stats.isFull ? '装不下了！点击下方出发' : '剩下的件留在驿站，可以出发了',
+          cx,
+          tr.y + tr.h * 0.48,
+          tr.w - pk.s(20)
+        );
+      } else {
+        const maxTray = Math.min(14, this.packing.tray.length);
+        for (let i = 0; i < maxTray; i++) {
+          const p = this.packing.tray[i];
+          const r = this.getTowerTrayRect(i);
+          if (this.isDraggingParcel && this.dragTrayIdx === i) {
+            ctx.fillStyle = 'rgba(74, 44, 24, 0.16)';
+            ctx.beginPath();
+            ctx.roundRect(r.x, r.y, r.w, r.h, pk.s(6));
+            ctx.fill();
+            continue;
+          }
+          const canFitCurrentAny = this.packing.getValidTowerOffsets(p).length > 0;
+          const canFitCurrentDirect = this.packing.getValidTowerOffsets(p, false).length > 0;
+          const canMountAny = pk.mountRects.some(
+            (s) => !this.packing.getMount(s.id) && parcelCanMount(p.type, s.kind)
+          );
+          const rotProbe = p.w !== p.h ? { ...p, w: p.h, h: p.w } : null;
+          const canFitRotatedDirect =
+            !canFitCurrentDirect &&
+            rotProbe !== null &&
+            this.packing.getValidTowerOffsets(rotProbe, false).length > 0;
+          const canFitRotatedAny =
+            !canFitCurrentAny &&
+            rotProbe !== null &&
+            this.packing.getValidTowerOffsets(rotProbe).length > 0;
+          const canFitRotated = canFitRotatedDirect || canFitRotatedAny;
+          const trayUnfit = !canFitCurrentAny && !canMountAny && !canFitRotatedAny;
+          ctx.save();
+          if (trayUnfit) ctx.globalAlpha = 0.58;
+          ResourceManager.drawParcelArt(
+            ctx,
+            r.x,
+            r.y,
+            r.w,
+            r.h,
+            p,
+            this.packing.selectedTrayIndex === i,
+            false,
+            this.getPackingParcelMood(p)
+          );
+          if (p.urgency && p.urgency !== 'normal') {
+            ctx.fillStyle = p.urgency === 'express' ? '#DC2626' : '#D97706';
+            ctx.beginPath();
+            ctx.roundRect(r.x + 1, r.y + 1, pk.s(13), pk.s(10), pk.s(3));
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = `bold ${pk.font(7.5, 7)}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ResourceManager.drawText(ctx, p.urgency === 'express' ? '⚡' : '★', r.x + pk.s(7.5), r.y + pk.s(6));
+          }
+          if (levelCfg.level >= 5 && !levelCfg.mechanics.lifoTower && p.orderRole !== 'bonus' && p.stopOrder) {
+            const sr = pk.s(6.2);
+            const sx = r.x + r.w - sr - pk.s(1);
+            const sy = r.y + sr + pk.s(1);
+            ctx.fillStyle = (p.stopOrder ?? 99) <= 2 ? '#0284C7' : '#78553A';
+            ctx.beginPath();
+            ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = `bold ${pk.font(7, 6.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ResourceManager.drawText(ctx, this.formatStopBadge(p.stopOrder), sx, sy + pk.s(0.3));
+          }
+          {
+            const mp = getParcelMassProfile(p);
+            const wr = pk.s(5.6);
+            const wx = r.x + wr + pk.s(1);
+            const wy = r.y + r.h - wr - pk.s(1);
+            ctx.fillStyle = mp.dotColor;
+            ctx.strokeStyle = '#FFFDF5';
+            ctx.lineWidth = pk.lw(1);
+            ctx.beginPath();
+            ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = `bold ${pk.font(6.6, 5.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ResourceManager.drawText(ctx, mp.weightLabel, wx, wy + pk.s(0.4));
+          }
+          ctx.restore();
+          const sizeLabel = canFitRotated
+            ? `${p.w}×${p.h} ↻`
+            : trayUnfit
+              ? `${p.w}×${p.h} 满`
+              : `${p.w}×${p.h}`;
+          ctx.fillStyle = canFitRotated ? '#D97706' : trayUnfit ? '#DC2626' : INK;
+          ctx.font = `bold ${pk.font(maxTray > 6 ? 7.5 : 8.5, 7)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'alphabetic';
+          ResourceManager.drawText(ctx, sizeLabel, r.x + r.w / 2, r.y + r.h + pk.s(10));
+        }
       }
     }
 
@@ -29697,47 +30139,34 @@ export class GameCore {
       ctx.restore();
     }
 
-    // Bottom actions: persistent "行前验车" IAA / toggle on the left, "出发派送！" on the right
+    // Bottom actions:
+    // - In Dedicated Inspection View: Left "◀ 返回调整" (exits back to packing), Right "直接出发！"
+    // - In Normal Packing: Left "🔍 验车卡×N" / "▶ 行前验车" (or "📋 查看报告" if unmodified since last scan), Right "出发派送！"
     const ins = pk.inspectRect;
     const dep = pk.departRect;
     this.packingUnloadPreviewRect = ins;
     const inspectFeatureOpen = levelCfg.level >= 5 && !levelCfg.isTutorial;
-    const inspectReady = inspectFeatureOpen && !!postStopEvo;
+    const hasCargoToInspect = this.packing.placed.length + this.packing.mounts.length > 0;
     let insLabel: string;
     let insTheme: 'gold' | 'green' | 'cream' | 'gray';
-    if (!inspectFeatureOpen) {
-      insLabel = '🔍 5关验车';
-      insTheme = 'gray';
-    } else if (!postStopEvo) {
-      insLabel = levelCfg.mechanics.lifoTower ? '🔍 装≥2件验' : '🔍 装≥2站验';
-      insTheme = 'gray';
-    } else if (!this.packingInspectUnlocked) {
-      insLabel = this.inspectCardsRemaining > 0 ? `🔍 验车卡×${this.inspectCardsRemaining}` : '▶ 行前验车';
+    if (inspectViewActive) {
+      insLabel = '◀ 返回调整';
       insTheme = 'cream';
-    } else if (unloadPreviewActive) {
-      insLabel = '◀ 返回当前';
+    } else if (!inspectFeatureOpen) {
+      insLabel = '🔒 5关验车';
+      insTheme = 'gray';
+    } else if (!hasCargoToInspect) {
+      insLabel = '🔍 装车后验';
+      insTheme = 'gray';
+    } else if (inspectScanActive) {
+      insLabel = '📡 扫描中...';
+      insTheme = 'gold';
+    } else if (this.packingInspectUnlocked && !this.packingInspectDirty) {
+      insLabel = '📋 查看报告';
       insTheme = 'green';
     } else {
-      const stopGlyph = this.formatStopBadge(postStopEvo.firstStopOrder);
-      insLabel = `🔮 ${stopGlyph}站卸后`;
+      insLabel = this.inspectCardsRemaining > 0 ? `🔍 验车卡×${this.inspectCardsRemaining}` : '▶ 行前验车';
       insTheme = 'cream';
-    }
-    if (
-      inspectReady &&
-      ((!this.packingInspectUnlocked && (this.packing.placed.length >= 2 || towerH >= 2.5)) ||
-        (this.packingInspectUnlocked && !unloadPreviewActive && postStopEvo!.severity === 'danger'))
-    ) {
-      const insPulse = platform.getReducedMotion() ? 0.78 : 0.45 + 0.55 * Math.sin(this.visualTime * 5.8);
-      ctx.save();
-      ctx.strokeStyle =
-        this.packingInspectUnlocked && postStopEvo!.severity === 'danger'
-          ? `rgba(220, 38, 38, ${0.48 + 0.45 * insPulse})`
-          : `rgba(217, 119, 6, ${0.45 + 0.48 * insPulse})`;
-      ctx.lineWidth = pk.lw(2.6);
-      ctx.beginPath();
-      ctx.roundRect(ins.x - pk.s(2), ins.y - pk.s(2), ins.w + pk.s(4), ins.h + pk.s(4), pk.s(15));
-      ctx.stroke();
-      ctx.restore();
     }
     ResourceManager.drawCandyButton(
       ctx,
@@ -29756,78 +30185,39 @@ export class GameCore {
       dep.y,
       dep.w,
       dep.h,
-      '出发派送！',
+      inspectViewActive ? '直接出发！' : '出发派送！',
       this.packing.placed.length > 0 ? 'gold' : 'gray',
       pk.font(15.5, 12),
       false
     );
 
-    // Animated visual guide pointing the player to the top-right strap button when tower is shaking
+    // Animated visual guide pointing the player to the top-right strap button (only on Lv.4 tutorial or after inspection)
     if (showStrapGuide && !this.strapAdModal.active) {
       const sr = pk.strapRect;
       const reduced = platform.getReducedMotion();
       ctx.save();
 
-      // 1) Staggered expanding golden ripple rings around the top-right button
+      // 1) Staggered expanding golden capsule ripple rings around the top-right button
       if (!reduced) {
         for (let ri = 0; ri < 2; ri++) {
           const phase = (this.visualTime * 0.95 + ri * 0.5) % 1;
-          const expand = pk.s(2 + phase * 10);
-          const alpha = (1 - phase) * 0.68;
+          const expand = pk.s(2 + phase * 8);
+          const alpha = (1 - phase) * 0.62;
           ctx.strokeStyle = `rgba(250, 204, 21, ${alpha})`;
-          ctx.lineWidth = pk.lw(2.4 - phase * 1.1);
+          ctx.lineWidth = pk.lw(2.2 - phase * 1.0);
           ctx.beginPath();
-          ctx.roundRect(sr.x - expand, sr.y - expand, sr.w + expand * 2, sr.h + expand * 2, pk.s(14 + phase * 5));
+          ctx.roundRect(
+            sr.x - expand,
+            sr.y - expand,
+            sr.w + expand * 2,
+            sr.h + expand * 2,
+            (sr.h + expand * 2) * 0.5
+          );
           ctx.stroke();
         }
       }
 
-      // 2) Compact upward-pointing callout tag docked cleanly in the gap right under pk.strapRect (above summary price)
-      const bobY = reduced ? 0 : Math.sin(this.visualTime * 6.2) * pk.s(1.6);
-      const badgeW = pk.s(72);
-      const badgeH = pk.s(15);
-      const badgeX = sr.x + pk.s(2);
-      const badgeY = sr.y + sr.h + pk.s(2.5) + bobY;
-      const arrowX = badgeX + badgeW * 0.44;
-      const arrowTipY = badgeY - pk.s(4.5);
-
-      ctx.fillStyle = '#9A3412';
-      ctx.strokeStyle = '#FDE047';
-      ctx.lineWidth = pk.lw(1.4);
-      ctx.beginPath();
-      ctx.roundRect(badgeX, badgeY, badgeW, badgeH, pk.s(5));
-      ctx.fill();
-      ctx.stroke();
-
-      // Upward stem arrow pointing directly into the bottom of the top-right button
-      ctx.fillStyle = '#9A3412';
-      ctx.beginPath();
-      ctx.moveTo(arrowX - pk.s(4), badgeY + pk.s(0.8));
-      ctx.lineTo(arrowX, arrowTipY);
-      ctx.lineTo(arrowX + pk.s(4), badgeY + pk.s(0.8));
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#FDE047';
-      ctx.lineWidth = pk.lw(1.3);
-      ctx.beginPath();
-      ctx.moveTo(arrowX - pk.s(4), badgeY + pk.s(0.4));
-      ctx.lineTo(arrowX, arrowTipY);
-      ctx.lineTo(arrowX + pk.s(4), badgeY + pk.s(0.4));
-      ctx.stroke();
-
-      ctx.fillStyle = '#FFFDF5';
-      ctx.font = `900 ${pk.font(7.8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ResourceManager.drawText(
-        ctx,
-        this.strapsRemaining <= 0 ? '点此免费领' : '点此绑紧',
-        badgeX + badgeW * 0.5,
-        badgeY + badgeH * 0.53,
-        badgeW - pk.s(6)
-      );
-
-      // 3) Animated cartoon vector tapping hand at bottom-right rim of pk.strapRect
+      // 2) Animated cartoon vector tapping hand at bottom-right rim of pk.strapRect (no badge overlapping summary price)
       const tapCycle = reduced ? 0 : (this.visualTime * 1.65) % 1;
       const tapDip = reduced ? 0 : Math.sin(tapCycle * Math.PI * 2);
       const tapPress = reduced ? 0 : Math.max(0, -tapDip);
@@ -30435,28 +30825,11 @@ export class GameCore {
     const gate = this.driving.gateBanner;
     if (gate && this.departCountdown <= 0) {
       const alpha = Math.max(0, Math.min(1, gate.timer * 3));
-      const hasRightTags =
-        this.fragileDurability > 0 ||
-        this.freshTimer > 0 ||
-        this.synergyDashTimer > 0 ||
-        this.runSynergyParcelIds.size > 0 ||
-        this.runFragileShieldCharges > 0 ||
-        this.runTowerHeavyLow ||
-        this.runCantileverCount > 0 ||
-        this.runFanColdChain ||
-        this.runHeavyBulldozer ||
-        this.runTopDownOrderBonus ||
-        this.runSameStopBundleParcelIds.size > 0 ||
-        this.runCushionShieldCharges > 0 ||
-        this.runTwinBalance ||
-        (this.runUrgentTopBonus && this.getActiveLevelConfig().level > 4);
       const hasShapeTag = !!(gate.left?.shapeTag || gate.right?.shapeTag);
       const gy = dl.topPad + dl.s(122);
-      const gw = hasRightTags
-        ? Math.max(dl.s(196), dl.stageWidth - dl.s(122))
-        : Math.min(dl.stageWidth - dl.s(28), dl.s(306));
+      const gw = Math.min(dl.stageWidth - dl.s(28), dl.s(306));
       const gh = hasShapeTag ? dl.s(41) : dl.s(30);
-      const gx = hasRightTags ? dl.stageLeft + dl.s(10) : dl.cx - gw * 0.5;
+      const gx = dl.cx - gw * 0.5;
       const gcx = gx + gw * 0.5;
       const sideColW = gw * 0.44;
       ctx.save();
@@ -30876,27 +31249,10 @@ export class GameCore {
     const queued = this.activeDeliveryOrders.filter((o) => !o.delivered && !o.patienceStarted);
     if (queued.length > 0 && this.departCountdown <= 0 && !this.driving.gateBanner && !this.doorstep) {
       const next = queued[0];
-      const hasRightTags =
-        this.fragileDurability > 0 ||
-        this.freshTimer > 0 ||
-        this.synergyDashTimer > 0 ||
-        this.runSynergyParcelIds.size > 0 ||
-        this.runFragileShieldCharges > 0 ||
-        this.runTowerHeavyLow ||
-        this.runCantileverCount > 0 ||
-        this.runFanColdChain ||
-        this.runHeavyBulldozer ||
-        this.runTopDownOrderBonus ||
-        this.runSameStopBundleParcelIds.size > 0 ||
-        this.runCushionShieldCharges > 0 ||
-        this.runTwinBalance ||
-        (this.runUrgentTopBonus && this.getActiveLevelConfig().level > 4);
       const qy = dl.topPad + dl.s(154);
-      const qw = hasRightTags
-        ? Math.max(dl.s(188), dl.stageWidth - dl.s(124))
-        : Math.min(dl.stageWidth - dl.s(36), dl.s(250));
+      const qw = Math.min(dl.stageWidth - dl.s(36), dl.s(250));
       const qh = dl.s(20);
-      const qx = hasRightTags ? dl.stageLeft + dl.s(10) : dl.cx - qw * 0.5;
+      const qx = dl.cx - qw * 0.5;
       ctx.fillStyle = 'rgba(74, 44, 24, 0.24)';
       ctx.beginPath();
       ctx.roundRect(qx, qy + dl.s(2), qw, qh, qh * 0.5);

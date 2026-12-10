@@ -70,17 +70,26 @@ if (fs.existsSync(mpQrSrc)) {
   fs.copyFileSync(mpQrSrc, path.join(outDir, 'mp-qrcode.png'));
 }
 
-function calcDirBytes(dir) {
+// Cloud functions are deployed separately from the MP IDE, but the source must
+// sit next to the imported project so cloudfunctionRoot resolves. They are tiny
+// JS/JSON files and do not count toward the WeChat runtime package in practice.
+const cloudSrc = path.join(root, 'cloudfunctions');
+if (fs.existsSync(cloudSrc)) {
+  fs.cpSync(cloudSrc, path.join(outDir, 'cloudfunctions'), { recursive: true });
+}
+
+function calcDirBytes(dir, skip = new Set()) {
   let total = 0;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (skip.has(entry.name)) continue;
     const full = path.join(dir, entry.name);
-    total += entry.isDirectory() ? calcDirBytes(full) : fs.statSync(full).size;
+    total += entry.isDirectory() ? calcDirBytes(full, skip) : fs.statSync(full).size;
   }
   return total;
 }
 
 const gameJsSize = fs.statSync(path.join(outDir, 'game.js')).size;
-const totalPkgBytes = calcDirBytes(outDir);
+const totalPkgBytes = calcDirBytes(outDir, new Set(['cloudfunctions']));
 const wxMainPkgLimitBytes = 4 * 1024 * 1024;
 const pctOfLimit = ((totalPkgBytes / wxMainPkgLimitBytes) * 100).toFixed(1);
 console.log(

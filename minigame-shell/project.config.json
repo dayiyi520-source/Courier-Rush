@@ -3,6 +3,7 @@
   "projectname": "Courier-Rush",
   "appid": "wx3e88a54acc9d4b2a",
   "compileType": "game",
+  "cloudfunctionRoot": "cloudfunctions/",
   "libVersion": "3.0.0",
   "setting": {
     "urlCheck": false,

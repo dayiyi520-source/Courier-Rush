@@ -5,7 +5,7 @@
  * Set the `leaderboardApiUrl` storage key to a production HTTPS endpoint
  * (and add it to the WeChat request domain whitelist) without a rebuild.
  */
-import { platform } from './PlatformAdapter';
+import { platform, LEADERBOARD_USE_CLOUD } from './PlatformAdapter';
 
 export type LeaderboardTab = 'earnings' | 'tower' | 'single' | 'clean' | 'intact';
 export type ChallengeMode = 'daily' | 'endless' | 'city';
@@ -142,6 +142,13 @@ class LeaderboardService {
       platform.saveData('leaderboardAlias', alias);
     }
     this.alias = alias;
+    // Cloud mode (when LEADERBOARD_USE_CLOUD is true) routes every request through
+    // the aggregated cloud function via cloud:// URLs - the 9 call sites stay unchanged.
+    // With the switch off (launch default) behaviour is identical to before.
+    if (LEADERBOARD_USE_CLOUD && platform.isMiniGame()) {
+      this.apiUrl = 'cloud://';
+      return;
+    }
     // Mini-game defaults to offline unless a backend URL is explicitly configured.
     // This avoids console ERR_CONNECTION_REFUSED noise during local DevTools testing.
     const defaultApi = platform.isMiniGame() ? '' : DEFAULT_LEADERBOARD_API_URL;

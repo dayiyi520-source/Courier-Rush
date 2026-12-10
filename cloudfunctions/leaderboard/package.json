@@ -1,0 +1,9 @@
+{
+  "name": "courier-rush-leaderboard",
+  "version": "1.0.0",
+  "description": "Aggregated leaderboard cloud function for Courier Rush",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

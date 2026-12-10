@@ -9,6 +9,36 @@ import { viewportAdapter } from './ViewportAdapter';
 declare const wx: any;
 const WX = typeof wx !== 'undefined' ? wx : null;
 
+/**
+ * Cloud development config. LEADERBOARD_USE_CLOUD is the master switch:
+ * false => the game behaves exactly as before (offline leaderboard), safe for launch.
+ * Set to true only after the cloud function is deployed and verified on a real device.
+ */
+export const CLOUD_ENV_ID = 'rush-d1g7sd5ng875c0ce3';
+export const LEADERBOARD_USE_CLOUD = false;
+const CLOUD_FUNCTION_NAME = 'leaderboard';
+const CLOUD_URL_PREFIX = 'cloud:';
+/** Maps the existing HTTP endpoint paths to cloud function action names. */
+const CLOUD_ACTION_MAP: Record<string, string> = {
+  '/api/leaderboard': 'getLeaderboard',
+  '/api/leaderboard/submit': 'submitLeaderboard',
+  '/api/percentile': 'getPercentile',
+  '/api/city/leaderboard': 'getCityLeaderboard',
+  '/api/challenge/leaderboard': 'getChallengeLeaderboard',
+  '/api/challenge/submit': 'submitChallenge',
+  '/api/challenge/percentile': 'getChallengePercentile',
+  '/api/festival/leaderboard': 'getFestivalLeaderboard',
+  '/api/festival/submit': 'submitFestival',
+};
+/** Extract path + query from a cloud: URL, tolerating cloud:/ and cloud:// forms. */
+function parseCloudUrl(url: string): { action: string; query: string } {
+  const raw = url.replace(/^cloud:\/*/, '');
+  const qIndex = raw.indexOf('?');
+  const path = qIndex >= 0 ? raw.slice(0, qIndex) : raw;
+  const query = qIndex >= 0 ? raw.slice(qIndex + 1) : '';
+  return { action: CLOUD_ACTION_MAP[path] || path, query };
+}
+
 export interface PointerEventData {
   x: number;
   y: number;
@@ -185,6 +215,15 @@ export class PlatformAdapter {
     this.cleanup();
 
     if (this.isWxGame && WX) {
+      // Cloud SDK is initialized lazily and only when the leaderboard switch is on.
+      // With the switch off (launch default) no cloud code runs at all.
+      if (LEADERBOARD_USE_CLOUD && WX.cloud && typeof WX.cloud.init === 'function') {
+        try {
+          WX.cloud.init({ env: CLOUD_ENV_ID, traceUser: true });
+        } catch {
+          // Cloud init failure is non-fatal; HTTP/offline path remains available.
+        }
+      }
       const m = this.readWxWindowMetrics();
       this.updateViewportMetrics(m.w, m.h, m.dpr, m.safeTop, m.safeBottom);
 
@@ -1052,8 +1091,70 @@ export class PlatformAdapter {
       .catch(() => null);
   }
 
-  /** GET JSON through the mini-game or browser transport. */
+  /**
+   * Route a cloud: URL to the leaderboard cloud function.
+   * URL shape: cloud:/api/<endpoint>?key=value (matches existing HTTP paths).
+   * Returns null on any failure so callers fall back to their local cache.
+   */
+  private callCloudByUrl<T>(url: string): Promise<T | null> {
+    if (!this.isWxGame || !WX?.cloud?.callFunction || !LEADERBOARD_USE_CLOUD) {
+      return Promise.resolve(null);
+    }
+    const { action, query } = parseCloudUrl(url);
+    const data: Record<string, unknown> = { action };
+    if (query) {
+      for (const pair of query.split('&')) {
+        const eq = pair.indexOf('=');
+        if (eq < 0) continue;
+        const key = decodeURIComponent(pair.slice(0, eq));
+        const value = decodeURIComponent(pair.slice(eq + 1));
+        const num = Number(value);
+        data[key] = value !== '' && Number.isFinite(num) ? num : value;
+      }
+    }
+    return new Promise((resolve) => {
+      try {
+        WX.cloud.callFunction({
+          name: CLOUD_FUNCTION_NAME,
+          data,
+          success: (res: { result?: unknown } | undefined) => {
+            const result = res?.result as T | undefined;
+            resolve(result && !(result as { error?: string }).error ? result : null);
+          },
+          fail: () => resolve(null),
+        });
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  /** POST JSON to a cloud function when the URL uses cloud: scheme. */
+  private postCloudByUrl<T>(url: string, body: Record<string, unknown>): Promise<T | null> {
+    if (!this.isWxGame || !WX?.cloud?.callFunction || !LEADERBOARD_USE_CLOUD) {
+      return Promise.resolve(null);
+    }
+    const { action } = parseCloudUrl(url);
+    return new Promise((resolve) => {
+      try {
+        WX.cloud.callFunction({
+          name: CLOUD_FUNCTION_NAME,
+          data: { ...body, action },
+          success: (res: { result?: unknown } | undefined) => {
+            const result = res?.result as T | undefined;
+            resolve(result && !(result as { error?: string }).error ? result : null);
+          },
+          fail: () => resolve(null),
+        });
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  /** GET JSON through cloud function, mini-game or browser transport. */
   public getJson<T>(url: string, timeout: number = 5000): Promise<T | null> {
+    if (url.startsWith(CLOUD_URL_PREFIX)) return this.callCloudByUrl<T>(url);
     if (this.isWxGame && WX?.request) {
       return new Promise((resolve) => {
         try {
@@ -1081,8 +1182,9 @@ export class PlatformAdapter {
       .catch(() => null);
   }
 
-  /** POST JSON through the mini-game or browser transport. */
+  /** POST JSON through cloud function, mini-game or browser transport. */
   public postJson<T>(url: string, body: Record<string, unknown>, timeout: number = 5000): Promise<T | null> {
+    if (url.startsWith(CLOUD_URL_PREFIX)) return this.postCloudByUrl<T>(url, body);
     if (this.isWxGame && WX?.request) {
       return new Promise((resolve) => {
         try {

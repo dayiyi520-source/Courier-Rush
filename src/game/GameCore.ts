@@ -9657,13 +9657,19 @@ export class GameCore {
     const chosen = this.pickup.getSelected();
     if (chosen.length < this.pickup.minSelect) {
       const pLayout = this.getPickupLayout();
+      const ctaTarget = {
+        x: pLayout.confirmCtaRect.x + pLayout.confirmCtaRect.w * 0.5,
+        y: pLayout.confirmCtaRect.y + pLayout.confirmCtaRect.h * 0.5,
+        w: pLayout.confirmCtaRect.w,
+        h: pLayout.confirmCtaRect.h,
+      };
       this.showGuide(
         this.pickup.minSelect >= 3
           ? `需带满 ${this.pickup.minSelect} 件再出发（叠高体验头重脚轻）`
           : this.pickup.minSelect >= 2
             ? '至少带 2 件再出发（顺路单也算）'
             : '还没拿件呢，先挑几件包裹',
-        { icon: '🛒', tone: 'blocked', target: pLayout.confirmCtaRect }
+        { icon: '🛒', tone: 'blocked', target: ctaTarget }
       );
       platform.playSound('timeout');
       return;
@@ -10452,10 +10458,11 @@ export class GameCore {
   public startDriving(): void {
     if (this.packing.placed.length === 0) {
       // No auto-packing any more: a run must be built by the player.
+      const tr = this.getPackingLayout().trayPanelRect;
       this.showGuide('先装几件包裹再出发', {
         icon: '📦',
         tone: 'blocked',
-        target: this.getPackingLayout().trayPanelRect,
+        target: { x: tr.x + tr.w * 0.5, y: tr.y + tr.h * 0.5, w: tr.w, h: tr.h },
       });
       return;
     }
@@ -10471,12 +10478,13 @@ export class GameCore {
       !this.activeSpecialQuestNeighborId &&
       totalLoadedParcels < minRequiredLoaded
     ) {
+      const tr = this.getPackingLayout().trayPanelRect;
       this.showGuide(
         `第${levelCfg.level}关需送达 ${levelCfg.goalDeliveries} 单，请至少把 ${minRequiredLoaded} 件快递装上车再出发`,
         {
           icon: '📦',
           tone: 'blocked',
-          target: this.getPackingLayout().trayPanelRect,
+          target: { x: tr.x + tr.w * 0.5, y: tr.y + tr.h * 0.5, w: tr.w, h: tr.h },
         }
       );
       return;
@@ -11670,8 +11678,8 @@ export class GameCore {
       const offCenter = Math.abs(com / halfWidth) > 0.3;
       const vm = this.getViewportMetrics();
       const winRect = {
-        x: vm.stageLeft + vm.s(8),
-        y: vm.topPad + vm.s(250),
+        x: vm.stageLeft + vm.s(8) + vm.s(34),
+        y: vm.topPad + vm.s(250) + vm.s(49),
         w: vm.s(68),
         h: vm.s(98),
       };
@@ -13067,10 +13075,11 @@ export class GameCore {
       return;
     }
     this.packingTime = 8;
+    const tr = this.getPackingLayout().trayPanelRect;
     this.showGuide('时间到，快装一件再出发！', {
       icon: '⏰',
       tone: 'blocked',
-      target: this.getPackingLayout().trayPanelRect,
+      target: { x: tr.x + tr.w * 0.5, y: tr.y + tr.h * 0.5, w: tr.w, h: tr.h },
     });
   }
 
@@ -15716,10 +15725,11 @@ export class GameCore {
       const isMandatoryGate = !!ent.gate && !!candidate && candidate.orderRole !== 'bonus' && !candidate.isTemp;
       const topIds = this.getTopParcels(2).map((p) => p.id);
       if (candidate && topIds.length > 0 && !topIds.includes(candidate.parcelId) && !onHook && !isMandatoryGate) {
+        const dr = this.getDrivingControlsLayout().targetRect;
         this.showGuide('先送塔顶那一件', {
           icon: '📦',
           tone: 'blocked',
-          target: this.getDrivingControlsLayout().targetRect,
+          target: { x: dr.x + dr.w * 0.5, y: dr.y + dr.h * 0.5, w: dr.w, h: dr.h },
         });
         return;
       }
@@ -19071,14 +19081,15 @@ export class GameCore {
         return;
       }
       const trayIdx = this.packing.selectedTrayIndex;
+      const slotTarget = { x: r.x + r.w * 0.5, y: r.y + r.h * 0.5, w: r.w, h: r.h };
       if (trayIdx === null) {
-        this.showGuide('先点下方包裹，再点挂载位', { icon: '🪝', tone: 'tip', target: r });
+        this.showGuide('先点下方包裹，再点挂载位', { icon: '🪝', tone: 'tip', target: slotTarget });
         return;
       }
       const parcel = this.packing.tray[trayIdx];
       const reason = parcel ? mountRejectionReason(parcel.type, slot.kind) : '这个件不能挂这里';
       if (!parcel || reason) {
-        this.showGuide(reason ?? '这个件不能挂这里', { icon: '🚫', tone: 'blocked', target: r });
+        this.showGuide(reason ?? '这个件不能挂这里', { icon: '🚫', tone: 'blocked', target: slotTarget });
         return;
       }
       const prevStrat = this.packing.getTowerStrategyAnalysis();
@@ -19609,19 +19620,6 @@ export class GameCore {
     if (this.state === 'LOBBY') {
       const ll = this.getLobbyLayout();
       if (this.showProfile) {
-        if (this.profileResetBtnRect) {
-          const rr = this.profileResetBtnRect;
-          if (x >= rr.x - ll.s(4) && x <= rr.x + rr.w + ll.s(4) && y >= rr.y - ll.s(4) && y <= rr.y + rr.h + ll.s(4)) {
-            if (!this.profileResetConfirm) {
-              this.profileResetConfirm = true;
-              platform.playSound('tap');
-            } else {
-              platform.playSound('upgrade');
-              this.resetAllProgressToFresh();
-            }
-            return;
-          }
-        }
         if (this.profileCityBtnRect) {
           const r = this.profileCityBtnRect;
           if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
@@ -23285,8 +23283,8 @@ export class GameCore {
     ResourceManager.drawText(
       ctx,
       this.hasSelectedCity
-        ? `[${cityZone.platePrefix}] Lv.${rank.level} ${rank.title} · ${this.totalEarnedCoins}币`
-        : `Lv.${rank.level} ${rank.title} · ${this.totalEarnedCoins}币`,
+        ? `[${cityZone.platePrefix}] Lv.${rank.level} ${rank.title} · ${this.coins}币`
+        : `Lv.${rank.level} ${rank.title} · ${this.coins}币`,
       rk.x + ll.s(10),
       rk.y + rk.h * 0.5,
       rk.w - ll.s(24)
@@ -24730,7 +24728,7 @@ export class GameCore {
 
     const honor = this.getPlayerHonorBadgeState();
     const rows: [string, string][] = [
-      ['今日营收 / 余额', `¥${this.todayEarnings} · ${this.coins}币`],
+      ['总收入 / 余额', `${this.totalEarnedCoins}币 / ${this.coins}币`],
       [
         '35城印章',
         honor.stampTitle
@@ -24799,37 +24797,12 @@ export class GameCore {
       ResourceManager.drawText(ctx, '已达最高荣誉 · 货塔宗师', ll.cx, barY + ll.s(21));
     }
 
-    const resetW = ll.s(76);
-    const resetH = ll.s(19);
-    const resetRect = {
-      x: x + w - ll.s(16) - resetW,
-      y: y + h - resetH - ll.s(8),
-      w: resetW,
-      h: resetH,
-    };
-    this.profileResetBtnRect = resetRect;
-    ctx.fillStyle = this.profileResetConfirm ? '#FEE2E2' : '#F3E8D2';
-    ctx.strokeStyle = this.profileResetConfirm ? '#DC2626' : '#C9A87D';
-    ctx.lineWidth = ll.lw(1.1);
-    ctx.beginPath();
-    ctx.roundRect(resetRect.x, resetRect.y, resetRect.w, resetRect.h, ll.s(6));
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = this.profileResetConfirm ? '#B91C1C' : '#8C6239';
-    ctx.font = `bold ${ll.font(8.5, 7.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ResourceManager.drawText(
-      ctx,
-      this.profileResetConfirm ? '确认清空?' : '清空重玩',
-      resetRect.x + resetRect.w * 0.5,
-      resetRect.y + resetRect.h * 0.53
-    );
-
+    this.profileResetBtnRect = null;
     ctx.fillStyle = '#B07A45';
     ctx.font = `${ll.font(9, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.textAlign = 'left';
-    ResourceManager.drawText(ctx, '点击空白处关闭', x + ll.s(18), resetRect.y + resetRect.h * 0.53);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(ctx, '点击空白处关闭', ll.cx, y + h - ll.s(15));
     ctx.restore();
   }
 
@@ -26228,7 +26201,34 @@ export class GameCore {
     const effectiveColorBonus = cfg.colorBonusRate + this.getActiveDistrict().colorBonusBoost;
     const prevStats = this.packing.computeTowerStats(effectiveColorBonus, cfg.fullLoadMoneyBonus);
 
+    const { centerX, baseY, unit } = this.getTowerLayout();
     let x = this.getTowerSnapX(pointerX, parcel);
+    if (!this.isDraggingParcel) {
+      const previewResolved = this.resolveTrayPlacementPreview(parcel, centerX);
+      const previewHalfW = previewResolved.evalParcel.w * unit * 0.5 + unit * 0.35;
+      const previewCenterPx = centerX + previewResolved.snapX * unit;
+      const tappedInsideRecommendedBox =
+        previewResolved.check.fits && Math.abs(pointerX - previewCenterPx) <= previewHalfW;
+      if (tappedInsideRecommendedBox) {
+        x = previewResolved.snapX;
+      } else if (!this.packing.getTowerPlaceCheck(parcel, x).fits) {
+        const directValid = this.packing.getValidTowerOffsets(parcel, false);
+        const allValid = directValid.length > 0 ? directValid : this.packing.getValidTowerOffsets(parcel, true);
+        if (allValid.length > 0) {
+          const pointerGridX = (pointerX - centerX) / unit;
+          let closestX = allValid[0];
+          let closestDist = Math.abs(closestX - pointerGridX);
+          for (const candX of allValid) {
+            const d = Math.abs(candX - pointerGridX);
+            if (d < closestDist) {
+              closestDist = d;
+              closestX = candX;
+            }
+          }
+          x = closestX;
+        }
+      }
+    }
     const rawCheckAtPointer = this.packing.getTowerPlaceCheck(parcel, x);
     let result: ReturnType<PackingSystem['placeTower']> = {
       fits: false,
@@ -26253,7 +26253,7 @@ export class GameCore {
         rotBestDirect ?? (!rawCheckAtPointer.fits ? this.packing.getBestTowerOffset(rotProbe) : null);
       if (rotBest !== null) {
         const allowShiftForRot = rotBestDirect === null;
-        let rotX = this.getTowerSnapX(pointerX, rotProbe);
+        let rotX = this.isDraggingParcel ? this.getTowerSnapX(pointerX, rotProbe) : rotBest;
         if (!this.packing.canPlaceTower(rotProbe, rotX, allowShiftForRot)) {
           rotX = rotBest;
         }
@@ -26277,6 +26277,7 @@ export class GameCore {
       result = this.packing.placeTower(trayIdx, x);
     }
     if (result.fits) {
+      this.guideBubble = null;
       this.packingUnloadPreview = false;
       this.markPackingInspectionDirty(parcel.id);
       platform.playSound('pack');
@@ -26292,7 +26293,6 @@ export class GameCore {
       const placed = this.packing.placed[this.packing.placed.length - 1];
       this.impulsePackingChassis((placed?.x ?? x) + placedMassProf.dx, placedMassProf.mass);
 
-      const { centerX, baseY, unit } = this.getTowerLayout();
       const px = centerX + (placed?.x ?? x) * unit;
       const py = baseY - ((placed?.y ?? 0) + parcel.h * 0.6) * unit;
       const afterAnalysis = this.packing.getTowerStrategyAnalysis();
@@ -26391,13 +26391,12 @@ export class GameCore {
     platform.vibrateShort();
     if (notifyFailure) {
       const bestX = this.packing.getBestTowerOffset(parcel);
-      const { centerX, baseY, unit } = this.getTowerLayout();
       if (result.reason === 'UNSUPPORTED_OVERHANG') {
         if (bestX !== null) {
           const landY = this.packing.getTowerLandingY(parcel, bestX);
           const targetRect = {
-            x: centerX + bestX * unit - (parcel.w * unit) / 2,
-            y: baseY - (landY + parcel.h) * unit,
+            x: centerX + bestX * unit,
+            y: baseY - (landY + parcel.h * 0.5) * unit,
             w: parcel.w * unit,
             h: parcel.h * unit,
           };

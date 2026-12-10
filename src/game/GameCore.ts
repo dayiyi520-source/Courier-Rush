@@ -4396,11 +4396,11 @@ interface TutorialHint {
 
 /** Progressive lobby & meta unlock thresholds (aligned with Lv.1-9 pacing). */
 const CODEX_UNLOCK_DELIVERIES = 2;
-const GARAGE_PREVIEW_LEVEL = 5; // Unlocked after clearing Lv.4 (preview only)
-const GARAGE_BUY_LEVEL = 6; // Unlocked after clearing Lv.5 (buy b1 tall rack)
-const CODEX_UNLOCK_LEVEL = 6; // Unlocked after clearing Lv.5 (prepare for Lv.6 gold detour)
-const DAILY_UNLOCK_LEVEL = 8; // Unlocked after clearing Lv.7 (Daily Challenge + Leaderboard + Medals)
-const MODES_UNLOCK_LEVEL = 10; // Unlocked after clearing Lv.9 (Endless / City League / Festival)
+const GARAGE_PREVIEW_LEVEL = 2; // Unlocked after clearing Lv.1 (preview & upgrade vehicle at Lv.2)
+const GARAGE_BUY_LEVEL = 2; // Can purchase affordable upgrades from Lv.2
+const CODEX_UNLOCK_LEVEL = 5; // Unlocked after clearing Lv.4
+const DAILY_UNLOCK_LEVEL = 7; // Unlocked after clearing Lv.6 (Daily Challenge + Leaderboard + Medals)
+const MODES_UNLOCK_LEVEL = 9; // Unlocked after clearing Lv.8 (Endless / City League / Festival)
 
 export class GameCore {
   public stateManager: StateManager = new StateManager('LOBBY');
@@ -7503,13 +7503,12 @@ export class GameCore {
     // vertical breathing room below mobile notches / mini-game capsule bars.
     const topBarY = Math.max(vm.s(42), vm.topPad + vm.s(28));
     const topBarH = vm.s(32);
-    const showDock = this.maxUnlockedLevel >= GARAGE_PREVIEW_LEVEL;
     const dockH = vm.s(66);
-    const dockY = vm.h - vm.botPad - dockH - vm.s(20);
+    const dockY = vm.h - vm.botPad - dockH - vm.s(18);
     const ctaH = vm.s(54);
-    const ctaY = showDock ? dockY - ctaH - vm.s(16) : vm.h - vm.botPad - ctaH - vm.s(36);
+    const ctaY = dockY - ctaH - vm.s(14);
     const pillH = vm.s(38);
-    const pillY = ctaY - pillH - vm.s(12);
+    const pillY = ctaY - pillH - vm.s(10);
     const minTitleY = topBarY + topBarH + vm.s(18);
     const titleY = Math.max(
       minTitleY,
@@ -7546,8 +7545,8 @@ export class GameCore {
       (sum, ch) => sum + (/[\u4e00-\u9fa5]/.test(ch) ? 11.8 : 6),
       0
     );
-    // Reserve horizontal space for muteRect (and medalPillRect once unlocked at Lv.8+) so top capsules never overlap
-    const reserveMedalW = this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL ? medalW + medalGap : 0;
+    // Always reserve space for medal pill next to rider rank pill
+    const reserveMedalW = medalW + medalGap;
     const maxRankW = Math.max(
       vm.s(132),
       vm.stageWidth - padX * 2 - muteW - reserveMedalW - vm.s(10)
@@ -7578,36 +7577,18 @@ export class GameCore {
     const ctaW = Math.min(vm.stageWidth - vm.s(40), vm.s(240));
     const ctaRect = { x: vm.cx - ctaW * 0.5, y: ctaY, w: ctaW, h: ctaH };
 
-    const dockPadX = vm.s(20);
-    const dockGap = vm.s(12);
+    const dockPadX = vm.s(16);
+    const dockGap = vm.s(10);
     const dockBtnW = (vm.stageWidth - dockPadX * 2 - dockGap * 2) / 3;
     const dockStartX = vm.stageLeft + dockPadX;
-    const showGarageDock = this.maxUnlockedLevel >= GARAGE_PREVIEW_LEVEL;
-    const showCodexDock = this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL;
-    const showLbDock = this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL;
-    const visibleDockCount = (showGarageDock ? 1 : 0) + (showCodexDock ? 1 : 0) + (showLbDock ? 1 : 0);
-    const zeroRect = { x: -9999, y: -9999, w: 0, h: 0 };
-    let garageRect = zeroRect;
-    let codexRect = zeroRect;
-    let leaderboardRect = zeroRect;
-    if (visibleDockCount === 1) {
-      const singleW = Math.min(vm.s(140), vm.stageWidth - dockPadX * 2);
-      garageRect = { x: vm.cx - singleW * 0.5, y: dockY, w: singleW, h: dockH };
-    } else if (visibleDockCount === 2) {
-      const pairW = Math.min(vm.s(118), (vm.stageWidth - dockPadX * 2 - dockGap) * 0.5);
-      const pairStartX = vm.cx - (pairW * 2 + dockGap) * 0.5;
-      garageRect = { x: pairStartX, y: dockY, w: pairW, h: dockH };
-      codexRect = { x: pairStartX + pairW + dockGap, y: dockY, w: pairW, h: dockH };
-    } else if (visibleDockCount === 3) {
-      garageRect = { x: dockStartX, y: dockY, w: dockBtnW, h: dockH };
-      codexRect = { x: dockStartX + dockBtnW + dockGap, y: dockY, w: dockBtnW, h: dockH };
-      leaderboardRect = {
-        x: dockStartX + (dockBtnW + dockGap) * 2,
-        y: dockY,
-        w: dockBtnW,
-        h: dockH,
-      };
-    }
+    const garageRect = { x: dockStartX, y: dockY, w: dockBtnW, h: dockH };
+    const codexRect = { x: dockStartX + dockBtnW + dockGap, y: dockY, w: dockBtnW, h: dockH };
+    const leaderboardRect = {
+      x: dockStartX + (dockBtnW + dockGap) * 2,
+      y: dockY,
+      w: dockBtnW,
+      h: dockH,
+    };
 
     return {
       ...vm,
@@ -19414,13 +19395,18 @@ export class GameCore {
         return;
       }
       // Collection medal next to the rank pill (shown once Lv.7 clear unlocks Leaderboard & Daily)
+      // Collection medal next to the rank pill
       if (
-        this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL &&
         x >= ll.medalPillRect.x - ll.s(2) &&
         x <= ll.medalPillRect.x + ll.medalPillRect.w + ll.s(2) &&
         y >= ll.medalPillRect.y - ll.s(4) &&
         y <= ll.medalPillRect.y + ll.medalPillRect.h + ll.s(4)
       ) {
+        if (this.maxUnlockedLevel < DAILY_UNLOCK_LEVEL) {
+          platform.playSound('tap');
+          this.showNotice('通关第 6 关即可解锁勋章馆与个人成就展！');
+          return;
+        }
         this.medalCabinetMode = 'medals';
         this.showMedalPanel = true;
         platform.playSound('tap');
@@ -19436,14 +19422,18 @@ export class GameCore {
         platform.setMuted(!platform.getMuted());
         return;
       }
-      // Mode Hub Icon Button on the upper-left (visible once Lv.9 graduation unlocks Endless/City/Festival)
+      // Mode Hub Icon Button on the upper-left (City / Endless / Festivals)
       if (
-        this.maxUnlockedLevel >= MODES_UNLOCK_LEVEL &&
         x >= ll.festivalBtnRect.x - ll.s(4) &&
         x <= ll.festivalBtnRect.x + ll.festivalBtnRect.w + ll.s(4) &&
         y >= ll.festivalBtnRect.y - ll.s(4) &&
         y <= ll.festivalBtnRect.y + ll.festivalBtnRect.h + ll.s(4)
       ) {
+        if (this.maxUnlockedLevel < MODES_UNLOCK_LEVEL) {
+          platform.playSound('tap');
+          this.showNotice('通关第 8 关即可解锁城市赛、无尽叠塔与节日模式！');
+          return;
+        }
         this.isFestivalChallenge = false;
         this.activeFestival = null;
         void leaderboard.refreshChallengePercentile(
@@ -19480,14 +19470,18 @@ export class GameCore {
         platform.playSound('tap');
         return;
       }
-      // Challenge hub top-right (visible from Lv.7 clear onward)
+      // Challenge hub top-right
       if (
-        this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL &&
         x >= ll.challengeBtnRect.x - ll.s(4) &&
         x <= ll.challengeBtnRect.x + ll.challengeBtnRect.w + ll.s(4) &&
         y >= ll.challengeBtnRect.y - ll.s(4) &&
         y <= ll.challengeBtnRect.y + ll.challengeBtnRect.h + ll.s(4)
       ) {
+        if (this.maxUnlockedLevel < DAILY_UNLOCK_LEVEL) {
+          platform.playSound('tap');
+          this.showNotice('通关第 6 关即可解锁每日挑战与专属高额赏金！');
+          return;
+        }
         this.state = 'CHALLENGE';
         platform.playSound('tap');
         return;
@@ -19510,7 +19504,7 @@ export class GameCore {
         if (x >= ll.garageRect.x - ll.s(2) && x <= ll.garageRect.x + ll.garageRect.w + ll.s(2)) {
           if (this.maxUnlockedLevel < GARAGE_PREVIEW_LEVEL) {
             platform.playSound('tap');
-            this.showNotice('通关第 2 关即可解锁车库改装，升级您的电驴与货塔！');
+            this.showNotice('通关第 1 关即可解锁车库改装，升级您的电驴与货塔！');
             return;
           }
           const aff = this.isGarageBuyUnlocked() ? this.getFirstAffordableGarageUpgrade() : null;
@@ -19538,7 +19532,7 @@ export class GameCore {
         ) {
           if (this.maxUnlockedLevel < CODEX_UNLOCK_LEVEL) {
             platform.playSound('tap');
-            this.showNotice('通关第 5 关即可解锁街坊图鉴，结识老街邻居与特需专送！');
+            this.showNotice('通关第 4 关即可解锁街坊图鉴，结识老街邻居与特需专送！');
             return;
           }
           this.state = 'CODEX';
@@ -19555,7 +19549,7 @@ export class GameCore {
         ) {
           if (this.maxUnlockedLevel < DAILY_UNLOCK_LEVEL) {
             platform.playSound('tap');
-            this.showNotice('通关第 7 关即可解锁今日单王与全国冲榜！');
+            this.showNotice('通关第 6 关即可解锁今日单王与全国冲榜！');
             return;
           }
           this.state = 'LEADERBOARD';
@@ -23016,39 +23010,67 @@ export class GameCore {
     ctx.fillStyle = '#B45309';
     ResourceManager.drawText(ctx, '›', rk.x + rk.w - ll.s(7), rk.y + rk.h * 0.5);
 
-    // Collection medal capsule (visible once Lv.7 clear opens Leaderboard & Daily)
-    if (this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL) {
-      const medalTier = this.getFiveHeartTier();
-      const qStats = this.getDailyQuestStats();
-      const festivalBadgeTotal = this.festivalBadges.length + this.festivalCoopBadges.length;
-      const totalBadgeCount = qStats.badgesCollected + festivalBadgeTotal;
-      const mp = ll.medalPillRect;
-      const hasAnyMedal = medalTier > 0 || totalBadgeCount > 0;
-      const mFill =
-        medalTier === 3 ? '#FACC15' : medalTier === 2 ? '#E2E8F0' : hasAnyMedal ? '#FDE68A' : '#FFFBF0';
-      spriteManager.drawCelPanel(
-        ctx,
-        mp.x,
-        mp.y,
-        mp.w,
-        mp.h,
-        mp.h * 0.5,
-        mFill,
-        hasAnyMedal ? '#B45309' : '#EFE3CC',
-        ll.lw(2)
-      );
-      ctx.fillStyle = hasAnyMedal ? '#7C2D12' : '#8C6239';
-      ctx.font = `bold ${ll.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    // Lock pill helper for feature unlock progression
+    const drawLockPill = (rect: { x: number; y: number; w: number; h: number }, text: string) => {
+      const pillW = ll.s(52);
+      const pillH = ll.s(16);
+      const pillX = rect.x + rect.w - pillW + ll.s(3);
+      const pillY = rect.y - ll.s(7);
+      ctx.save();
+      ctx.fillStyle = '#64748B';
+      ctx.strokeStyle = '#FFFDF5';
+      ctx.lineWidth = ll.lw(1.6);
+      ctx.beginPath();
+      ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `900 ${ll.font(8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(
-        ctx,
-        totalBadgeCount > 0 ? `🏅${totalBadgeCount}` : '🏅勋章',
-        mp.x + mp.w * 0.5,
-        mp.y + mp.h * 0.5,
-        mp.w - ll.s(4)
-      );
-    }
+      ResourceManager.drawText(ctx, text, pillX + pillW * 0.5, pillY + pillH * 0.52, pillW - ll.s(6));
+      ctx.restore();
+    };
+
+    // Collection medal capsule (always visible next to rider rank pill)
+    const medalTier = this.getFiveHeartTier();
+    const qStats = this.getDailyQuestStats();
+    const festivalBadgeTotal = this.festivalBadges.length + this.festivalCoopBadges.length;
+    const totalBadgeCount = qStats.badgesCollected + festivalBadgeTotal;
+    const mp = ll.medalPillRect;
+    const hasAnyMedal = medalTier > 0 || totalBadgeCount > 0;
+    const medalUnlocked = this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL;
+    const mFill = !medalUnlocked
+      ? '#F1F5F9'
+      : medalTier === 3
+        ? '#FACC15'
+        : medalTier === 2
+          ? '#E2E8F0'
+          : hasAnyMedal
+            ? '#FDE68A'
+            : '#FFFBF0';
+    spriteManager.drawCelPanel(
+      ctx,
+      mp.x,
+      mp.y,
+      mp.w,
+      mp.h,
+      mp.h * 0.5,
+      mFill,
+      hasAnyMedal && medalUnlocked ? '#B45309' : '#CBD5E1',
+      ll.lw(2)
+    );
+    ctx.fillStyle = hasAnyMedal && medalUnlocked ? '#7C2D12' : '#64748B';
+    ctx.font = `bold ${ll.font(9.5, 8.2)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ResourceManager.drawText(
+      ctx,
+      totalBadgeCount > 0 && medalUnlocked ? `🏅${totalBadgeCount}` : '🏅勋章',
+      mp.x + mp.w * 0.5,
+      mp.y + mp.h * 0.5,
+      mp.w - ll.s(4)
+    );
 
     // Master sound toggle (top-right, always visible)
     const mr = ll.muteRect;
@@ -23061,10 +23083,23 @@ export class GameCore {
       ll.s(8.5)
     );
 
-    // Upper-left Mode Hub button (hidden until Lv.9 graduation so early lobby stays distraction-free)
-    if (this.maxUnlockedLevel >= MODES_UNLOCK_LEVEL) {
-      const fb = ll.festivalBtnRect;
-      this.drawLobbyDockButton(ctx, fb.x, fb.y, fb.w, fb.h, 'festival', '玩法', '#FEF08A', '#D97706');
+    // Upper-left Mode Hub button (always visible)
+    const fb = ll.festivalBtnRect;
+    const modesUnlocked = this.maxUnlockedLevel >= MODES_UNLOCK_LEVEL;
+    this.drawLobbyDockButton(
+      ctx,
+      fb.x,
+      fb.y,
+      fb.w,
+      fb.h,
+      'festival',
+      '玩法',
+      modesUnlocked ? '#FEF08A' : '#E2E8F0',
+      modesUnlocked ? '#D97706' : '#94A3B8'
+    );
+    if (!modesUnlocked) {
+      drawLockPill(fb, '过8关解锁');
+    } else {
       const nowLobby = new Date();
       const activeFestival = getActiveFestival(
         nowLobby,
@@ -23113,26 +23148,37 @@ export class GameCore {
       }
     }
 
-    // Upper-right Daily Challenge button (hidden until Lv.7 clear, zero locked icons)
-    if (this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL) {
-      const cb = ll.challengeBtnRect;
-      this.drawLobbyDockButton(ctx, cb.x, cb.y, cb.w, cb.h, 'challenge', '每日挑战', '#FCE7F3', '#DB2777');
-      if (this.hasDailyChallengeNotif()) {
-        const cbx = cb.x + cb.w - ll.s(5);
-        const cby = cb.y + ll.s(5);
-        ctx.fillStyle = '#DC2626';
-        ctx.strokeStyle = '#FFFDF5';
-        ctx.lineWidth = ll.lw(1.6);
-        ctx.beginPath();
-        ctx.arc(cbx, cby, ll.s(6.5), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = `bold ${ll.font(8, 7)}px sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ResourceManager.drawText(ctx, '!', cbx, cby + ll.s(0.5));
-      }
+    // Upper-right Daily Challenge button (always visible)
+    const cb = ll.challengeBtnRect;
+    const dailyUnlocked = this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL;
+    this.drawLobbyDockButton(
+      ctx,
+      cb.x,
+      cb.y,
+      cb.w,
+      cb.h,
+      'challenge',
+      '每日挑战',
+      dailyUnlocked ? '#FCE7F3' : '#E2E8F0',
+      dailyUnlocked ? '#DB2777' : '#94A3B8'
+    );
+    if (!dailyUnlocked) {
+      drawLockPill(cb, '过6关解锁');
+    } else if (this.hasDailyChallengeNotif()) {
+      const cbx = cb.x + cb.w - ll.s(5);
+      const cby = cb.y + ll.s(5);
+      ctx.fillStyle = '#DC2626';
+      ctx.strokeStyle = '#FFFDF5';
+      ctx.lineWidth = ll.lw(1.6);
+      ctx.beginPath();
+      ctx.arc(cbx, cby, ll.s(6.5), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `bold ${ll.font(8, 7)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ResourceManager.drawText(ctx, '!', cbx, cby + ll.s(0.5));
     }
 
     // Centered Level & District Selector Pill pointing down onto main CTA
@@ -23221,27 +23267,6 @@ export class GameCore {
     const codexOpen = this.maxUnlockedLevel >= CODEX_UNLOCK_LEVEL;
     const lbOpen = this.maxUnlockedLevel >= DAILY_UNLOCK_LEVEL;
 
-    const drawLockPill = (rect: { x: number; y: number; w: number; h: number }, text: string) => {
-      const pillW = ll.s(52);
-      const pillH = ll.s(16);
-      const pillX = rect.x + rect.w - pillW + ll.s(3);
-      const pillY = rect.y - ll.s(7);
-      ctx.save();
-      ctx.fillStyle = '#64748B';
-      ctx.strokeStyle = '#FFFDF5';
-      ctx.lineWidth = ll.lw(1.6);
-      ctx.beginPath();
-      ctx.roundRect(pillX, pillY, pillW, pillH, pillH * 0.5);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = `900 ${ll.font(8, 6.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, text, pillX + pillW * 0.5, pillY + pillH * 0.52, pillW - ll.s(6));
-      ctx.restore();
-    };
-
     this.drawLobbyDockButton(
       ctx,
       gr.x,
@@ -23254,9 +23279,7 @@ export class GameCore {
       garageOpen ? '#0284C7' : '#94A3B8'
     );
     if (!garageOpen) {
-      drawLockPill(gr, '过2关解锁');
-    } else if (!this.isGarageBuyUnlocked()) {
-      drawLockPill(gr, '过5关解锁');
+      drawLockPill(gr, '过1关解锁');
     } else {
       const affordableUpgrade = this.getFirstAffordableGarageUpgrade();
       if (affordableUpgrade) {
@@ -23294,7 +23317,7 @@ export class GameCore {
       codexOpen ? '#DB2777' : '#94A3B8'
     );
     if (!codexOpen) {
-      drawLockPill(cdr, '过5关解锁');
+      drawLockPill(cdr, '过4关解锁');
     } else if (this.hasAnyCodexNotif()) {
       ctx.fillStyle = '#DC2626';
       ctx.strokeStyle = '#FFFDF5';

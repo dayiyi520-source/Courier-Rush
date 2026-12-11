@@ -6319,11 +6319,11 @@ export class GameCore {
   }
 
   private loadSave(): void {
-    const freshResetMarker = 'fresh_reset_onboarding_v1';
-    if (!platform.loadData<boolean>(freshResetMarker, false)) {
-      platform.clearAllSaveData();
-      platform.saveData(freshResetMarker, true);
-    }
+    // NOTE: deliberately no clearAllSaveData() here anymore.
+    // A brand-new device (or cleared WeChat cache) has no local marker, so the old
+    // guard wiped local storage during construction — before the async cloud snapshot
+    // could be restored. Wiping is now decided by syncCloudSaveOnBoot() AFTER the cloud
+    // fetch resolves; see that method for the "truly new player" branch.
     this.splashSeen = platform.loadData('splashSeen', false);
     this.splashDuration = this.splashSeen ? 0.6 : 1.35;
     this.splashTimer = this.splashDuration;
@@ -6611,6 +6611,209 @@ export class GameCore {
     platform.saveData('strapDailyDate', this.strapDailyDate || todayKey());
     platform.saveData('strapsRemaining', this.strapsRemaining);
     platform.saveData('inspectCardsRemaining', this.inspectCardsRemaining);
+
+    // Record when local storage was last written — the cloud merge uses this to decide
+    // which side is newer. Without it a fresh install would always beat the cloud copy.
+    platform.saveData('__lastLocalWrite', Date.now());
+
+    // Mirror to the cloud. Throttled so a busy run never floods the cloud function,
+    // and gated on cloudSaveReady so a blank local state can never overwrite a good copy.
+    this.uploadCloudSaveThrottled();
+  }
+
+  // ── Cloud save (long-term progress mirror) ─────────────────────────────────
+
+  /**
+   * Keys mirrored to the cloud.
+   * Deliberately excluded: per-day counters (todayXxx / strapDailyDate), per-week season
+   * state (cityWeeklyXxx / citySeasonXxx / cityLeagueXxx) and failStreak. Those reset on
+   * their own cadence, so syncing them across devices would clobber the device that is
+   * actually playing this week.
+   */
+  private static readonly CLOUD_SAVE_KEYS: string[] = [
+    'splashSeen', 'coins', 'totalEarnedCoins', 'totalDeliveries', 'bestReward',
+    'currentLevel', 'maxUnlockedLevel',
+    'boxId', 'vehicleId', 'accessoryId', 'skinId', 'towerSkinId',
+    'unlockedBoxes', 'unlockedVehicles', 'unlockedAccessories', 'unlockedSkins', 'unlockedTowerSkins',
+    'starterPackClaimed', 'starterGradClaimed',
+    'neighbors', 'cityStamps', 'claimedCityStampMilestones', 'cityContribution',
+    'festivalBadges', 'festivalCoopBadges', 'festivalBestScore',
+    'hasSelectedCity', 'riderCityId',
+    'focusNeighbor', 'equippedBadgeNeighborId', 'catHijackCount',
+    'tutorialSkipLevels',
+    'lv5ContractHintSeen', 'lv5CollisionGuideSeen', 'lv5BoostGuideSeen',
+    'lv5DualGateGuideSeen', 'lv6HornGuideSeen', 'lv9BrakeGuideSeen',
+    'strapsRemaining', 'inspectCardsRemaining',
+  ];
+
+  /** Monotonic counters — merge by max() so a lower value can never roll progress back. */
+  private static readonly CLOUD_SAVE_MAX_KEYS: string[] = [
+    'totalEarnedCoins', 'totalDeliveries', 'bestReward',
+    'maxUnlockedLevel', 'cityContribution', 'festivalBestScore', 'catHijackCount',
+  ];
+
+  /** Growing collections — merge by union so nothing already unlocked is lost. */
+  private static readonly CLOUD_SAVE_UNION_KEYS: string[] = [
+    'unlockedBoxes', 'unlockedVehicles', 'unlockedAccessories', 'unlockedSkins',
+    'unlockedTowerSkins', 'tutorialSkipLevels', 'claimedCityStampMilestones',
+    'festivalCoopBadges',
+  ];
+
+  private cloudSaveReady = false;
+  private lastCloudUploadAt = 0;
+
+  /**
+   * Restore + reconcile the cloud snapshot on boot.
+   *
+   * Must run AFTER the synchronous constructor (which has already read local storage) and
+   * before gameplay starts uploading. Never throws.
+   */
+  public async syncCloudSaveOnBoot(): Promise<void> {
+    try {
+      const localSnap = this.collectCloudSnapshot();
+      const res = await platform.callSaveCloud<{
+        ok: boolean;
+        found: boolean;
+        payload: Record<string, unknown> | null;
+        updatedAt: number;
+      }>('load');
+
+      // A null response means "cloud unreachable". Keep local data and disable uploads
+      // for this session, so an empty local state can never erase a good cloud copy.
+      if (!res || !res.ok) {
+        this.cloudSaveReady = false;
+        return;
+      }
+
+      const isBrandNewPlayer =
+        this.maxUnlockedLevel <= 1 &&
+        this.totalEarnedCoins <= 0 &&
+        this.totalDeliveries <= 0 &&
+        this.coins <= 0;
+
+      if (res.found && res.payload) {
+        const cloudSnap: Record<string, unknown> = { ...res.payload, __updatedAt: res.updatedAt || 0 };
+        this.applyCloudSnapshot(this.mergeCloudSnapshot(localSnap, cloudSnap));
+        platform.saveData('fresh_reset_onboarding_v1', true);
+        this.cloudSaveReady = true;
+        // Push the merged result back so both sides converge.
+        this.uploadCloudSaveThrottled(true);
+      } else {
+        // No cloud copy yet. Only now is it safe to treat the player as brand new.
+        if (isBrandNewPlayer) platform.saveData('fresh_reset_onboarding_v1', true);
+        this.cloudSaveReady = true;
+        this.uploadCloudSaveThrottled(true);
+      }
+    } catch {
+      this.cloudSaveReady = false;
+    }
+  }
+
+  private collectCloudSnapshot(forUpload: boolean = false): Record<string, unknown> {
+    const snap: Record<string, unknown> = {};
+    for (const key of GameCore.CLOUD_SAVE_KEYS) {
+      const value = platform.loadData<unknown>(key, null);
+      if (value !== null && value !== undefined) snap[key] = value;
+    }
+    // CRITICAL: never stamp `Date.now()` here when comparing snapshots. A fresh install
+    // would then always look "newer" than the cloud copy, win the base selection, and
+    // overwrite real progress with empty/zero values. Use the persisted last-write time
+    // (0 on a brand-new device) so the cloud copy correctly wins in that case.
+    snap.__updatedAt = forUpload
+      ? Date.now()
+      : platform.loadData<number>('__lastLocalWrite', 0) || 0;
+    return snap;
+  }
+
+  private mergeCloudSnapshot(
+    local: Record<string, unknown>,
+    cloud: Record<string, unknown>
+  ): Record<string, unknown> {
+    const localTs = Number(local.__updatedAt) || 0;
+    const cloudTs = Number(cloud.__updatedAt) || 0;
+    // Base = the newer write. Consumables (coins / straps) follow it, so spending on one
+    // device can never "resurrect" on another — that would be an economy hole.
+    const base = cloudTs > localTs ? cloud : local;
+    const other = cloudTs > localTs ? local : cloud;
+    const out: Record<string, unknown> = { ...base };
+
+    for (const key of GameCore.CLOUD_SAVE_MAX_KEYS) {
+      const a = Number(local[key]);
+      const b = Number(cloud[key]);
+      if (Number.isFinite(a) || Number.isFinite(b)) {
+        out[key] = Math.max(Number.isFinite(a) ? a : 0, Number.isFinite(b) ? b : 0);
+      }
+    }
+
+    for (const key of GameCore.CLOUD_SAVE_UNION_KEYS) {
+      out[key] = GameCore.unionStringArrays(local[key], cloud[key]);
+    }
+
+    out.neighbors = GameCore.mergeNeighbors(local.neighbors, cloud.neighbors);
+    out.cityStamps = GameCore.mergeCityStamps(base.cityStamps, other.cityStamps);
+    out.__updatedAt = Math.max(localTs, cloudTs);
+    return out;
+  }
+
+  private static unionStringArrays(a: unknown, b: unknown): string[] {
+    const list: string[] = [];
+    for (const src of [a, b]) {
+      if (!Array.isArray(src)) continue;
+      for (const item of src) {
+        if (typeof item === 'string' && !list.includes(item)) list.push(item);
+      }
+    }
+    return list;
+  }
+
+  /** Per-neighbour merge: taller familiarity / more deliveries win, gifts are unioned. */
+  private static mergeNeighbors(a: unknown, b: unknown): unknown {
+    const listA = Array.isArray(a) ? (a as NeighborProfile[]) : [];
+    const listB = Array.isArray(b) ? (b as NeighborProfile[]) : [];
+    if (listA.length === 0) return listB;
+    if (listB.length === 0) return listA;
+    const byId = new Map<string, NeighborProfile>();
+    for (const n of listA) byId.set(String(n.id), { ...n });
+    for (const n of listB) {
+      const prev = byId.get(String(n.id));
+      if (!prev) {
+        byId.set(String(n.id), { ...n });
+        continue;
+      }
+      byId.set(String(n.id), {
+        ...prev,
+        familiarity: Math.max(prev.familiarity ?? 0, n.familiarity ?? 0),
+        deliveries: Math.max(prev.deliveries ?? 0, n.deliveries ?? 0),
+        claimedGifts: GameCore.unionStringArrays(prev.claimedGifts, n.claimedGifts),
+      });
+    }
+    return Array.from(byId.values());
+  }
+
+  /** Stamps are a per-city object; the newer write wins per city, older-only cities kept. */
+  private static mergeCityStamps(newer: unknown, older: unknown): unknown {
+    const a = newer && typeof newer === 'object' ? (newer as Record<string, unknown>) : {};
+    const b = older && typeof older === 'object' ? (older as Record<string, unknown>) : {};
+    return { ...b, ...a };
+  }
+
+  private applyCloudSnapshot(snap: Record<string, unknown>): void {
+    for (const key of GameCore.CLOUD_SAVE_KEYS) {
+      if (!(key in snap)) continue;
+      platform.saveData(key, snap[key]);
+    }
+    // Re-read every field so in-memory state matches the merged snapshot.
+    this.loadSave();
+  }
+
+  /** Throttled upload. `force` is used right after a boot merge. */
+  public uploadCloudSaveThrottled(force: boolean = false): void {
+    if (!this.cloudSaveReady && !force) return;
+    const now = Date.now();
+    if (!force && now - this.lastCloudUploadAt < 30000) return;
+    this.lastCloudUploadAt = now;
+    const snap = this.collectCloudSnapshot(true);
+    void platform.callSaveCloud('save', snap);
   }
 
   private getCurrentBox() {

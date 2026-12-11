@@ -9,6 +9,11 @@ import { gameCore } from '../game/GameCore';
 
 platform.init();
 
+// Cloud save: fetch + merge in the background. Deliberately not awaited — the first
+// frame must not wait on the network. Every failure path keeps local storage as source
+// of truth, so this can only ever restore progress, never block the game.
+void gameCore.syncCloudSaveOnBoot();
+
 let lastTime = platform.now();
 
 platform.onTouchStart((pos) => gameCore.handlePointerStart(pos));

@@ -18,6 +18,14 @@ export const CLOUD_ENV_ID = 'rush-d1g7sd5ng875c0ce3';
 export const LEADERBOARD_USE_CLOUD = false;
 const CLOUD_FUNCTION_NAME = 'leaderboard';
 const CLOUD_URL_PREFIX = 'cloud:';
+
+/**
+ * Cloud save master switch. Unlike the leaderboard, progress sync is on by default:
+ * losing local progress (new device / cleared cache) is far worse than a silent
+ * cloud failure, because every failure path falls back to local storage.
+ */
+export const CLOUD_SAVE_ENABLED = true;
+const CLOUD_SAVE_FUNCTION_NAME = 'saves';
 /** Maps the existing HTTP endpoint paths to cloud function action names. */
 const CLOUD_ACTION_MAP: Record<string, string> = {
   '/api/leaderboard': 'getLeaderboard',
@@ -215,9 +223,9 @@ export class PlatformAdapter {
     this.cleanup();
 
     if (this.isWxGame && WX) {
-      // Cloud SDK is initialized lazily and only when the leaderboard switch is on.
-      // With the switch off (launch default) no cloud code runs at all.
-      if (LEADERBOARD_USE_CLOUD && WX.cloud && typeof WX.cloud.init === 'function') {
+      // Cloud SDK is initialized lazily, only when a cloud feature is actually enabled.
+      // With both switches off no cloud code runs at all.
+      if ((LEADERBOARD_USE_CLOUD || CLOUD_SAVE_ENABLED) && WX.cloud && typeof WX.cloud.init === 'function') {
         try {
           WX.cloud.init({ env: CLOUD_ENV_ID, traceUser: true });
         } catch {
@@ -1147,6 +1155,53 @@ export class PlatformAdapter {
         });
       } catch {
         resolve(null);
+      }
+    });
+  }
+
+  /**
+   * Call the dedicated cloud-save function.
+   * Always resolves (never rejects): a null result means "cloud unavailable", and
+   * every caller must treat that as "keep using local storage".
+   */
+  public callSaveCloud<T>(
+    action: 'load' | 'save',
+    payload: Record<string, unknown> | null = null,
+    timeoutMs: number = 3500
+  ): Promise<T | null> {
+    if (!this.isWxGame || !WX?.cloud?.callFunction || !CLOUD_SAVE_ENABLED) {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value: T | null) => {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      };
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      try {
+        timer = setTimeout(() => finish(null), timeoutMs);
+        WX.cloud.callFunction({
+          name: CLOUD_SAVE_FUNCTION_NAME,
+          data: {
+            action,
+            payload,
+            updatedAt: Date.now(),
+          },
+          success: (res: { result?: unknown } | undefined) => {
+            if (timer) clearTimeout(timer);
+            const result = res?.result as (T & { error?: string }) | undefined;
+            finish(result && !result.error ? (result as T) : null);
+          },
+          fail: () => {
+            if (timer) clearTimeout(timer);
+            finish(null);
+          },
+        });
+      } catch {
+        if (timer) clearTimeout(timer);
+        finish(null);
       }
     });
   }

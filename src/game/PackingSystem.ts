@@ -1432,17 +1432,31 @@ export class PackingSystem {
     return results;
   }
 
-  /** Picks the smartest valid x offset (flat/low first, half-grid/cantilever fallback, CoM balance & synergy). */
+  /** True when at least one valid direct placement exists strictly within the rack width without shoving existing parcels. */
+  public hasDirectInsideTowerSlot(parcel: ParcelInstance): boolean {
+    const directCandidates = this.getValidTowerOffsets(parcel, false);
+    return directCandidates.some((x) => Math.abs(x) + parcel.w / 2 <= this.towerWidth / 2 + 0.01);
+  }
+
+  /** Picks the smartest valid x offset (standard inside-rack direct slots first; partnerShift/outer overhang only as fallback when standard slots cannot fit). */
   public getBestTowerOffset(parcel: ParcelInstance, allowPartnerShift = true): number | null {
-    const candidates = this.getValidTowerOffsets(parcel, allowPartnerShift);
-    if (candidates.length === 0) return null;
+    const allCandidates = this.getValidTowerOffsets(parcel, allowPartnerShift);
+    if (allCandidates.length === 0) return null;
+
+    const insideDirectCandidates = allCandidates.filter((x) => {
+      if (Math.abs(x) + parcel.w / 2 > this.towerWidth / 2 + 0.01) return false;
+      const directCheck = this.getTowerPlaceCheck(parcel, x, false);
+      return directCheck.fits && !directCheck.partnerShift;
+    });
+    const candidates = insideDirectCandidates.length > 0 ? insideDirectCandidates : allCandidates;
+    const evalAllowShift = insideDirectCandidates.length > 0 ? false : allowPartnerShift;
 
     let bestX = candidates[0];
     let bestScore = -Infinity;
     const isHeavy = (parcel.weight ?? 1) >= 1.5;
 
     for (const x of candidates) {
-      const check = this.getTowerPlaceCheck(parcel, x, allowPartnerShift);
+      const check = this.getTowerPlaceCheck(parcel, x, evalAllowShift);
       const landingY = check.landingY;
       const ax1 = x - parcel.w / 2;
       const ax2 = x + parcel.w / 2;

@@ -5062,6 +5062,14 @@ export class ResourceManager {
     '🔗': 'link', '🚚': 'truck', '🚜': 'truck', '⚖': 'balance', '🚀': 'bolt',
     '🪶': 'sparkle', '🚧': 'warning', '🧱': 'box', '💰': 'coin', '🪙': 'coin',
     '🔍': 'search', '🔮': 'search', '📡': 'radar', '▶': 'play', '💡': 'bulb',
+    '🏅': 'medalGold', '📮': 'stamp', '🏙': 'city', '🎊': 'sparkle', '🌪': 'wind',
+    '💎': 'gem', '⚓': 'anchor', '🎪': 'sparkle', '🚑': 'siren', '🚨': 'siren',
+    '📉': 'arrowDown', '📏': 'ruler', '💦': 'water', '🌊': 'water', '⛰': 'mountain',
+    '🗼': 'tower', '🧭': 'compass', '🛣': 'road', '⬅': 'arrowLeft', '➡': 'arrowRight',
+    '◀': 'arrowLeft', '👇': 'arrowDown', '☆': 'starEmpty',
+    '📄': 'receipt', '💊': 'box', '🪪': 'receipt', '☕': 'cup', '🥛': 'cup',
+    '🌸': 'sparkle', '🏺': 'box', '🎨': 'sparkle', '🎣': 'hook', '🌀': 'wind',
+    '🍳': 'box', '🔌': 'bolt',
   };
 
   private static readonly EMOJI_RE =
@@ -5583,6 +5591,102 @@ export class ResourceManager {
         ctx.lineTo(0.28, 0.48); ctx.lineTo(-0.28, 0.48); ctx.closePath(); fill('#FACC15');
         path(); ctx.roundRect(-0.26, 0.48, 0.52, 0.34, 0.1); fill('#94A3B8');
         break;
+      case 'stamp':
+        path(); ctx.roundRect(-0.78, -0.78, 1.56, 1.56, 0.24); fill('#FEE2E2');
+        ctx.strokeStyle = red; ctx.lineWidth = 0.18; ctx.stroke();
+        path(); ctx.arc(0, 0, 0.42, 0, Math.PI * 2);
+        ctx.strokeStyle = red; ctx.lineWidth = 0.14; ctx.stroke();
+        break;
+      case 'city':
+        path(); ctx.rect(-0.85, -0.2, 0.48, 1.05); fill('#94A3B8');
+        path(); ctx.rect(-0.32, -0.82, 0.64, 1.67); fill('#60A5FA');
+        path(); ctx.rect(0.38, -0.42, 0.48, 1.27); fill('#F59E0B');
+        ctx.fillStyle = '#FFFDF5';
+        ctx.fillRect(-0.14, -0.58, 0.12, 0.18);
+        ctx.fillRect(0.06, -0.58, 0.12, 0.18);
+        ctx.fillRect(-0.14, -0.22, 0.12, 0.18);
+        ctx.fillRect(0.06, -0.22, 0.12, 0.18);
+        break;
+      case 'gem':
+        path();
+        ctx.moveTo(-0.55, -0.75); ctx.lineTo(0.55, -0.75); ctx.lineTo(0.95, -0.15);
+        ctx.lineTo(0, 0.9); ctx.lineTo(-0.95, -0.15); ctx.closePath();
+        fill(blue);
+        break;
+      case 'anchor':
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.2;
+        path(); ctx.moveTo(0, -0.75); ctx.lineTo(0, 0.72);
+        ctx.moveTo(-0.48, -0.32); ctx.lineTo(0.48, -0.32); ctx.stroke();
+        path(); ctx.arc(0, 0.15, 0.62, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+        path(); ctx.arc(0, -0.75, 0.2, 0, Math.PI * 2); fill(gold);
+        break;
+      case 'siren':
+        path(); ctx.arc(0, 0.12, 0.72, Math.PI, 0); ctx.lineTo(0.85, 0.68); ctx.lineTo(-0.85, 0.68);
+        ctx.closePath(); fill(red);
+        ctx.strokeStyle = gold; ctx.lineWidth = 0.16;
+        path(); ctx.moveTo(0, -0.95); ctx.lineTo(0, -0.72);
+        ctx.moveTo(-0.68, -0.68); ctx.lineTo(-0.5, -0.5);
+        ctx.moveTo(0.68, -0.68); ctx.lineTo(0.5, -0.5); ctx.stroke();
+        break;
+      case 'water':
+        path();
+        ctx.moveTo(0, -0.92);
+        ctx.bezierCurveTo(0.75, -0.05, 0.75, 0.85, 0, 0.85);
+        ctx.bezierCurveTo(-0.75, 0.85, -0.75, -0.05, 0, -0.92);
+        ctx.closePath(); fill(blue);
+        break;
+      case 'mountain':
+        path(); ctx.moveTo(-0.95, 0.78); ctx.lineTo(-0.15, -0.82); ctx.lineTo(0.55, 0.78); ctx.closePath(); fill('#94A3B8');
+        path(); ctx.moveTo(0.05, 0.78); ctx.lineTo(0.52, -0.35); ctx.lineTo(0.95, 0.78); ctx.closePath(); fill('#64748B');
+        break;
+      case 'tower':
+        path(); ctx.roundRect(-0.52, 0.25, 1.04, 0.58, 0.1); fill(gold);
+        path(); ctx.roundRect(-0.42, -0.32, 0.84, 0.52, 0.1); fill('#FDBA74');
+        path(); ctx.roundRect(-0.32, -0.88, 0.64, 0.5, 0.1); fill('#BAE6FD');
+        break;
+      case 'compass':
+        path(); ctx.arc(0, 0, 0.88, 0, Math.PI * 2); fill('#FFFDF5');
+        path(); ctx.moveTo(0, -0.58); ctx.lineTo(0.24, 0); ctx.lineTo(-0.24, 0); ctx.closePath();
+        ctx.fillStyle = red; ctx.fill();
+        path(); ctx.moveTo(0, 0.58); ctx.lineTo(0.24, 0); ctx.lineTo(-0.24, 0); ctx.closePath();
+        ctx.fillStyle = '#3B82F6'; ctx.fill();
+        break;
+      case 'ruler':
+        path(); ctx.roundRect(-0.92, -0.38, 1.84, 0.76, 0.12); fill('#FDE68A');
+        ctx.strokeStyle = ink; ctx.lineWidth = 0.14;
+        for (let i = -2; i <= 2; i++) {
+          ctx.beginPath(); ctx.moveTo(i * 0.34, -0.38); ctx.lineTo(i * 0.34, i % 2 === 0 ? 0.05 : -0.1); ctx.stroke();
+        }
+        break;
+      case 'road':
+        path(); ctx.moveTo(-0.4, -0.88); ctx.lineTo(0.4, -0.88); ctx.lineTo(0.88, 0.88); ctx.lineTo(-0.88, 0.88);
+        ctx.closePath(); fill('#64748B');
+        ctx.strokeStyle = '#FFFDF5'; ctx.lineWidth = 0.16;
+        path(); ctx.moveTo(0, -0.62); ctx.lineTo(0, -0.18); ctx.moveTo(0, 0.16); ctx.lineTo(0, 0.66); ctx.stroke();
+        break;
+      case 'arrowLeft':
+        path(); ctx.moveTo(0.55, -0.68); ctx.lineTo(-0.62, 0); ctx.lineTo(0.55, 0.68);
+        ctx.closePath(); fill(gold);
+        break;
+      case 'arrowRight':
+        path(); ctx.moveTo(-0.55, -0.68); ctx.lineTo(0.62, 0); ctx.lineTo(-0.55, 0.68);
+        ctx.closePath(); fill(gold);
+        break;
+      case 'arrowDown':
+        path(); ctx.moveTo(-0.68, -0.52); ctx.lineTo(0, 0.65); ctx.lineTo(0.68, -0.52);
+        ctx.closePath(); fill(gold);
+        break;
+      case 'starEmpty': {
+        path();
+        for (let i = 0; i < 10; i++) {
+          const a = -Math.PI / 2 + (i * Math.PI) / 5;
+          const rr = i % 2 === 0 ? 0.92 : 0.4;
+          const px = Math.cos(a) * rr, py = Math.sin(a) * rr;
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath(); fill('#F3E8D2');
+        break;
+      }
       default:
         path(); ctx.arc(0, 0, 0.28, 0, Math.PI * 2); fill(gold);
         break;

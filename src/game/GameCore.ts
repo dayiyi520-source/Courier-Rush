@@ -21665,10 +21665,7 @@ export class GameCore {
           : '请先选择你的出战城市';
     ctx.fillText(headerTitle, cp.panelX + cp.padX, cp.panelY + cp.s(22), cp.panelW - cp.padX * 2 - cp.s(26));
 
-    ctx.fillStyle = '#8C6239';
-    ctx.textAlign = 'right';
-    ctx.font = `bold ${cp.font(14, 11)}px sans-serif`;
-    ctx.fillText('✕', cp.panelX + cp.panelW - cp.s(16), cp.panelY + cp.s(22));
+    ResourceManager.drawIcon(ctx, 'close', cp.panelX + cp.panelW - cp.s(18), cp.panelY + cp.s(22), cp.s(5.5));
 
     // 2-Tab Mode Switcher: [ 选择战区 ] [ 35城印章 (X/35) ]
     for (const tab of cp.tabs) {
@@ -23734,12 +23731,14 @@ export class GameCore {
     ctx.arc(cx, cy, r * 0.72, 0, Math.PI * 2);
     ctx.fill();
 
-    // Center crest
-    ctx.fillStyle = palette.icon;
-    ctx.font = `900 ${Math.round(r * 0.96)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(tone === 'locked' ? '🔒' : crest === 'heart' ? '♥' : '★', cx, cy + r * 0.05);
+    // Center crest (procedural vector icon; no native emoji)
+    if (tone === 'locked') {
+      ResourceManager.drawIcon(ctx, 'lock', cx, cy, r * 0.44);
+    } else if (crest === 'heart') {
+      ResourceManager.drawIcon(ctx, 'heart', cx, cy, r * 0.42);
+    } else {
+      ResourceManager.drawIcon(ctx, 'star', cx, cy, r * 0.44);
+    }
     ctx.restore();
   }
 
@@ -26150,7 +26149,9 @@ export class GameCore {
     autoRotated: boolean;
   } {
     const rawSnapX = this.getPreviewTowerX(parcel, centerX);
-    const rawCheck = this.packing.getTowerPlaceCheck(parcel, rawSnapX);
+    const allowShiftForPreview =
+      this.isDraggingParcel || !this.packing.hasDirectInsideTowerSlot(parcel);
+    const rawCheck = this.packing.getTowerPlaceCheck(parcel, rawSnapX, allowShiftForPreview);
     // When the current orientation cannot fit directly (without shoving an already-placed parcel sideways),
     // prefer auto-rotating 90° (e.g. 1x3 -> 3x1 horizontal) if the rotated parcel fits cleanly directly.
     if (parcel.w !== parcel.h && (!rawCheck.fits || Boolean(rawCheck.partnerShift))) {
@@ -26203,6 +26204,7 @@ export class GameCore {
 
     const { centerX, baseY, unit } = this.getTowerLayout();
     let x = this.getTowerSnapX(pointerX, parcel);
+    let allowShiftForPlace = this.isDraggingParcel || !this.packing.hasDirectInsideTowerSlot(parcel);
     if (!this.isDraggingParcel) {
       const previewResolved = this.resolveTrayPlacementPreview(parcel, centerX);
       const previewHalfW = previewResolved.evalParcel.w * unit * 0.5 + unit * 0.35;
@@ -26211,9 +26213,18 @@ export class GameCore {
         previewResolved.check.fits && Math.abs(pointerX - previewCenterPx) <= previewHalfW;
       if (tappedInsideRecommendedBox) {
         x = previewResolved.snapX;
-      } else if (!this.packing.getTowerPlaceCheck(parcel, x).fits) {
+        allowShiftForPlace = Boolean(previewResolved.check.partnerShift);
+      } else if (!this.packing.getTowerPlaceCheck(parcel, x, allowShiftForPlace).fits) {
         const directValid = this.packing.getValidTowerOffsets(parcel, false);
-        const allValid = directValid.length > 0 ? directValid : this.packing.getValidTowerOffsets(parcel, true);
+        const insideDirect = directValid.filter(
+          (candX) => Math.abs(candX) + parcel.w / 2 <= this.packing.towerWidth / 2 + 0.01
+        );
+        const allValid =
+          insideDirect.length > 0
+            ? insideDirect
+            : directValid.length > 0
+              ? directValid
+              : this.packing.getValidTowerOffsets(parcel, true);
         if (allValid.length > 0) {
           const pointerGridX = (pointerX - centerX) / unit;
           let closestX = allValid[0];
@@ -26226,10 +26237,11 @@ export class GameCore {
             }
           }
           x = closestX;
+          allowShiftForPlace = insideDirect.length === 0 && directValid.length === 0;
         }
       }
     }
-    const rawCheckAtPointer = this.packing.getTowerPlaceCheck(parcel, x);
+    const rawCheckAtPointer = this.packing.getTowerPlaceCheck(parcel, x, allowShiftForPlace);
     let result: ReturnType<PackingSystem['placeTower']> = {
       fits: false,
       reason: rawCheckAtPointer.reason,
@@ -26274,7 +26286,7 @@ export class GameCore {
     }
 
     if (!autoRotatedPlaced) {
-      result = this.packing.placeTower(trayIdx, x);
+      result = this.packing.placeTower(trayIdx, x, allowShiftForPlace);
     }
     if (result.fits) {
       this.guideBubble = null;
@@ -34263,9 +34275,16 @@ export class GameCore {
     const displayEarnings = Math.round(this.getRunTotal() * easeProgress);
     const displayCoins = Math.round(this.lastCoinReward * easeProgress);
 
+    // Safe horizontal corridor between left tower silhouette and right circular profit stamp
+    const stampRPreview = Math.max(14, Math.min(sm.s(24), 24 * ky));
+    const safeLeft = rx + Math.max(sm.s(66), rw * 0.22);
+    const safeRight = rx + rw - sm.s(42) - stampRPreview - sm.s(6);
+    const safeCx = (safeLeft + safeRight) * 0.5;
+    const safeMaxW = Math.max(sm.s(96), safeRight - safeLeft);
+
     ctx.fillStyle = '#D97706';
     ctx.font = `900 ${Math.max(18, Math.min(sm.font(32, 22), 32 * ky))}px sans-serif`;
-    ResourceManager.drawText(ctx, `+¥${displayEarnings}`, sm.cx + sm.s(6), ry + sm.s(112), Math.max(96, rw - sm.s(132)));
+    ResourceManager.drawText(ctx, `+¥${displayEarnings}`, safeCx, ry + sm.s(109), safeMaxW);
 
     const failedNoCoins = !this.levelPassed && this.challengeMode !== 'endless';
     if (failedNoCoins) {
@@ -34313,48 +34332,57 @@ export class GameCore {
     ctx.font = `bold ${Math.max(8.5, Math.min(sm.font(11, 8.8), 11 * ky))}px sans-serif`;
     const modeGrant = this.runModeInRunGrant;
     let coinText: string;
+    let coinSubText: string | null = null;
     if (this.activeSpecialQuestNeighborId !== null) {
-      coinText = this.levelPassed
-        ? `特需奖励 +${displayCoins} 金币 (无局内转化)`
-        : '特需未达标 · 金币 +0';
+      coinText = this.levelPassed ? `特需奖励 +${displayCoins} 金币` : '特需未达标 · 金币 +0';
+      if (this.levelPassed) coinSubText = '无局内转化';
     } else if (this.isFestivalChallenge) {
       coinText = !this.levelPassed
-        ? '未达标 · 金币 +0 (已计入全服贡献)'
+        ? '未达标 · 金币 +0'
         : this.runFestivalReward > 0
-          ? `首通奖励 +${displayCoins} 金币 (无局内转化)`
-          : '本轮已首通 · 冲刺节日徽章升阶';
+          ? `首通奖励 +${displayCoins} 金币`
+          : '本轮已首通';
+      coinSubText = !this.levelPassed
+        ? '已计入全服贡献'
+        : this.runFestivalReward > 0
+          ? '无局内转化'
+          : '冲刺节日徽章升阶';
     } else if ((this.challengeMode === 'daily' || this.challengeMode === 'endless' || this.challengeMode === 'city') && modeGrant) {
       const capTag =
         this.challengeMode === 'city'
-          ? `本周局内 ${modeGrant.totalToday}/${modeGrant.cap}`
-          : `今日局内 ${modeGrant.totalToday}/${modeGrant.cap}`;
+          ? `本周局内上限 ${modeGrant.totalToday}/${modeGrant.cap}`
+          : `今日局内上限 ${modeGrant.totalToday}/${modeGrant.cap}`;
       if (failedNoCoins) {
-        coinText = `未达标 · ${capTag}`;
+        coinText = '未达标 · 金币 +0';
       } else if (this.runDailyFirstClearCoins > 0) {
-        coinText = `金币 +${displayCoins}(含首通+${this.runDailyFirstClearCoins}) · ${capTag}`;
+        coinText = `金币 +${displayCoins}（含首通+${this.runDailyFirstClearCoins}）`;
       } else if (this.challengeMode === 'city' && this.runCityFirstStampCoins > 0) {
-        coinText = `金币 +${displayCoins}(含首印+${this.runCityFirstStampCoins}) · ${capTag}`;
+        coinText = `金币 +${displayCoins}（含首印+${this.runCityFirstStampCoins}）`;
       } else {
-        coinText = `金币 +${displayCoins} · ${capTag}`;
+        coinText = `金币 +${displayCoins}`;
       }
+      coinSubText = capTag;
     } else {
       coinText = failedNoCoins
         ? '未达标 · 金币 +0'
         : this.runNoCoinReplay
           ? `金币 +${displayCoins}`
           : this.runFirstClearCoins > 0
-            ? `金币 +${displayCoins} (含首通+${this.runFirstClearCoins})`
+            ? `金币 +${displayCoins}（含首通+${this.runFirstClearCoins}）`
             : this.isNewTowerRecord
               ? `金币 +${displayCoins} · 🏆新高`
               : `金币 +${displayCoins}`;
     }
-    ResourceManager.drawText(
-      ctx,
-      coinText,
-      sm.cx + sm.s(4),
-      ry + sm.s(136),
-      Math.max(106, rw - sm.s(112))
-    );
+    if (coinSubText) {
+      ResourceManager.drawText(ctx, coinText, safeCx, ry + sm.s(132), safeMaxW);
+      ctx.save();
+      ctx.fillStyle = '#8C6239';
+      ctx.font = `600 ${Math.max(8, Math.min(sm.font(9.5, 8), 9.5 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, coinSubText, safeCx, ry + sm.s(147), safeMaxW);
+      ctx.restore();
+    } else {
+      ResourceManager.drawText(ctx, coinText, safeCx, ry + sm.s(136), safeMaxW);
+    }
 
     // Courier Rank Badge Card (hidden on Lv.1-3 unless ranked up to keep early receipt airy)
     const { current: courierRank, next: nextCourierRank } = getRiderRank(this.totalEarnedCoins);

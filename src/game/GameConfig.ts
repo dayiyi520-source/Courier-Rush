@@ -2010,7 +2010,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'fresh',
       parcelName: '双倍冰美式箱',
       urgency: 'express',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '深夜续命官',
       streakTarget: 3,
       questLine: '全组都在等这箱冰美式上线，就信你了！',
@@ -2028,7 +2028,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'fragile',
       parcelName: '限定草莓塔',
       urgency: 'express',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '护花甜品师',
       streakTarget: 3,
       questLine: '闺蜜聚会压轴甜品，拜托稳稳护送到！',
@@ -2046,7 +2046,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'normal',
       parcelName: '檀木象棋礼盒',
       urgency: 'priority',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '凉亭信赖骑手',
       streakTarget: 3,
       questLine: '今儿棋社总决赛，这副珍藏棋就交给你送！',
@@ -2064,7 +2064,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'long',
       parcelName: '健身杠铃套件',
       urgency: 'express',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '铁馆特约力士',
       streakTarget: 3,
       questLine: '新到的定制杠铃杆，全街只有你车架扛得住！',
@@ -2082,7 +2082,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'fan',
       parcelName: '商用蒸锅家电',
       urgency: 'priority',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '老街暖胃搭档',
       streakTarget: 3,
       questLine: '早市加开新灶台，这台新厨电全指望你啦！',
@@ -2100,7 +2100,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'fragile',
       parcelName: '猫咪水晶礼盒',
       urgency: 'priority',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '猫盟金牌骑士',
       streakTarget: 3,
       questLine: '胖橘今天过生日，这盒易碎礼盒千万稳住！',
@@ -2118,7 +2118,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'long',
       parcelName: '涂鸦定制滑板',
       urgency: 'express',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '追风领航拍档',
       streakTarget: 3,
       questLine: '滑板决赛马上开场，限定长板全靠你飙过来！',
@@ -2136,7 +2136,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'fresh',
       parcelName: '全组冰饮礼箱',
       urgency: 'express',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: 'CBD首席茶官',
       streakTarget: 3,
       questLine: '签约庆功下午茶，28楼全员等你冰爽送达！',
@@ -2154,7 +2154,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'fresh',
       parcelName: '码头特级冰鲜',
       urgency: 'express',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '码头抢鲜达人',
       streakTarget: 3,
       questLine: '头班渔船刚上岸的冰鲜，赶在开市前稳送到！',
@@ -2172,7 +2172,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'normal',
       parcelName: '港务加急密件',
       urgency: 'priority',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '泊位铁血信使',
       streakTarget: 3,
       questLine: '万吨货轮马上靠岸，这批港务密件不能误点！',
@@ -2190,7 +2190,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'normal',
       parcelName: '贵宾门禁密盒',
       urgency: 'priority',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '双子塔绿通骑手',
       streakTarget: 3,
       questLine: '高管峰会门禁卡，麻烦亲自送到大堂前台！',
@@ -2208,7 +2208,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'fresh',
       parcelName: '战队能量冰箱',
       urgency: 'express',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '电竞神速辅助',
       streakTarget: 3,
       questLine: '赛点局全队渴疯了，这箱冰饮就是MVP助攻！',
@@ -2226,7 +2226,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'normal',
       parcelName: '飞控精密模组',
       urgency: 'express',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '空地联运指挥',
       streakTarget: 3,
       questLine: '新航线试飞核心模组，全靠你地面接力送到！',
@@ -2244,7 +2244,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'long',
       parcelName: '站台定制指示牌',
       urgency: 'priority',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '山城准点标兵',
       streakTarget: 3,
       questLine: '列车进站前必须挂好新标牌，全靠你准点！',
@@ -2262,7 +2262,7 @@ export const NEIGHBOR_PREFERENCE_CONFIGS: Record<NeighborId, NeighborPreferenceC
       parcelType: 'fan',
       parcelName: '站台大功率冷风机',
       urgency: 'express',
-      rewardCoins: 100,
+      rewardCoins: 50,
       badgeTitle: '山城货塔传奇',
       streakTarget: 3,
       questLine: '行李房暑天急需大冷风机，只有你压得住坡道！',
@@ -2738,6 +2738,12 @@ export interface RiderRankTier {
   shelfCount: number;
   priorityChance: number;
   expressChance: number;
+  /** Settlement fare/tip bonus rate (¥ only; helps ratings & leaderboards without inflating capped mode coins). */
+  settlementBonusRate: number;
+  /** Daily familiarity cap per neighbor from delivering their favorite parcels. */
+  dailyFamiliarityCap: number;
+  /** Chance (0..1) to grant an extra +1 familiarity when delivering a neighbor's favorite parcel. */
+  extraFamiliarityChance: number;
 }
 
 export const RIDER_TITLES: RiderRankTier[] = [
@@ -2752,6 +2758,9 @@ export const RIDER_TITLES: RiderRankTier[] = [
     shelfCount: 7,
     priorityChance: 0.14,
     expressChance: 0.0,
+    settlementBonusRate: 0,
+    dailyFamiliarityCap: 2,
+    extraFamiliarityChance: 0,
   },
   {
     level: 2,
@@ -2764,6 +2773,9 @@ export const RIDER_TITLES: RiderRankTier[] = [
     shelfCount: 8,
     priorityChance: 0.2,
     expressChance: 0.06,
+    settlementBonusRate: 0.02,
+    dailyFamiliarityCap: 2,
+    extraFamiliarityChance: 0,
   },
   {
     level: 3,
@@ -2776,6 +2788,9 @@ export const RIDER_TITLES: RiderRankTier[] = [
     shelfCount: 9,
     priorityChance: 0.24,
     expressChance: 0.12,
+    settlementBonusRate: 0.04,
+    dailyFamiliarityCap: 2,
+    extraFamiliarityChance: 0.2,
   },
   {
     level: 4,
@@ -2788,6 +2803,9 @@ export const RIDER_TITLES: RiderRankTier[] = [
     shelfCount: 9,
     priorityChance: 0.28,
     expressChance: 0.16,
+    settlementBonusRate: 0.06,
+    dailyFamiliarityCap: 3,
+    extraFamiliarityChance: 0.2,
   },
   {
     level: 5,
@@ -2800,6 +2818,9 @@ export const RIDER_TITLES: RiderRankTier[] = [
     shelfCount: 10,
     priorityChance: 0.31,
     expressChance: 0.21,
+    settlementBonusRate: 0.08,
+    dailyFamiliarityCap: 3,
+    extraFamiliarityChance: 0.35,
   },
   {
     level: 6,
@@ -2812,6 +2833,9 @@ export const RIDER_TITLES: RiderRankTier[] = [
     shelfCount: 11,
     priorityChance: 0.34,
     expressChance: 0.25,
+    settlementBonusRate: 0.1,
+    dailyFamiliarityCap: 3,
+    extraFamiliarityChance: 0.35,
   },
   {
     level: 7,
@@ -2824,6 +2848,9 @@ export const RIDER_TITLES: RiderRankTier[] = [
     shelfCount: 12,
     priorityChance: 0.37,
     expressChance: 0.29,
+    settlementBonusRate: 0.12,
+    dailyFamiliarityCap: 4,
+    extraFamiliarityChance: 0.35,
   },
   {
     level: 8,
@@ -2836,6 +2863,9 @@ export const RIDER_TITLES: RiderRankTier[] = [
     shelfCount: 12,
     priorityChance: 0.4,
     expressChance: 0.34,
+    settlementBonusRate: 0.14,
+    dailyFamiliarityCap: 4,
+    extraFamiliarityChance: 0.5,
   },
   {
     level: 9,
@@ -2848,8 +2878,24 @@ export const RIDER_TITLES: RiderRankTier[] = [
     shelfCount: 13,
     priorityChance: 0.44,
     expressChance: 0.38,
+    settlementBonusRate: 0.16,
+    dailyFamiliarityCap: 4,
+    extraFamiliarityChance: 1.0,
   },
 ];
+
+export function formatRiderRankPerks(tier: RiderRankTier): string {
+  const parts: string[] = [];
+  const revPct = Math.round(tier.settlementBonusRate * 100);
+  parts.push(revPct > 0 ? `收益+${revPct}%` : '基础收益');
+  parts.push(`好感${tier.dailyFamiliarityCap}/日`);
+  if (tier.extraFamiliarityChance >= 1) {
+    parts.push('心头好必+2');
+  } else if (tier.extraFamiliarityChance > 0) {
+    parts.push(`${Math.round(tier.extraFamiliarityChance * 100)}%额外好感`);
+  }
+  return parts.join(' · ');
+}
 
 export function getRiderRank(totalEarnedCoins: number): { current: RiderRankTier; next: RiderRankTier | null } {
   let idx = 0;
@@ -2953,17 +2999,16 @@ export const GAME_CIRCLE_OPENLINK = '-SSEykJvFV3pORt5kTNpS6okFp0fP33AapEEwOmsHzs
 /** One parcel can be "必须带上" but the box can not fit everything: players pick at most this many. */
 export const PICKUP_MAX_SELECT = 10;
 
-/** Settlement fare (¥) -> wallet coin conversion for Lv.10+ and challenge modes. */
-export const RUN_COIN_RATE = 0.25;
+/** Settlement fare (¥) -> wallet coin conversion cap for Lv.19+ main campaign. */
+export const RUN_COIN_RATE = 0.22;
 
 /** Economy caps & fixed payouts for repeatable / special modes. */
-export const SPECIAL_QUEST_REWARD_COINS = 100;
+export const SPECIAL_QUEST_REWARD_COINS = 50;
 export const SPECIAL_QUEST_DAILY_LIMIT = 2;
 export const DAILY_CHALLENGE_FIRST_CLEAR_COINS = 180;
 export const DAILY_MODE_INRUN_COIN_CAP = 300;
 export const ENDLESS_MODE_INRUN_COIN_CAP = 300;
 export const CITY_MODE_WEEKLY_INRUN_COIN_CAP = 1000;
-export const CITY_MODE_INRUN_COIN_CAP = 1000;
 export const AD_DOUBLE_MODE_COIN_CAP = 200;
 export const FESTIVAL_FIRST_CLEAR_COINS = 100;
 export const WALLET_EMPTY_NOTICE = '街坊的钱包都被你掏空了，明日再来';
@@ -2973,14 +3018,17 @@ export const STARTER_PACK_COINS = 30;
 /** Starter-zone graduation coin bonus granted upon first-clearing Lv.9 to fund wide-rack progression into Old Street. */
 export const STARTER_GRADUATION_COINS = 180;
 
-/** Tiered fare-to-coin rate: special modes return 0.10 (secondary income), while Lv.10+ main campaign gets full 0.25. */
+/** Tiered fare-to-coin rate: smooth progressive curve (Lv1-4: 0.03, Lv5: 0.05, Lv6-8: 0.06, Lv9: 0.10, Lv10-12: 0.12, Lv13-15: 0.16, Lv16-18: 0.20, Lv19+: 0.22). */
 export function getRunCoinRate(level: number, isSpecialMode: boolean = false): number {
   if (isSpecialMode) return 0.1;
-  if (level >= 10) return RUN_COIN_RATE;
   if (level <= 4) return 0.03;
   if (level === 5) return 0.05;
   if (level <= 8) return 0.06;
-  return 0.08;
+  if (level === 9) return 0.1;
+  if (level <= 12) return 0.12;
+  if (level <= 15) return 0.16;
+  if (level <= 18) return 0.2;
+  return RUN_COIN_RATE;
 }
 
 /** Profit grade targets: S/A/B reflects efficiency + high-value packing, gated by passing & low crashes. */
@@ -3034,14 +3082,14 @@ export const PARCEL_QUIPS: Record<
   fragile: {
     normal: '轻点轻点！',
     stress: '别倒我！救命',
-    drop: '蛋糕要摔碎啦😭',
+    drop: '蛋糕要摔碎啦！',
     upside: '被压扁要哭了!',
   },
   long: {
     normal: '我要立着！',
     stress: '琴弦都在抖!',
     drop: '吉他要磕断了!',
-    upside: '横着卡死啦😵',
+    upside: '横着卡死啦！',
   },
   fan: {
     normal: '……',
@@ -4089,7 +4137,8 @@ export interface RouteContractDef {
   bgColor: string;
   borderColor: string;
   goalDesc: string;
-  bonusCoins: number;
+  /** Extra order revenue (¥) awarded into settlement fare/tips when this contract is fulfilled. */
+  bonusFare: number;
 }
 
 export const ROUTE_CONTRACTS: Record<RouteContractId, RouteContractDef> = {
@@ -4102,7 +4151,7 @@ export const ROUTE_CONTRACTS: Record<RouteContractId, RouteContractDef> = {
     bgColor: '#FEE2E2',
     borderColor: '#EF4444',
     goalDesc: '带急件/保鲜且全部准时送达',
-    bonusCoins: 80,
+    bonusFare: 80,
   },
   heavy_haul: {
     id: 'heavy_haul',
@@ -4113,18 +4162,18 @@ export const ROUTE_CONTRACTS: Record<RouteContractId, RouteContractDef> = {
     bgColor: '#FEF3C7',
     borderColor: '#D97706',
     goalDesc: '带大重/易碎件且全程零丢零碎',
-    bonusCoins: 80,
+    bonusFare: 80,
   },
   gold_detour: {
     id: 'gold_detour',
-    label: '💰 淘金外单',
-    shortLabel: '💰淘金线',
-    icon: '💰',
+    label: '💎 淘金外单',
+    shortLabel: '💎淘金线',
+    icon: '💎',
     color: '#0F766E',
     bgColor: '#CCFBF1',
     borderColor: '#0D9488',
-    goalDesc: '接送高赏外单或远坊高价单',
-    bonusCoins: 90,
+    goalDesc: '接送高价外单或远坊高酬单',
+    bonusFare: 90,
   },
 };
 

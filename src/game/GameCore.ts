@@ -45,6 +45,7 @@ import {
   getLevelFocus,
   getNeighborsForLevel,
   getRiderRank,
+  formatRiderRankPerks,
   getRiderTitle,
   INITIAL_NEIGHBORS,
   REWARDED_AD_UNIT_ID,
@@ -78,7 +79,6 @@ import {
   DAILY_CHALLENGE_FIRST_CLEAR_COINS,
   DAILY_MODE_INRUN_COIN_CAP,
   ENDLESS_MODE_INRUN_COIN_CAP,
-  CITY_MODE_INRUN_COIN_CAP,
   CITY_MODE_WEEKLY_INRUN_COIN_CAP,
   AD_DOUBLE_MODE_COIN_CAP,
   FESTIVAL_FIRST_CLEAR_COINS,
@@ -6585,6 +6585,7 @@ export class GameCore {
     platform.saveData('cityWeeklyStreak', this.cityWeeklyStreak);
     platform.saveData('cityWeeklyBestStreak', this.cityWeeklyBestStreak);
     platform.saveData('cityWeeklyScore', this.cityWeeklyScore);
+    platform.saveData('cityWeeklyInRunCoins', this.cityWeeklyInRunCoins);
     platform.saveData('cityWeeklyClaimedCrates', this.cityWeeklyClaimedCrates);
     platform.saveData('cityStamps', this.cityStamps);
     platform.saveData('claimedCityStampMilestones', this.claimedCityStampMilestones);
@@ -8303,14 +8304,29 @@ export class GameCore {
         : '';
     rows.push(['派送运费', `${orderTag}${multNote} · ¥${b.settledFreight}`]);
 
-    if (b.settledTips > 0) {
+    const hasDeductionRow = b.totalDeductions > 0 || this.runExpired > 0;
+    const foldRankIntoTips = b.rankRevenueBonus > 0 && (this.runAdDoubleBonus > 0 || hasDeductionRow);
+    const shownTips = b.settledTips + (foldRankIntoTips ? b.rankRevenueBonus : 0);
+    if (shownTips > 0) {
       const tipDetail =
-        this.runContractBonus > 0
-          ? `含契约¥${this.runContractBonus} · +¥${b.settledTips}`
-          : b.perfPayout > 0
-            ? `含绩效¥${b.perfPayout} · +¥${b.settledTips}`
-            : `+¥${b.settledTips}`;
+        foldRankIntoTips
+          ? this.runContractBonus > 0
+            ? `含路线+骑士 · +¥${shownTips}`
+            : `含骑士¥${b.rankRevenueBonus} · +¥${shownTips}`
+          : this.runContractBonus > 0
+            ? `含路线¥${this.runContractBonus} · +¥${shownTips}`
+            : b.perfPayout > 0
+              ? `含绩效¥${b.perfPayout} · +¥${shownTips}`
+              : `+¥${shownTips}`;
       rows.push(['小费绩效', tipDetail]);
+    }
+
+    if (b.rankRevenueBonus > 0 && !foldRankIntoTips) {
+      const rank = getRiderRank(this.totalEarnedCoins).current;
+      rows.push([
+        '骑士特权',
+        `Lv.${rank.level} 收益+${Math.round(b.rankBonusRate * 100)}% · +¥${b.rankRevenueBonus}`,
+      ]);
     }
 
     if (this.runAdDoubleBonus > 0) {
@@ -8339,7 +8355,7 @@ export class GameCore {
       rows.push(['损耗扣款', bits.join(' · ')]);
     }
 
-    return rows.slice(0, 3);
+    return rows.slice(0, 4);
   }
 
   /** Special-thanks highlight when the player delivered a neighbour's 心头好, preferred parcel, or special quest. */
@@ -14511,7 +14527,7 @@ export class GameCore {
       shapeKind = 'rebalance';
       priorityScore = 40;
     } else if (order.urgency === 'express' || order.urgency === 'priority' || order.tip >= 35) {
-      shapeTag = '💰高赏先送';
+      shapeTag = '💎高酬先送';
       shapeKind = 'high_reward';
       priorityScore = 20;
     }
@@ -17141,11 +17157,11 @@ export class GameCore {
       }
       if (met) {
         this.runContractMet = true;
-        this.runContractBonus = cDef.bonusCoins;
+        this.runContractBonus = cDef.bonusFare;
         track('route_contract_met', {
           level: levelCfg.level,
           contract: this.selectedContract,
-          bonus: cDef.bonusCoins,
+          bonusFare: cDef.bonusFare,
         });
       }
     }
@@ -17505,7 +17521,7 @@ export class GameCore {
         if (firstStampCoins > 0) {
           this.showNotice(`新城市印章首通 +${firstStampCoins} 金币`);
         } else if (grant.cappedBefore) {
-          this.showNotice(WALLET_EMPTY_NOTICE);
+          this.showNotice('本周金币已达上限，下周一再来');
         }
       } else {
         const totalWk = Math.min(CITY_MODE_WEEKLY_INRUN_COIN_CAP, this.cityWeeklyInRunCoins);
@@ -17883,17 +17899,17 @@ export class GameCore {
       const cDef = ROUTE_CONTRACTS[this.selectedContract];
       if (this.selectedContract === 'express_rush') {
         return this.runContractMet
-          ? `选「${cDef.shortLabel}」全单准时送达！契约赏金 +¥${this.runContractBonus}`
-          : `已跑「${cDef.shortLabel}」通关！下趟急件/冰鲜放塔顶第1层可拿满契约 +¥80`;
+          ? `选「${cDef.shortLabel}」全单准时送达！路线收益 +¥${this.runContractBonus}`
+          : `已跑「${cDef.shortLabel}」通关！下趟急件/冰鲜放塔顶第1层可拿满路线收益 +¥80`;
       }
       if (this.selectedContract === 'heavy_haul') {
         return this.runContractMet
-          ? `选「${cDef.shortLabel}」重/大件无损护送！契约赏金 +¥${this.runContractBonus}`
-          : `已跑「${cDef.shortLabel}」通关！下趟带电扇/易碎且无损可拿满契约 +¥80`;
+          ? `选「${cDef.shortLabel}」重/大件无损护送！路线收益 +¥${this.runContractBonus}`
+          : `已跑「${cDef.shortLabel}」通关！下趟带电扇/易碎且无损可拿满路线收益 +¥80`;
       }
       return this.runContractMet
-        ? `选「${cDef.shortLabel}」契约达成！赏金 +¥${this.runContractBonus}`
-        : `已跑「${cDef.shortLabel}」通关！可搭高价外单拿满契约`;
+        ? `选「${cDef.shortLabel}」路线达成！路线收益 +¥${this.runContractBonus}`
+        : `已跑「${cDef.shortLabel}」通关！可搭高价外单拿满路线收益 +¥${cDef.bonusFare}`;
     }
 
     if (this.runCollisions >= 3 && b.dynCollisionFine >= b.dynCargoLoss) {
@@ -18168,22 +18184,27 @@ export class GameCore {
     return Math.max(this.runRouteDeliveries, this.runDeliveries);
   }
 
-  /** +1 familiarity for a special order, only after a successful mainline run; 2/day per neighbour. */
+  /** +1 (or +2 via rider rank perk) familiarity for a favorite order after a successful mainline run; daily cap scales with rider rank (2->3->4). */
   private addFamiliarity(id: NeighborProfile['id']): void {
     if (this.getActiveLevelConfig().level < CODEX_UNLOCK_LEVEL) return;
     const nb = this.neighbors.find((n) => n.id === id);
     if (!nb) return;
+    const rank = getRiderRank(this.totalEarnedCoins).current;
     const today = todayKey();
     if ((nb.familiarityDay ?? '') !== today) {
       nb.familiarityDay = today;
       nb.familiarityToday = 0;
     }
-    if ((nb.familiarityToday ?? 0) >= 2) return;
+    if ((nb.familiarityToday ?? 0) >= rank.dailyFamiliarityCap) return;
     const before = this.getHeartLevel(nb);
     const nbIdx = this.neighbors.findIndex((n) => n.id === id);
     const nbPage = nbIdx >= 0 ? Math.floor(nbIdx / 4) : 0;
     const perkBefore = this.getCodexDistrictPerkStatus(nbPage).active;
-    nb.familiarity = Math.min(25, (nb.familiarity ?? 0) + 1);
+    const extraCrit =
+      rank.extraFamiliarityChance > 0 &&
+      (rank.extraFamiliarityChance >= 1 || Math.random() < rank.extraFamiliarityChance);
+    const gain = extraCrit ? 2 : 1;
+    nb.familiarity = Math.min(25, (nb.familiarity ?? 0) + gain);
     nb.familiarityToday = (nb.familiarityToday ?? 0) + 1;
     const after = this.getHeartLevel(nb);
     const perkAfterStatus = this.getCodexDistrictPerkStatus(nbPage);
@@ -18192,12 +18213,19 @@ export class GameCore {
         `🎉「${perkAfterStatus.def.tabLabel}」全满心！永久激活【${perkAfterStatus.def.perkName}：${perkAfterStatus.def.shortDesc}】`
       );
     } else if (after > before) {
-      this.showNotice(`${nb.name} 的好感提升了 ♥ (${after}/5)`);
+      this.showNotice(
+        extraCrit
+          ? `${nb.name} 好感暴击+${gain}！晋升 ♥ (${after}/5)`
+          : `${nb.name} 的好感提升了 ♥ (${after}/5)`
+      );
+    } else if (extraCrit) {
+      this.showNotice(`♥ 骑士特权触发！${nb.name} 好感额外 +1（本次+${gain}）`);
     }
     track('familiarity_gain', {
       neighbor: id,
       value: nb.familiarity,
       hearts: after,
+      gain,
     });
     this.saveProgress();
   }
@@ -18283,6 +18311,8 @@ export class GameCore {
     settledFreight: number;
     settledTips: number;
     perfPayout: number;
+    rankBonusRate: number;
+    rankRevenueBonus: number;
     dynCollisionFine: number;
     dynCargoLoss: number;
     totalDeductions: number;
@@ -18303,6 +18333,10 @@ export class GameCore {
       ? this.runPerformanceBonus
       : Math.round(this.runPerformanceBonus * 0.5);
     const settledTips = Math.round(rawTipsAndBonuses * riskMult) + perfPayout;
+    const rankBonusRate = getRiderRank(this.totalEarnedCoins).current.settlementBonusRate;
+    const grossRevenue = settledFreight + settledTips;
+    const rankRevenueBonus =
+      rankBonusRate > 0 && grossRevenue > 0 ? Math.round(grossRevenue * rankBonusRate) : 0;
     const dynCollisionFine = this.getDynamicCollisionFine();
     const dynCargoLoss = this.getDynamicCargoLoss();
     const totalDeductions =
@@ -18317,6 +18351,8 @@ export class GameCore {
       settledFreight,
       settledTips,
       perfPayout,
+      rankBonusRate,
+      rankRevenueBonus,
       dynCollisionFine,
       dynCargoLoss,
       totalDeductions,
@@ -18327,7 +18363,7 @@ export class GameCore {
     const b = this.getSettledBreakdown();
     return Math.max(
       0,
-      b.settledFreight + b.settledTips + this.runAdDoubleBonus - b.totalDeductions
+      b.settledFreight + b.settledTips + b.rankRevenueBonus + this.runAdDoubleBonus - b.totalDeductions
     );
   }
 
@@ -18751,7 +18787,7 @@ export class GameCore {
           this.pickupPage = 0;
           this.populatePickupShelf();
           const cDef = ROUTE_CONTRACTS[cr.id];
-          this.showNotice(`已切换「${cDef.label}」· ${cDef.goalDesc}`);
+          this.showNotice(`已切换「${cDef.label}」· ${cDef.goalDesc}（路线收益 +¥${cDef.bonusFare}）`);
           track('route_contract_select', { level: this.getActiveLevelConfig().level, contract: cr.id });
         }
         platform.playSound('tap');
@@ -19762,7 +19798,7 @@ export class GameCore {
       ) {
         if (this.maxUnlockedLevel < DAILY_UNLOCK_LEVEL) {
           platform.playSound('tap');
-          this.showNotice('通关第 6 关即可解锁每日挑战与专属高额赏金！');
+          this.showNotice('通关第 6 关即可解锁每日挑战与丰厚首通奖励！');
           return;
         }
         this.state = 'CHALLENGE';
@@ -21267,10 +21303,11 @@ export class GameCore {
           ? 'Ⅱ银印'
           : 'Ⅰ铜印'
       : '';
-    const dailyInRunCoins = dailySystem.snapshot.cityChallengeInRunCoins;
+    this.ensureCitySeasonWeek();
+    const weeklyInRunCoins = Math.min(CITY_MODE_WEEKLY_INRUN_COIN_CAP, this.cityWeeklyInRunCoins);
     const stampLine = stampRec
-      ? `印章：${stampTierLabel} · 通关+${profile.rewardCoins}币(今日局内${dailyInRunCoins}/${CITY_MODE_INRUN_COIN_CAP}) · 本周${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分`
-      : `印章：首通+${CITY_STAMP_FIRST_CLEAR_COINS}币 · 通关+${profile.rewardCoins}币(今日局内${dailyInRunCoins}/${CITY_MODE_INRUN_COIN_CAP}) · 本周${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分`;
+      ? `印章：${stampTierLabel} · 通关+${profile.rewardCoins}币(本周${weeklyInRunCoins}/${CITY_MODE_WEEKLY_INRUN_COIN_CAP}) · 本周${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分`
+      : `印章：首通+${CITY_STAMP_FIRST_CLEAR_COINS}币 · 通关+${profile.rewardCoins}币(本周${weeklyInRunCoins}/${CITY_MODE_WEEKLY_INRUN_COIN_CAP}) · 本周${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分`;
     ctx.fillStyle = stampRec ? '#6B4226' : '#B45309';
     ctx.font = `${stampRec ? '' : 'bold '}${vm.font(8.8, 7.6)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ResourceManager.drawText(
@@ -24595,9 +24632,9 @@ export class GameCore {
     const equippedBadge = this.getEquippedBadgeTitle();
     const qStats = this.getDailyQuestStats();
     const w = Math.min(ll.stageWidth - ll.s(36), ll.s(308));
-    const h = ll.s(328);
+    const h = ll.s(350);
     const x = ll.cx - w * 0.5;
-    const y = Math.max(ll.topPad + ll.s(24), (ll.h - h) * 0.44);
+    const y = Math.max(ll.topPad + ll.s(20), (ll.h - h) * 0.44);
 
     ctx.save();
     ctx.fillStyle = 'rgba(20, 12, 6, 0.58)';
@@ -24728,6 +24765,7 @@ export class GameCore {
     const honor = this.getPlayerHonorBadgeState();
     const rows: [string, string][] = [
       ['总收入 / 余额', `${this.totalEarnedCoins}币 / ${this.coins}币`],
+      ['骑士特权', formatRiderRankPerks(rank)],
       [
         '35城印章',
         honor.stampTitle
@@ -24749,16 +24787,16 @@ export class GameCore {
       ctx.textAlign = 'left';
       ctx.fillStyle = '#6B4226';
       ctx.font = `${ll.font(11, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, label, x + ll.s(18), ry, w * 0.48);
+      ResourceManager.drawText(ctx, label, x + ll.s(18), ry, w * 0.36);
       ctx.textAlign = 'right';
-      ctx.fillStyle = INK;
-      ctx.font = `bold ${ll.font(11.5, 9.5)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, val, x + w - ll.s(18), ry, w * 0.48);
+      ctx.fillStyle = label === '骑士特权' ? '#B45309' : INK;
+      ctx.font = `bold ${ll.font(label === '骑士特权' ? 10.5 : 11.5, 9)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      ResourceManager.drawText(ctx, val, x + w - ll.s(18), ry, w * 0.6);
       ry += ll.s(22);
     });
 
-    // Clean warm divider line right below 金币余额
-    const dividerY = y + ll.s(258);
+    // Clean warm divider line right below stats rows
+    const dividerY = y + ll.s(284);
     ctx.strokeStyle = '#E5CFA8';
     ctx.lineWidth = ll.lw(1.2);
     ctx.beginPath();
@@ -25197,9 +25235,10 @@ export class GameCore {
           ctx.font = `bold ${Math.round(pl.font(10.5, 9))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
+          const tabName = cDef.shortLabel.replace(/线$/, '');
           ResourceManager.drawText(
             ctx,
-            `${cDef.shortLabel} +¥${cDef.bonusCoins}`,
+            `${tabName} 收益+¥${cDef.bonusFare}`,
             px + pillW * 0.5,
             py + tr.h * 0.5,
             pillW - pl.s(8)
@@ -25462,7 +25501,7 @@ export class GameCore {
             : fuzzyAnchor
               ? fuzzyAnchor.text
               : showContractBar
-                ? `${contractDef.goalDesc} (+¥${contractDef.bonusCoins}) · 装塔顺序自订`
+                ? `${contractDef.goalDesc}（路线收益+¥${contractDef.bonusFare}）· 装塔顺序自订`
                 : levelCfg.level === 1
                   ? '货架装不下全部，选最值得带的 2 件'
                   : levelCfg.level === 2
@@ -25575,9 +25614,12 @@ export class GameCore {
               : '#8C6239';
       ctx.fillStyle = statusCol;
       ctx.font = `bold ${pl.font(10.5, 8.8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+      const routeBonusTag = showContractBar
+        ? ` · 路线收益+¥${ROUTE_CONTRACTS[this.selectedContract].bonusFare}`
+        : '';
       ResourceManager.drawText(
         ctx,
-        `货架 ${capEval.usedRackUnits}/${capEval.rackUnits}格 · ${capEval.statusLabel}`,
+        `货架 ${capEval.usedRackUnits}/${capEval.rackUnits}格 · ${capEval.statusLabel}${routeBonusTag}`,
         textX,
         fr.y + fr.h * 0.77,
         textMaxW
@@ -34350,7 +34392,7 @@ export class GameCore {
     } else if ((this.challengeMode === 'daily' || this.challengeMode === 'endless' || this.challengeMode === 'city') && modeGrant) {
       const capTag =
         this.challengeMode === 'city'
-          ? `本周局内上限 ${modeGrant.totalToday}/${modeGrant.cap}`
+          ? `本周上限 ${modeGrant.totalToday}/${modeGrant.cap}`
           : `今日局内上限 ${modeGrant.totalToday}/${modeGrant.cap}`;
       if (failedNoCoins) {
         coinText = '未达标 · 金币 +0';
@@ -34442,12 +34484,12 @@ export class GameCore {
 
       ctx.fillStyle = '#6B4226';
       ctx.font = `${sm.font(8.5, 7)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-      ResourceManager.drawText(ctx, '恭喜晋升!', titleX, rankY + sm.s(29), titleMaxW);
+      ResourceManager.drawText(ctx, formatRiderRankPerks(courierRank), titleX, rankY + sm.s(29), titleMaxW);
 
       const tagW = sm.s(30);
       const tagH = sm.s(13);
-      const tagX = Math.min(rankX + rankW - rightColW - tagW - sm.s(6), titleX + sm.s(44));
-      const tagY = rankY + sm.s(18.5);
+      const tagX = Math.min(rankX + rankW - rightColW - tagW - sm.s(6), titleX + sm.s(68));
+      const tagY = rankY + sm.s(4);
       ctx.fillStyle = '#F59E0B';
       ctx.beginPath();
       ctx.roundRect(tagX, tagY, tagW, tagH, tagH * 0.5);
@@ -34602,8 +34644,8 @@ export class GameCore {
       ctx.fillStyle = '#4A2C18';
       ctx.font = `bold ${Math.max(8, Math.min(sm.font(10, 8), 10 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       const routeEchoLine = this.runContractMet
-        ? `✓ 已按「${cDef.shortLabel}」履约 +¥${this.runContractBonus}`
-        : `目标：${cDef.goalDesc}`;
+        ? `✓ 已按「${cDef.shortLabel}」履约 · 路线收益 +¥${this.runContractBonus}`
+        : `目标：${cDef.goalDesc}（路线收益 +¥${cDef.bonusFare}）`;
       ResourceManager.drawText(ctx, routeEchoLine, rcX + sm.s(10), rcY + rcH * 0.72, rcW - sm.s(20));
       lowerTop = rcY + rcH + cardGap;
     }
@@ -34776,7 +34818,11 @@ export class GameCore {
       ctx.font = `bold ${Math.max(8, Math.min(sm.font(10, 8), 10 * ky))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ResourceManager.drawText(ctx, WALLET_EMPTY_NOTICE, sm.cx, badgeY + badgeH * 0.52, badgeMaxW);
+      const capNoticeText =
+        this.challengeMode === 'city'
+          ? '本周金币已达上限，下周一再来'
+          : WALLET_EMPTY_NOTICE;
+      ResourceManager.drawText(ctx, capNoticeText, sm.cx, badgeY + badgeH * 0.52, badgeMaxW);
     } else if (this.isFestivalChallenge && this.activeFestival) {
       const fest = getFestivalById(this.activeFestival);
       if (fest) {
@@ -39034,13 +39080,14 @@ export class GameCore {
     );
     ctx.fillStyle = cityZone.color;
     ctx.font = `bold ${fl.font(9.2, 8)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    const cityDailyCoins = dailySystem.snapshot.cityChallengeInRunCoins;
+    this.ensureCitySeasonWeek();
+    const cityWeeklyCoins = Math.min(CITY_MODE_WEEKLY_INRUN_COIN_CAP, this.cityWeeklyInRunCoins);
     const streakInfo =
       seasonSt.hasClaimableCrate
-        ? `🎁 进度箱可领 · ${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分 · 局内${cityDailyCoins}/${CITY_MODE_INRUN_COIN_CAP}`
+        ? `🎁 进度箱可领 · ${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分 · 本周${cityWeeklyCoins}/${CITY_MODE_WEEKLY_INRUN_COIN_CAP}`
         : seasonSt.seasonScore > 0
-          ? `本周${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分 · 局内${cityDailyCoins}/${CITY_MODE_INRUN_COIN_CAP}`
-          : `周一0点重置 · 通关+${cityTierProf.rewardCoins}币 · 局内${cityDailyCoins}/${CITY_MODE_INRUN_COIN_CAP}`;
+          ? `本周${seasonSt.weeklyClears}胜/${seasonSt.seasonScore}分 · 本周${cityWeeklyCoins}/${CITY_MODE_WEEKLY_INRUN_COIN_CAP}`
+          : `周一0点重置 · 通关+${cityTierProf.rewardCoins}币 · 本周${cityWeeklyCoins}/${CITY_MODE_WEEKLY_INRUN_COIN_CAP}`;
     ResourceManager.drawText(
       ctx,
       this.hasSelectedCity ? `称号「${cityTitle.title}」· ${streakInfo}` : `选定城市后开启周循环赛冲榜 · 通关+${cityTierProf.rewardCoins}币`,

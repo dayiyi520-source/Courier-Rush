@@ -2947,7 +2947,7 @@ export const GAME_CIRCLE_ENABLED = true;
  * If a base library rejects the openlink, the button may fall back to a failed
  * openPage; test on the target WeChat build and revert to false if needed.
  */
-export const GAME_CIRCLE_USE_OPENLINK = true;
+export const GAME_CIRCLE_USE_OPENLINK = false;
 export const GAME_CIRCLE_OPENLINK = '-SSEykJvFV3pORt5kTNpS6okFp0fP33AapEEwOmsHzsuZGnJYANv_1G6cn0bPaCDZXB5FSWeC4tYBVEPvPay6f2cyR1KzAURNIBAQFdzCAxhAJ_w6EXsrHoLUZF0XQZyrBV-lXPqrWDAgVaZYlXh3mDL2MThw_TruwhKsRPI_l_eKoQP9tw44Bi7-HwRc0zRLLqEmoF_zUlFALwLqPVJPQX6OSQf2W8pc9ojWJ5Ii2S2ASYFbXmN8URDg7_hJ8A1X8c4tjZk2gNpQPt1R6JEgqe_VNw5zl17Ex9tzuNJ_AQDbXwb9BxeBG6IeynjymvCvS5jzBs03wA5MCqJamWeag';
 
 /** One parcel can be "必须带上" but the box can not fit everything: players pick at most this many. */

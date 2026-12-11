@@ -1895,8 +1895,9 @@ export class PlatformAdapter {
       }
       if (!this.isAppHidden) button.show?.();
     } catch {
-      // Different base libraries may reject style mutation; keep the button hidden.
-      button.hide?.();
+      // Some base libraries reject style mutation. The button was created with
+      // the same rect already, so keep it visible instead of silently hiding it.
+      button.show?.();
     }
   }
 

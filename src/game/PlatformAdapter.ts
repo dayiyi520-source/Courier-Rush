@@ -415,11 +415,10 @@ export class PlatformAdapter {
     ) {
       const radii = Array.isArray(r) ? r : [r];
       const max = Math.min(Math.abs(w) / 2, Math.abs(h) / 2);
-      const tl = Math.min(radii[0] ?? 0, max);
-      const tr = Math.min(radii[1] ?? radii[0] ?? 0, max);
-      const br = Math.min(radii[2] ?? radii[0] ?? 0, max);
-      const bl = Math.min(radii[3] ?? radii[0] ?? 0, max);
-      this.beginPath();
+      const tl = Math.max(0, Math.min(radii[0] ?? 0, max));
+      const tr = Math.max(0, Math.min(radii[1] ?? radii[0] ?? 0, max));
+      const br = Math.max(0, Math.min(radii[2] ?? radii[0] ?? 0, max));
+      const bl = Math.max(0, Math.min(radii[3] ?? radii[0] ?? 0, max));
       this.moveTo(x + tl, y);
       this.lineTo(x + w - tr, y);
       this.arcTo(x + w, y, x + w, y + tr, tr);
